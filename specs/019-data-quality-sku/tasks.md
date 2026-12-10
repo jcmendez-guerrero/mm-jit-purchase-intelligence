@@ -74,8 +74,8 @@
 
 - [X] T019 [P] Run all of `specs/019-data-quality-sku/quickstart.md` end to end and tick each step.
 - [X] T020 [P] In `specs/012-ux-navigation-localization/evidence/owner-requests.md`, add a status line under request 1: done in `specs/019-data-quality-sku` (MMI-13), with the schema name, the null-SKU fix and the reason/codes field fix. Do this the same way request 3 records spec 015.
-- [ ] T021 Run `ruff` and `mypy` for `services/inventory-service` and `services/api-bff`, and `npm run lint` and `npm run typecheck` in `apps/web` if those scripts exist. Open the PR with `.github/pull_request_template.md` (data: synthetic only; security: no new exposure, `variant_id` still scrubbed; cost: none; contract impact: new `data_quality_review.v1`, web field rename).
-  - Lint, typecheck, ruff and mypy pass. Prettier was not applied: the touched web files were already unformatted on main and CI does not run it. **PR not opened yet** (waiting for the user).
+- [X] T021 Run `ruff` and `mypy` for `services/inventory-service` and `services/api-bff`, and `npm run lint` and `npm run typecheck` in `apps/web` if those scripts exist. Open the PR with `.github/pull_request_template.md` (data: synthetic only; security: no new exposure, `variant_id` still scrubbed; cost: none; contract impact: new `data_quality_review.v1`, web field rename).
+  - Lint, typecheck, ruff and mypy pass. Prettier was not applied: the touched web files were already unformatted on main and CI does not run it. PR opened: jcmendez-guerrero/mm-jit-purchase-intelligence#35.
 - [X] T022 Mark completed tasks `[X]` in this file.
 
 ---

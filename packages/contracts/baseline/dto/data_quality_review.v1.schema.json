@@ -22,7 +22,10 @@
         "reason": { "type": "string", "minLength": 1, "maxLength": 40 },
         "quantity": { "type": "integer" },
         "created_at": { "type": "string", "minLength": 1, "maxLength": 40 },
-        "codes": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        "codes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
       }
     }
   }
