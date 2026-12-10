@@ -102,7 +102,7 @@ Monorepo; web app in `apps/web/`, workflows in `.github/workflows/`. All paths f
 
 ## Phase 6: Polish & Cross-Cutting
 
-- [ ] T026 Run `python -m gates run` from scripts/ and the Python suites per CI to confirm no side effect (quickstart §4)
+- [X] T026 Run `python -m gates run` from scripts/ and the Python suites per CI to confirm no side effect (quickstart §4)
 - [ ] T027 Push the branch and open one PR using .github/pull_request_template.md; paste the outcome table from specs/020-dependabot-updates/data-model.md (FR-009) and list any Dependabot PR opened during the work as out of scope; data/security/cost/contract impact: none, Node 22 build image noted
 - [ ] T028 Confirm every check that passes on `main` passes on the PR (SC-002), including `web`
 
