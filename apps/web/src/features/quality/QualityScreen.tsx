@@ -72,13 +72,13 @@ export const QualityScreen: React.FC<Props> = ({ userRoles, showLocalReview = fa
   const columns: Column<ImportErrorItem>[] = [
     { id: "id", header: "ID", cell: (i) => `#${i.id}`, sortValue: (i) => i.id },
     { id: "variant", header: t("common.variant"), cell: (i) => <strong>{i.sku ?? t("common.no_sku")}</strong>, sortValue: (i) => i.sku ?? "" },
-    { id: "reason", header: t("quality.movement_reason"), cell: (i) => i.movement_reason_raw || "—", sortValue: (i) => i.movement_reason_raw ?? "" },
+    { id: "reason", header: t("quality.movement_reason"), cell: (i) => i.reason || "—", sortValue: (i) => i.reason },
     {
       id: "codes",
       header: t("quality.codes"),
       cell: (i) => (
         <span className="mmi-badges">
-          {(i.anomaly_codes || []).map((code: string) => (
+          {i.codes.map((code: string) => (
             <StatusBadge key={code} domain="quarantine" code={code} />
           ))}
         </span>

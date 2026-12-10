@@ -10,6 +10,7 @@ On the web side, a shrink-only test (`apps/web/tests/unit/no-variant-id-display.
 - **Change:** add `sku: string | null` to each item (null when the variant has no SKU in the synced catalogue), next to `variant_id`.
 - **Web screen after it lands:** `QualityScreen.tsx` (2 places) shows the SKU instead of "Variante #id". Baseline entry removed.
 - **Done when:** the schema and the contract tests include `sku`, and a row for a known variant returns its SKU.
+- **Status:** done in `specs/019-data-quality-sku` (MMI-13): new schema `data_quality_review.v1` (owner inventory-service, matrix draft), value-level tests in inventory and the gateway, `skus_of` now gives null for a NULL or blank SKU, and the screen reads the reason and codes under the service's names (`reason`, `codes`). The SKU itself had already reached the screen with MMI-11.
 
 ## 2. Policy history carries the SKU (Jira [MMI-14](https://mundomascotix.atlassian.net/browse/MMI-14))
 

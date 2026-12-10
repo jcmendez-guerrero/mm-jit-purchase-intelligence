@@ -156,7 +156,7 @@ test("changing a user's roles asks first", async ({ page }) => {
 test("ignoring a quarantined movement asks first, names it and sends the same decision on confirm", async ({ page }) => {
   await signInAs(page, "buyer");
   const decisions: unknown[] = [];
-  await page.route("**/api/data-quality/import-errors", (r) => r.fulfill(json({ count: 1, items: [{ id: 7, sku: "SYN-42", movement_reason_raw: "Ajuste", anomaly_codes: ["negative_quantity"], created_at: "2026-11-01T10:30:00Z" }] })));
+  await page.route("**/api/data-quality/import-errors", (r) => r.fulfill(json({ count: 1, items: [{ id: 7, sku: "SYN-42", reason: "Ajuste", quantity: -1, codes: ["negative_quantity"], created_at: "2026-11-01T10:30:00Z" }] })));
   await page.route("**/api/data-quality/import-errors/7/resolve", (r) => {
     decisions.push(r.request().postDataJSON());
     return r.fulfill({ status: 204 });
