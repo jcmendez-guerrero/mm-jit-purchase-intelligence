@@ -19,7 +19,7 @@ class ReviewItem(BaseModel):
     id: int
     variant_id: int | None = None
     sku: Annotated[str | None, Field(max_length=60, min_length=1)]
-    reason: Annotated[str, Field(max_length=40, min_length=1)]
+    reason: Annotated[str, Field(max_length=40)]
     quantity: int
     created_at: Annotated[str, Field(max_length=40, min_length=1)]
     codes: list[Code]

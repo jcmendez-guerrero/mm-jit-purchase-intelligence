@@ -42,3 +42,8 @@ def test_unknown_fields_are_refused():
 
 def test_an_empty_list_is_valid():
     assert errors(page()) == []
+
+
+def test_an_empty_reason_is_valid():
+    # the projection stores str(reason), which can be empty; the screen shows "—" (Agent 00 review, PR 35)
+    assert errors(page({**ITEM, "reason": ""})) == []

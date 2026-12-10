@@ -1995,6 +1995,17 @@
         "forecast-service"
       ],
       "status": "draft"
+    },
+    {
+      "name": "GET /review",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "data_quality_review.v1",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
     }
   ]
 }

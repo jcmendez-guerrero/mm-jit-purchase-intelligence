@@ -31,7 +31,7 @@ Served by:
         "id": { "type": "integer" },
         "variant_id": { "type": "integer" },
         "sku": { "type": ["string", "null"], "minLength": 1, "maxLength": 60 },
-        "reason": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "reason": { "type": "string", "maxLength": 40 },
         "quantity": { "type": "integer" },
         "created_at": { "type": "string", "minLength": 1, "maxLength": 40 },
         "codes": { "type": "array", "items": { "type": "string", "minLength": 1 } }

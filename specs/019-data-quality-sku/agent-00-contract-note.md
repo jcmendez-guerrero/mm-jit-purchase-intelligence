@@ -17,3 +17,11 @@ For review in the feature PR. Added as `draft`; please confirm or change.
 ## Gates
 
 `python -m gates run` (2026-12-10): contracts, isolation, integration, security and cost pass; e2e not run locally (needs `PLAYWRIGHT_BASE_URL`).
+
+## Agent 00 answer (PR 35 review, head `95ee48f`)
+
+1. `sku` required and nullable in v1: accepted.
+2. `variant_id` optional: accepted.
+3. No schema reference on the gateway `endpoint` entry (a matrix refresh with `--openapi` would drop it). Instead the inventory-service read is registered as `service_endpoint` `GET /review` (owner inventory-service, consumer api-bff, response `data_quality_review.v1`).
+4. Web field rename: accepted.
+5. Minor: `reason` lost `minLength: 1`, because the projection can store an empty reason; the screen shows "—".
