@@ -44,13 +44,13 @@ Monorepo; web app in `apps/web/`, workflows in `.github/workflows/`. All paths f
 
 **Independent Test**: quickstart §1, §3 and §4 pass; the deploy workflow diff shows only `uses:` lines changed.
 
-- [ ] T006 [P] [US1] #4: replace both `actions/upload-artifact@ea165f8… # v4` lines with the SHA and `# v7.0.2` comment from PR #4 in .github/workflows/ci.yml (line ~244) and .github/workflows/integration-gates.yml (line ~47)
-- [ ] T007 [US1] #34: replace every `astral-sh/setup-uv@68559e9… # v10.3.3` line with the SHA and version comment from PR #34 in .github/workflows/ci.yml (6 places) and .github/workflows/integration-gates.yml (2 places)
-- [ ] T008 [P] [US1] #23: replace both `azure/login@7184910… # v2` lines with the SHA and `# v3.1.0` comment from PR #23 in .github/workflows/deploy.yml (lines ~86, ~133); keep the `with:` inputs (client-id, tenant-id, subscription-id via OIDC) and the `permissions:` block unchanged (FR-007)
-- [ ] T009 [US1] #11: set `"i18next": "^26.6.0"` in apps/web/package.json and run `npm install` in apps/web to update apps/web/package-lock.json
-- [ ] T010 [US1] Run quickstart §1 in apps/web; if a translation-related test fails, fix the call site in apps/web/src/ only if the fix is small, else drop T009 and mark #11 deferred in specs/020-dependabot-updates/data-model.md
-- [ ] T011 [US1] Verify FR-007 with `git diff main -- .github/workflows`: only `uses:` lines differ, plus `node-version: 22` if T005a is done
-- [ ] T012 [US1] Commit: `chore(deps): apply Dependabot #4, #23, #34, #11`
+- [X] T006 [P] [US1] #4: replace both `actions/upload-artifact@ea165f8… # v4` lines with the SHA and `# v7.0.2` comment from PR #4 in .github/workflows/ci.yml (line ~244) and .github/workflows/integration-gates.yml (line ~47)
+- [X] T007 [US1] #34: replace every `astral-sh/setup-uv@68559e9… # v10.3.3` line with the SHA and version comment from PR #34 in .github/workflows/ci.yml (6 places) and .github/workflows/integration-gates.yml (2 places)
+- [X] T008 [P] [US1] #23: replace both `azure/login@7184910… # v2` lines with the SHA and `# v3.1.0` comment from PR #23 in .github/workflows/deploy.yml (lines ~86, ~133); keep the `with:` inputs (client-id, tenant-id, subscription-id via OIDC) and the `permissions:` block unchanged (FR-007)
+- [X] T009 [US1] #11: set `"i18next": "^26.6.0"` in apps/web/package.json and run `npm install` in apps/web to update apps/web/package-lock.json
+- [X] T010 [US1] Run quickstart §1 in apps/web; if a translation-related test fails, fix the call site in apps/web/src/ only if the fix is small, else drop T009 and mark #11 deferred in specs/020-dependabot-updates/data-model.md
+- [X] T011 [US1] Verify FR-007 with `git diff main -- .github/workflows`: only `uses:` lines differ, plus `node-version: 22` if T005a is done
+- [X] T012 [US1] Commit: `chore(deps): apply Dependabot #4, #23, #34, #11`
 
 **Checkpoint**: MVP. Push the branch and check CI; the PR opens at T027 with all groups (FR-002). If Story 2 stalls, the branch can still be opened with Story 1 alone.
 
