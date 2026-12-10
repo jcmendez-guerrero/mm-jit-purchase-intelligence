@@ -31,6 +31,7 @@ def freeze_clock(monkeypatch):
             return NOW if tz is None else NOW.astimezone(tz)
 
     monkeypatch.setattr("dashboard.freshness.datetime", Frozen)
+    monkeypatch.setattr("businessday.datetime", Frozen)          # business_today(): without it the lots expire as the real calendar moves
 
 
 def load() -> dict:
