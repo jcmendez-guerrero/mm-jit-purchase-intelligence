@@ -64,9 +64,9 @@ Monorepo; web app in `apps/web/`, workflows in `.github/workflows/`. All paths f
 
 ### Lint group (#10)
 
-- [ ] T013 [US2] In apps/web/package.json set `eslint ^10.0.0`, `@eslint/js ^10.0.1`, `typescript-eslint ^8.75.0`, `eslint-plugin-react-hooks ^7.1.0`; run `npm install` to update apps/web/package-lock.json
-- [ ] T014 [US2] Run `npm run lint` in apps/web; fix apps/web/eslint.config.js only if eslint 10 rejects it (keep the existing ignores and per-folder globals) and fix any new lint findings in apps/web/src/ without disabling rules
-- [ ] T015 [US2] Run quickstart §1; commit `chore(deps): eslint 10 (Dependabot #10)`
+- [X] T013 [US2] In apps/web/package.json set `eslint ^10.0.0`, `@eslint/js ^10.0.1`, `typescript-eslint ^8.75.0`, `eslint-plugin-react-hooks ^7.1.0`; run `npm install` to update apps/web/package-lock.json
+- [X] T014 [US2] Run `npm run lint` in apps/web; fix apps/web/eslint.config.js only if eslint 10 rejects it (keep the existing ignores and per-folder globals) and fix any new lint findings in apps/web/src/ without disabling rules
+- [X] T015 [US2] Run quickstart §1; commit `chore(deps): eslint 10 (Dependabot #10)`
 
 ### Build group (#8)
 
