@@ -70,10 +70,10 @@ Monorepo; web app in `apps/web/`, workflows in `.github/workflows/`. All paths f
 
 ### Build group (#8)
 
-- [ ] T016 [US2] In apps/web/package.json set `vite ^8.0.0`, `@vitejs/plugin-react ^6.1.2`, `vitest ^4.0.0`; run `npm install` to update apps/web/package-lock.json
-- [ ] T017 [US2] In apps/web/vite.config.ts replace `build.rollupOptions.output.manualChunks: { charts: ["recharts"] }` with `build.rolldownOptions.output.codeSplitting.groups: [{ name: "charts", test: /node_modules[\\/]recharts/ }]` (research R3); keep `chunkSizeWarningLimit`, the dev proxy and the `test` block
-- [ ] T018 [US2] Run `npm test`; fix test setup in apps/web/vite.config.ts or apps/web/tests/unit/ only for Vitest 4 API changes (no assertion changes)
-- [ ] T019 [US2] Run `npm run build && npm run check:bundle`; compare the `charts` chunk with the T002 baseline; commit `chore(deps): Vite 8, plugin-react 6, Vitest 4 (Dependabot #8)`
+- [X] T016 [US2] In apps/web/package.json set `vite ^8.0.0`, `@vitejs/plugin-react ^6.1.2`, `vitest ^4.0.0`; run `npm install` to update apps/web/package-lock.json
+- [X] T017 [US2] In apps/web/vite.config.ts replace `build.rollupOptions.output.manualChunks: { charts: ["recharts"] }` with `build.rolldownOptions.output.codeSplitting.groups: [{ name: "charts", test: /node_modules[\\/]recharts/ }]` (research R3); keep `chunkSizeWarningLimit`, the dev proxy and the `test` block
+- [X] T018 [US2] Run `npm test`; fix test setup in apps/web/vite.config.ts or apps/web/tests/unit/ only for Vitest 4 API changes (no assertion changes)
+- [X] T019 [US2] Run `npm run build && npm run check:bundle`; compare the `charts` chunk with the T002 baseline; commit `chore(deps): Vite 8, plugin-react 6, Vitest 4 (Dependabot #8)`
 
 ### i18n group (#9, supersedes #11)
 

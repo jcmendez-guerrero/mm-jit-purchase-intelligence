@@ -23,6 +23,8 @@ Sources: the failing `web` job logs of #7–#10 (2026-12-10) and `npm view <pkg>
 
 **Baseline (T002, Node 20, 2026-12-10)**: 69 test files / 888 tests pass; JS gzip total 298.9 kB (budget 350), `charts` chunk 154.5 kB gzip (budget 160).
 
+**Result (T019)**: Vitest 4 needs `/// <reference types="vitest/config" />` in `vite.config.ts` for the `test` block to type-check. With `codeSplitting.groups`, the `charts` chunk keeps recharts with its d3 and lodash dependencies, but React now stays in the main chunk (Rollup's object `manualChunks` used to pull React into `charts`). Sizes: `charts` 105.6 kB gzip (was 154.5), total JS 287.5 kB (was 300.8); both budgets pass. npm 10.9 (bundled with Node 22) crashes in `install` when adding Vitest 4 (`Cannot read properties of null (reading 'edgesOut')`); the lock file was written with npm 11.21, and `npm ci` with npm 10.9 installs it without errors.
+
 ## R4 — #7 TypeScript 7: defer
 
 - **Finding**: the newest `typescript-eslint` (8.75) accepts `typescript >=4.8.4 <6.1.0`, so TypeScript 7 cannot install alongside the linter. TypeScript 7 is also the native compiler rewrite, whose programmatic API differs.
