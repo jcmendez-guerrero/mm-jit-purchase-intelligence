@@ -7,7 +7,7 @@ import { formatDateTime } from "../../src/i18n/formatters";
 import "../../src/i18n";
 import { confirmAction } from "./confirm";
 
-const item = { id: 7, sku: "SYN-042", movement_reason_raw: "Ajuste", anomaly_codes: ["negative_quantity"], created_at: "2026-11-01T10:30:00Z" };
+const item = { id: 7, sku: "SYN-042", reason: "Ajuste", quantity: -1, codes: ["negative_quantity"], created_at: "2026-11-01T10:30:00Z" };
 
 beforeEach(() => {
   vi.spyOn(api, "getImportErrors").mockResolvedValue({ count: 1, items: [item] });
@@ -15,6 +15,21 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+describe("QualityScreen review list (MMI-13, data_quality_review.v1)", () => {
+  it("shows the SKU, the movement reason and one badge per quality code", async () => {
+    const { container } = render(<QualityScreen userRoles={["viewer"]} />);
+    expect(await screen.findByText("SYN-042")).toBeTruthy();
+    expect(screen.getByText("Ajuste")).toBeTruthy();
+    expect(container.querySelectorAll(".mmi-badges > *")).toHaveLength(1);
+  });
+
+  it("shows 'Sin SKU' when the product has no SKU", async () => {
+    vi.spyOn(api, "getImportErrors").mockResolvedValue({ count: 1, items: [{ ...item, sku: null }] });
+    render(<QualityScreen userRoles={["viewer"]} />);
+    expect(await screen.findByText("Sin SKU")).toBeTruthy();
+  });
 });
 
 describe("QualityScreen decisions", () => {

@@ -30,6 +30,7 @@ The gateway is `services/api-bff`.
 | `dashboard_indicators` | dto | v2 | inventory-service | api-bff, web | frozen |
 | `dashboard_sku` | dto | v1 | inventory-service | api-bff, web | draft |
 | `dashboard_summary` | dto | v1 | inventory-service | - | frozen |
+| `data_quality_review` | dto | v1 | inventory-service | api-bff, web | draft |
 | `demand_rule` | dto | v1 | inventory-service | - | frozen |
 | `effective_policy` | dto | v1 | agent-00 | api-bff, web | draft |
 | `forecast_accuracy` | dto | v1 | forecast-service | - | frozen |

@@ -64,7 +64,7 @@ test.describe("navigation collapses below 1024 px", () => {
 
   test("a wide table scrolls inside its own region and keeps its first column visible", async ({ page }) => {
     await signInAs(page, "buyer");
-    const items = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, sku: `SYN-${100 + i}`, movement_reason_raw: "Motivo sintético largo ".repeat(6), anomaly_codes: ["negative_quantity", "unknown_reason"], created_at: "2026-11-01T10:00:00Z" }));
+    const items = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, sku: `SYN-${100 + i}`, reason: "Motivo sintético largo ".repeat(6), quantity: -1, codes: ["negative_quantity", "unknown_reason"], created_at: "2026-11-01T10:00:00Z" }));
     await page.route("**/api/data-quality/import-errors", (r) => r.fulfill(json({ count: items.length, items })));
     await open(page, "/calidad");
     const region = page.getByRole("region", { name: /Tabla desplazable/ });

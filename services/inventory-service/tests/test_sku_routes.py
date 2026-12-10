@@ -1,8 +1,15 @@
 """Feature 014 (T090, FR-008a): inventory-service answers by SKU for the gateway; the machine route by `variant_id` stays; every row a person can see carries the SKU."""
 
+import json
+from pathlib import Path
+
+import jsonschema
 import pytest
 from conftest import auth
+from db.tables import variants
 from reference_dataset import freeze_clock, seed_reference
+from sqlalchemy import insert
+from test_review_and_metrics import T, add
 
 
 @pytest.fixture
@@ -41,6 +48,20 @@ def test_every_risk_row_carries_the_sku(client, seeded):
     assert rows and all(isinstance(r.get("sku"), str) and r["sku"] for r in rows)
 
 
-def test_review_items_carry_the_sku(client, seeded):
-    items = client.get("/review", headers=auth("buyer")).json()["items"]
-    assert all("sku" in i for i in items)
+REVIEW_SCHEMA = json.loads((Path(__file__).resolve().parents[3] / "packages" / "contracts" / "dto" / "data_quality_review.v1.schema.json").read_text())
+
+
+def test_review_items_name_the_product_by_its_exact_sku_or_null(client, engine):
+    """MMI-13 (spec 019): a known variant returns its SKU; a NULL, blank or missing catalogue SKU returns null and the item stays listed."""
+    with engine.begin() as c:
+        c.execute(insert(variants).values(external_id=1, sku="SYN-1", name="Variante"))
+        c.execute(insert(variants).values(external_id=2, sku=None, name="Sin SKU"))
+        c.execute(insert(variants).values(external_id=3, sku="   ", name="SKU en blanco"))
+        c.execute(insert(variants).values(external_id=9000001, sku="SYN-9000001", name="Carga local"))
+    for movement, variant in ((11, 1), (12, 2), (13, 3), (14, 4), (15, 9000001)):   # variant 4 is not in the catalogue
+        add(engine, movement, "sale_shipment", -1, T(3), quarantined=True, codes="unreferenced_sale", variant=variant)
+
+    body = client.get("/review", headers=auth("buyer")).json()
+    assert body["count"] == len(body["items"]) == 5
+    assert {i["id"]: i["sku"] for i in body["items"]} == {11: "SYN-1", 12: None, 13: None, 14: None, 15: "SYN-9000001"}
+    assert list(jsonschema.Draft202012Validator(REVIEW_SCHEMA).iter_errors(body)) == []
