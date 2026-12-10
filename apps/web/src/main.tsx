@@ -12,5 +12,5 @@ startThemeSync();
 
 const container = document.getElementById("root");
 if (container) {
-  createRoot(container).render(<RouterProvider router={router} future={{ v7_startTransition: true }} />);
+  createRoot(container).render(<RouterProvider router={router} />);
 }
