@@ -77,13 +77,13 @@ Monorepo; web app in `apps/web/`, workflows in `.github/workflows/`. All paths f
 
 ### i18n group (#9, supersedes #11)
 
-- [ ] T020 [US2] In apps/web/package.json set `i18next ^27.0.1` and `react-i18next ^18.0.1`; run `npm install` to update apps/web/package-lock.json
-- [ ] T021 [US2] Run `npm run typecheck && npm test`; fix small API breaks in the i18n setup and call sites under apps/web/src/ (no text or key changes); if the fixes go beyond small call-site edits, revert T020 to the last green i18next version and mark #9 deferred with the reason in specs/020-dependabot-updates/data-model.md
-- [ ] T022 [US2] Quickstart §2: `npm run dev`, open the dashboard, proposals and suppliers screens, confirm Spanish text, `€` amounts and `dd/mm/aaaa` dates, no raw keys; commit `chore(deps): i18next 27, react-i18next 18 (Dependabot #9)`
+- [X] T020 [US2] In apps/web/package.json set `i18next ^27.0.1` and `react-i18next ^18.0.1`; run `npm install` to update apps/web/package-lock.json
+- [X] T021 [US2] Run `npm run typecheck && npm test`; fix small API breaks in the i18n setup and call sites under apps/web/src/ (no text or key changes); if the fixes go beyond small call-site edits, revert T020 to the last green i18next version and mark #9 deferred with the reason in specs/020-dependabot-updates/data-model.md
+- [X] T022 [US2] Quickstart §2: `npm run dev`, open the dashboard, proposals and suppliers screens, confirm Spanish text, `€` amounts and `dd/mm/aaaa` dates, no raw keys; commit `chore(deps): i18next 27, react-i18next 18 (Dependabot #9)`
 
 ### Deferral (#7)
 
-- [ ] T023 [US2] Confirm #7 is still blocked: `npm view typescript-eslint@latest peerDependencies.typescript`; if the range still excludes 7, leave `typescript` unchanged and record the reason in specs/020-dependabot-updates/data-model.md; if it now includes 7, stop and ask the maintainer before taking it on
+- [X] T023 [US2] Confirm #7 is still blocked: `npm view typescript-eslint@latest peerDependencies.typescript`; if the range still excludes 7, leave `typescript` unchanged and record the reason in specs/020-dependabot-updates/data-model.md; if it now includes 7, stop and ask the maintainer before taking it on
 
 **Checkpoint**: every group passes quickstart §1; outcome table complete for all 8 PRs.
 
