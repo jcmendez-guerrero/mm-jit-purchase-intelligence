@@ -121,8 +121,9 @@ def build_router(app: FastAPI, history_days: int = 90) -> APIRouter:
     @router.get("/review")
     def review_list(conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
         items = list_open(conn)
+        shown = skus_of(conn, [i.variant_id for i in items])
         return {"count": len(items), "items": [
-            {"id": i.external_id, "variant_id": i.variant_id, "sku": skus_of(conn, [i.variant_id]).get(i.variant_id), "reason": i.reason, "quantity": i.quantity,
+            {"id": i.external_id, "variant_id": i.variant_id, "sku": shown.get(i.variant_id), "reason": i.reason, "quantity": i.quantity,
              "created_at": i.created_at_raw, "codes": i.codes} for i in items]}
 
     @router.post("/review/decisions")
