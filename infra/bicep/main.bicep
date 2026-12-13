@@ -31,8 +31,8 @@ param entraTenantId string
 param entraClientId string
 @description('Key Vault secret holding that app registration\'s client secret.')
 param entraClientSecretName string = 'mmi-bff-entra-client-secret'
-@description('Public https URL users reach the web app at (no trailing slash); the sign-in redirect URI is built from it.')
-param publicBaseUrl string
+@description('Public https URL users reach the web app at (no trailing slash); the sign-in redirect URI is built from it. Empty: the web app\'s own Container Apps URL, which only exists after the first deployment.')
+param publicBaseUrl string = ''
 
 // --- Siweb ----------------------------------------------------------------------------------------------------------
 @description('Approved Siweb base URL.')
@@ -192,6 +192,7 @@ var inventoryUrl = 'https://${appPrefix}-inventory.${internalDomain}'
 var forecastUrl = 'https://${appPrefix}-forecast.${internalDomain}'
 var procurementUrl = 'https://${appPrefix}-procurement.${internalDomain}'
 var bffHost = '${appPrefix}-bff.${internalDomain}'
+var effectivePublicBaseUrl = empty(publicBaseUrl) ? 'https://${appPrefix}-web.${caEnvironment.outputs.defaultDomain}' : publicBaseUrl
 
 func dbSecret(vaultUri string, prefix string, key string, identityId string) array => [
   { name: 'db-url', keyVaultUrl: '${vaultUri}secrets/${prefix}-${key}', identity: identityId }
@@ -228,7 +229,7 @@ var bffEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_ENTRA_TENANT_ID', value: entraTenantId }
   { name: 'MMI_ENTRA_CLIENT_ID', value: entraClientId }
   { name: 'MMI_ENTRA_CLIENT_SECRET', secretRef: 'entra-client-secret' }
-  { name: 'MMI_ENTRA_REDIRECT_URI', value: '${publicBaseUrl}/api/auth/callback' }
+  { name: 'MMI_ENTRA_REDIRECT_URI', value: '${effectivePublicBaseUrl}/api/auth/callback' }
   { name: 'MMI_INVENTORY_URL', value: inventoryUrl }
   { name: 'MMI_FORECAST_URL', value: forecastUrl }
   { name: 'MMI_PROCUREMENT_URL', value: procurementUrl }
