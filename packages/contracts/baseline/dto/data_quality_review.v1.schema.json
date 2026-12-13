@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/data_quality_review.v1",
+  "title": "DataQualityReview",
+  "description": "Open data-quality review items: movements quarantined at import, waiting for a buyer decision (feature 019, MMI-13). People see the SKU; variant_id is service-to-service only and is removed by the gateway.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["count", "items"],
+  "properties": {
+    "count": { "type": "integer", "minimum": 0 },
+    "items": { "type": "array", "items": { "$ref": "#/$defs/ReviewItem" } }
+  },
+  "$defs": {
+    "ReviewItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sku", "reason", "quantity", "created_at", "codes"],
+      "properties": {
+        "id": { "type": "integer" },
+        "variant_id": { "type": "integer" },
+        "sku": { "type": ["string", "null"], "minLength": 1, "maxLength": 60 },
+        "reason": { "type": "string", "maxLength": 40 },
+        "quantity": { "type": "integer" },
+        "created_at": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "codes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

@@ -28,8 +28,9 @@ def resolve_sku(conn: Connection, sku: str) -> tuple[int, int | None, str]:
 
 
 def skus_of(conn: Connection, variant_ids: list[int]) -> dict[int, str]:
-    """The SKU shown to people for each internal id (one query)."""
+    """The SKU shown to people for each internal id (one query). An id with no catalogue row, or a NULL or blank SKU, has no entry."""
     wanted = sorted({int(v) for v in variant_ids})
     if not wanted:
         return {}
-    return {int(r.external_id): str(r.sku).strip() for r in conn.execute(select(variants.c.external_id, variants.c.sku).where(variants.c.external_id.in_(wanted))).all()}
+    rows = conn.execute(select(variants.c.external_id, variants.c.sku).where(variants.c.external_id.in_(wanted))).all()
+    return {int(r.external_id): r.sku.strip() for r in rows if r.sku and r.sku.strip()}
