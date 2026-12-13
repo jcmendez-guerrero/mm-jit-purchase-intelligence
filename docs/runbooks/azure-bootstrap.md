@@ -31,11 +31,17 @@ Schema changes afterwards are applied by the migration jobs (`<job-prefix>-mig-<
 ## 4. GitHub (repository settings, not committed)
 
 - Environment `production` with required reviewers.
-- Secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`.
-- Variables: `AZURE_RESOURCE_GROUP`, `ACR_NAME`, `MMI_WORKLOAD`, `MMI_ENVIRONMENT`, `STORAGE_ACCOUNT_NAME`,
-  `LOG_ANALYTICS_ID`, `REGISTRY_ID`, `KEY_VAULT_ID`, `POSTGRES_HOST`, `ALERT_EMAIL`, `SIWEB_BASE_URL`,
-  `SIWEB_READER_SECRET_NAME`, `SIWEB_WRITER_SECRET_NAME`, optional `DEPLOY_COST_WRITER` (default `false`).
-- The deploy identity needs a federated credential for `repo:<owner>/<repo>:environment:production`.
+- Secrets (the repository is public: anything that names or locates a resource is a secret, so it is masked in the logs):
+  `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `ACR_NAME`, `MMI_WORKLOAD`,
+  `STORAGE_ACCOUNT_NAME`, `LOG_ANALYTICS_ID`, `REGISTRY_ID`, `KEY_VAULT_ID`, `POSTGRES_HOST`, `ALERT_EMAIL`,
+  `SIWEB_BASE_URL`, `SIWEB_READER_SECRET_NAME`, `SIWEB_WRITER_SECRET_NAME`, `ENTRA_CLIENT_ID` (sign-in app
+  registration) and optional `PUBLIC_BASE_URL` (empty: the web app's own Container Apps URL).
+- Variables (non-identifying flags only): `MMI_ENVIRONMENT`, optional `DEPLOY_COST_WRITER` and `DEPLOY_ALERTS`
+  (default `false`).
+- The deploy identity needs a federated credential for the subject GitHub presents. With immutable subjects (the
+  default for new repositories) that is `repo:<owner>@<owner id>/<repo>@<repo id>:environment:production`; check it with
+  `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`. A new credential can take several minutes to reach every
+  Entra replica: logins fail intermittently with AADSTS700213 until it has.
 
 ## 5. Azure permissions of the deploy identity
 
