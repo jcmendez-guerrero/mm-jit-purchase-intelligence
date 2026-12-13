@@ -76,12 +76,14 @@ export interface LotCostCorrection {
   source: "receipt_correction" | "buyer_entry";
 }
 
+/** One item of `data_quality_review.v1` as the browser receives it: the product is named by its SKU only (MMI-13). */
 export interface ImportErrorItem {
   id: number;
   sku: string | null;
-  movement_reason_raw?: string | null;
-  anomaly_codes?: string[];
+  reason: string;
+  quantity: number;
   created_at: string;
+  codes: string[];
 }
 
 export interface ServiceLevelEntry {

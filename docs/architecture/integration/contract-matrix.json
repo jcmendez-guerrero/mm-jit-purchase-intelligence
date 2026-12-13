@@ -129,6 +129,18 @@
       "status": "frozen"
     },
     {
+      "name": "data_quality_review",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/data_quality_review.v1.schema.json",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
       "name": "demand_rule",
       "kind": "dto",
       "version": 1,
@@ -1981,6 +1993,17 @@
       "owner": "inventory-service",
       "consumers": [
         "forecast-service"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /review",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "data_quality_review.v1",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff"
       ],
       "status": "draft"
     }
