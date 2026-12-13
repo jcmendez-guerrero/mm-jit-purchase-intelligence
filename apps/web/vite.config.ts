@@ -1,4 +1,4 @@
-/// <reference types="vitest" />
+/// <reference types="vitest/config" />
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -15,7 +15,7 @@ export default defineConfig({
   },
   build: {
     // Charts load as their own chunk so the budget in package.json ("bundleBudgetKb") can be checked per chunk.
-    rollupOptions: { output: { manualChunks: { charts: ["recharts"] } } },
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: "charts", test: /node_modules[\\/]recharts/ }] } } },
     chunkSizeWarningLimit: 600,
   },
   test: {
