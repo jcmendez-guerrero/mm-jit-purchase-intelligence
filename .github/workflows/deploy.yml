@@ -3,8 +3,9 @@ name: deploy
 # Build, push, deploy infrastructure + workloads, run database migrations (T127, extending T139).
 # - Manual trigger. The "production" environment must have required reviewers (manual approval).
 # - Runs only for a commit whose CI run succeeded.
-# - Azure login uses OIDC federation (no stored cloud credentials). The identifiers are GitHub secrets;
-#   every other deployment setting is a repository/environment variable. Nothing real is committed.
+# - Azure login uses OIDC federation (no stored cloud credentials). Identifiers, resource names, hosts and e-mails
+#   are GitHub secrets so they are masked in the public logs (a step's env block is printed before the step runs,
+#   so masking from inside a step is too late). Only non-identifying flags stay variables. Nothing real is committed.
 # - Images are pinned by sha256 digest: the digest is read back from the registry after the push.
 
 on:
@@ -62,24 +63,6 @@ jobs:
           - { name: api-bff, dockerfile: services/api-bff/Dockerfile }
           - { name: web, dockerfile: apps/web/Dockerfile }
     steps:
-      - name: Mask deployment settings (this repository is public, so logs are too)
-        env:
-          V1: ${{ vars.ACR_NAME }}
-          V2: ${{ vars.MMI_WORKLOAD }}
-          V3: ${{ vars.STORAGE_ACCOUNT_NAME }}
-          V4: ${{ vars.LOG_ANALYTICS_ID }}
-          V5: ${{ vars.REGISTRY_ID }}
-          V6: ${{ vars.KEY_VAULT_ID }}
-          V7: ${{ vars.POSTGRES_HOST }}
-          V8: ${{ vars.ALERT_EMAIL }}
-          V9: ${{ vars.SIWEB_BASE_URL }}
-          V10: ${{ vars.SIWEB_READER_SECRET_NAME }}
-          V11: ${{ vars.SIWEB_WRITER_SECRET_NAME }}
-          V12: ${{ vars.AZURE_RESOURCE_GROUP }}
-        run: |
-          for v in "$V1" "$V2" "$V3" "$V4" "$V5" "$V6" "$V7" "$V8" "$V9" "$V10" "$V11" "$V12"; do
-            if [ -n "$v" ]; then echo "::add-mask::$v"; fi
-          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -90,7 +73,7 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Build and push (${{ matrix.name }})
         env:
-          ACR_NAME: ${{ vars.ACR_NAME }}
+          ACR_NAME: ${{ secrets.ACR_NAME }}
           IMAGE_NAME: ${{ matrix.name }}
           DOCKERFILE: ${{ matrix.dockerfile }}
           COMMIT: ${{ github.sha }}
@@ -109,24 +92,6 @@ jobs:
       id-token: write   # OIDC federation, no stored cloud credentials
       contents: read
     steps:
-      - name: Mask deployment settings (this repository is public, so logs are too)
-        env:
-          V1: ${{ vars.ACR_NAME }}
-          V2: ${{ vars.MMI_WORKLOAD }}
-          V3: ${{ vars.STORAGE_ACCOUNT_NAME }}
-          V4: ${{ vars.LOG_ANALYTICS_ID }}
-          V5: ${{ vars.REGISTRY_ID }}
-          V6: ${{ vars.KEY_VAULT_ID }}
-          V7: ${{ vars.POSTGRES_HOST }}
-          V8: ${{ vars.ALERT_EMAIL }}
-          V9: ${{ vars.SIWEB_BASE_URL }}
-          V10: ${{ vars.SIWEB_READER_SECRET_NAME }}
-          V11: ${{ vars.SIWEB_WRITER_SECRET_NAME }}
-          V12: ${{ vars.AZURE_RESOURCE_GROUP }}
-        run: |
-          for v in "$V1" "$V2" "$V3" "$V4" "$V5" "$V6" "$V7" "$V8" "$V9" "$V10" "$V11" "$V12"; do
-            if [ -n "$v" ]; then echo "::add-mask::$v"; fi
-          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -139,7 +104,7 @@ jobs:
       - name: Resolve image digests
         id: images
         env:
-          ACR_NAME: ${{ vars.ACR_NAME }}
+          ACR_NAME: ${{ secrets.ACR_NAME }}
           COMMIT: ${{ github.sha }}
         run: |
           server=$(az acr show --name "$ACR_NAME" --query loginServer -o tsv)
@@ -162,20 +127,22 @@ jobs:
         id: params
         env:
           IMAGES: ${{ steps.images.outputs.json }}
-          WORKLOAD: ${{ vars.MMI_WORKLOAD }}
+          WORKLOAD: ${{ secrets.MMI_WORKLOAD }}
           MMI_ENV: ${{ vars.MMI_ENVIRONMENT }}
-          STORAGE_ACCOUNT_NAME: ${{ vars.STORAGE_ACCOUNT_NAME }}
-          LOG_ANALYTICS_ID: ${{ vars.LOG_ANALYTICS_ID }}
-          REGISTRY_ID: ${{ vars.REGISTRY_ID }}
-          KEY_VAULT_ID: ${{ vars.KEY_VAULT_ID }}
-          POSTGRES_HOST: ${{ vars.POSTGRES_HOST }}
-          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
-          SIWEB_BASE_URL: ${{ vars.SIWEB_BASE_URL }}
-          SIWEB_READER_SECRET_NAME: ${{ vars.SIWEB_READER_SECRET_NAME }}
-          SIWEB_WRITER_SECRET_NAME: ${{ vars.SIWEB_WRITER_SECRET_NAME }}
+          STORAGE_ACCOUNT_NAME: ${{ secrets.STORAGE_ACCOUNT_NAME }}
+          LOG_ANALYTICS_ID: ${{ secrets.LOG_ANALYTICS_ID }}
+          REGISTRY_ID: ${{ secrets.REGISTRY_ID }}
+          KEY_VAULT_ID: ${{ secrets.KEY_VAULT_ID }}
+          POSTGRES_HOST: ${{ secrets.POSTGRES_HOST }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          SIWEB_BASE_URL: ${{ secrets.SIWEB_BASE_URL }}
+          SIWEB_READER_SECRET_NAME: ${{ secrets.SIWEB_READER_SECRET_NAME }}
+          SIWEB_WRITER_SECRET_NAME: ${{ secrets.SIWEB_WRITER_SECRET_NAME }}
           DEPLOY_COST_WRITER: ${{ vars.DEPLOY_COST_WRITER || 'false' }}
           DEPLOY_ALERTS: ${{ vars.DEPLOY_ALERTS || 'false' }}
           TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          ENTRA_CLIENT_ID: ${{ secrets.ENTRA_CLIENT_ID }}
+          PUBLIC_BASE_URL: ${{ secrets.PUBLIC_BASE_URL }}
         run: |
           {
             echo "args<<EOF"
@@ -188,6 +155,8 @@ jobs:
             echo "postgresHost=$POSTGRES_HOST"
             echo "alertEmail=$ALERT_EMAIL"
             echo "entraTenantId=$TENANT_ID"
+            echo "entraClientId=$ENTRA_CLIENT_ID"
+            echo "publicBaseUrl=$PUBLIC_BASE_URL"
             echo "siwebBaseUrl=$SIWEB_BASE_URL"
             echo "siwebReaderSecretName=$SIWEB_READER_SECRET_NAME"
             echo "siwebWriterSecretName=$SIWEB_WRITER_SECRET_NAME"
@@ -199,7 +168,7 @@ jobs:
 
       - name: What-if
         env:
-          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          RESOURCE_GROUP: ${{ secrets.AZURE_RESOURCE_GROUP }}
           ARGS: ${{ steps.params.outputs.args }}
         run: |
           mapfile -t params <<< "$ARGS"
@@ -212,7 +181,7 @@ jobs:
         if: ${{ !inputs.what_if_only }}
         id: deploy
         env:
-          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          RESOURCE_GROUP: ${{ secrets.AZURE_RESOURCE_GROUP }}
           ARGS: ${{ steps.params.outputs.args }}
         run: |
           mapfile -t params <<< "$ARGS"
@@ -228,7 +197,7 @@ jobs:
       - name: Run database migrations
         if: ${{ !inputs.what_if_only }}
         env:
-          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          RESOURCE_GROUP: ${{ secrets.AZURE_RESOURCE_GROUP }}
           JOB_PREFIX: ${{ steps.deploy.outputs.job_prefix }}
           DEPLOY_COST_WRITER: ${{ vars.DEPLOY_COST_WRITER || 'false' }}
         run: |
@@ -253,7 +222,7 @@ jobs:
       - name: Show the public URL
         if: ${{ !inputs.what_if_only }}
         env:
-          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          RESOURCE_GROUP: ${{ secrets.AZURE_RESOURCE_GROUP }}
         run: |
           az deployment group show --name "mmi-${GITHUB_RUN_ID}" --resource-group "$RESOURCE_GROUP" \
             --query 'properties.outputs.webUrl.value' -o tsv
