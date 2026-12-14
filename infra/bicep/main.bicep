@@ -66,8 +66,9 @@ param deployForecastJob bool = false
 @description('Alert rules query ContainerAppConsoleLogs_CL columns that only exist once the environment has written logs. Deploy the first time without alerts, then enable.')
 param deployAlerts bool = true
 param deployBudget bool = true
-@description('First day of the budget period (the first of the current month by default).')
-param budgetStartDate string = utcNow('yyyy-MM-01T00:00:00Z')
+// Fixed, not utcNow(): Azure refuses to change an existing budget's start date, so a moving default breaks every redeploy.
+@description('First day of the budget period. Must match the existing budget\'s start date (immutable once created).')
+param budgetStartDate string = '2026-11-01T00:00:00Z'
 
 import * as naming from 'modules/naming.bicep'
 
