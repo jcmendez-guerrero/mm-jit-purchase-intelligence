@@ -20,7 +20,7 @@ def test_each_guard_returns_its_stable_code():
 
 
 def test_unknown_claim_roles_are_ignored_and_a_person_without_roles_gets_least_privilege():
-    _, _, roles, _ = identity_from_claims({"oid": "u1", "roles": ["admin", "root", "godmode"]})
+    _, _, roles, _, _ = identity_from_claims({"oid": "u1", "roles": ["admin", "root", "godmode"]})
     assert roles == ["admin"]
     assert api("GET", "/api/admin/roles", headers_for("nobody", [])).status_code == 403
 

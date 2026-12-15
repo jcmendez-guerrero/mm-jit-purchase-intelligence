@@ -2,9 +2,19 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "../../src/api/client";
+import { AdminStatusScreen } from "../../src/features/admin/AdminStatusScreen";
 import { AuditScreen } from "../../src/features/admin/AuditScreen";
+import { CostsScreen } from "../../src/features/costs/CostsScreen";
+import { DashboardScreen } from "../../src/features/dashboard/DashboardScreen";
+import { ImportScreen } from "../../src/features/imports/ImportScreen";
+import { PoliciesScreen } from "../../src/features/policies/PoliciesScreen";
+import { ProposalsScreen } from "../../src/features/proposals/ProposalsScreen";
+import { QualityScreen } from "../../src/features/quality/QualityScreen";
+import { ScenariosScreen } from "../../src/features/scenarios/ScenariosScreen";
+import { SuppliersScreen } from "../../src/features/suppliers/SuppliersScreen";
 import "../../src/i18n";
 
 // T011 (feature 012, FR-011): every data screen has loading, empty and error states with a retry.
@@ -56,5 +66,61 @@ describe("AuditScreen states (Spanish)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("No hay entradas para estos filtros.")).toBeTruthy();
+  });
+});
+
+// T038 (feature 021, FR-009–FR-011): a failed screen load leaves no placeholder behind, and a role refusal shows only the no-access view.
+describe("a failed screen load renders exactly one state", () => {
+  beforeAll(() => {
+    class RO {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    (globalThis as unknown as { ResizeObserver: typeof RO }).ResizeObserver = RO;
+  });
+
+  const roles = ["viewer", "buyer", "approver", "admin"];
+  const SCREENS: [string, () => React.ReactElement][] = [
+    ["PoliciesScreen", () => <PoliciesScreen userRoles={roles} />],
+    ["CostsScreen", () => <CostsScreen userRoles={roles} />],
+    ["ProposalsScreen", () => <ProposalsScreen userRoles={roles} />],
+    ["SuppliersScreen", () => <SuppliersScreen userRoles={roles} />],
+    ["ScenariosScreen", () => <ScenariosScreen userRoles={roles} />],
+    ["QualityScreen", () => <QualityScreen userRoles={roles} />],
+    ["ImportScreen", () => <ImportScreen userRoles={roles} />],
+    ["AdminStatusScreen", () => <AdminStatusScreen />],
+    ["DashboardScreen", () => <DashboardScreen userRoles={roles} />],
+  ];
+
+  /** Every API call of the client fails with the same error. */
+  const failAll = (err: ApiError) => {
+    for (const name of Object.getOwnPropertyNames(Object.getPrototypeOf(api))) {
+      if (name !== "constructor" && typeof (api as unknown as Record<string, unknown>)[name] === "function") {
+        vi.spyOn(api as unknown as Record<string, () => Promise<unknown>>, name).mockRejectedValue(err);
+      }
+    }
+  };
+  const placeholder = (c: HTMLElement) => c.querySelector('[aria-busy="true"], .mmi-skeleton');
+
+  it.each(SCREENS)("%s: an error shows one retry and no placeholder", async (_name, ui) => {
+    failAll(new ApiError(500, "internal_error"));
+    const { container } = render(<MemoryRouter>{ui()}</MemoryRouter>);
+    expect(await screen.findByRole("button", { name: "Reintentar" })).toBeTruthy();
+    await waitFor(() => expect(placeholder(container)).toBeNull());
+    expect(screen.getAllByRole("button", { name: "Reintentar" })).toHaveLength(1);
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByText("No hay costes de proveedor registrados.")).toBeNull();      // T041: no empty list under the error
+  });
+
+  it.each(SCREENS)("%s: a role refusal shows only the no-access view", async (_name, ui) => {
+    failAll(new ApiError(403, "auth_forbidden_role"));
+    const { container } = render(<MemoryRouter>{ui()}</MemoryRouter>);
+    expect(await screen.findByText("Tu rol no permite ver esta sección.")).toBeTruthy();
+    await waitFor(() => expect(placeholder(container)).toBeNull());
+    expect(screen.getByRole("link", { name: "Ir al panel de control" })).toBeTruthy();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+    expect(screen.queryAllByRole("table")).toHaveLength(0);
   });
 });

@@ -135,3 +135,35 @@ def test_bff_aggregation_routes():
         assert res.json()["count"] == 1
     finally:
         app.dependency_overrides.clear()
+
+
+def _guard(roles, *required, user="admin-9"):
+    """Runs the real session and role dependencies for one request, as FastAPI would."""
+    from routes.rbac import require_roles, require_session
+    from starlette.requests import Request
+
+    sess = create_session(user, f"{user}@example.invalid", roles)
+    req = Request({"type": "http", "method": "GET", "path": "/api/x", "headers": [(b"cookie", f"{COOKIE_NAME}={sign_session(sess)}".encode())]})
+    return require_roles(*required)(req, require_session(req))
+
+
+def test_an_admin_passes_every_role_it_includes(role_store):
+    """Feature 021 (FR-001): admin includes approver, buyer and viewer; the granted roles are what is kept and forwarded."""
+    for required in ("viewer", "buyer", "approver", "admin"):
+        s = _guard(["admin"], required, user="new-admin")
+        assert s.roles == ["admin"] and set(s.effective_roles) == {"admin", "approver", "buyer", "viewer"}
+
+
+def test_the_registry_still_decides_and_refusals_record_granted_roles(role_store):
+    import pytest
+    from fastapi import HTTPException
+
+    role_store.set_roles("admin-9", ["admin"], actor="t", active=False)
+    with pytest.raises(HTTPException) as off:
+        _guard(["admin"], "viewer")
+    assert off.value.status_code == 403
+    role_store.set_roles("admin-9", ["viewer"], actor="t", active=True)
+    clear_refusal_log()
+    with pytest.raises(HTTPException):
+        _guard(["admin"], "buyer")                      # the cookie still says admin; the registry now says viewer
+    assert get_refusal_log()[-1]["roles"] == ["viewer"]

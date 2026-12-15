@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, DeactivationPreview, errorMessage, SupplierSummary } from "../../api/client";
 import { formatCurrencyEUR } from "../../i18n/formatters";
@@ -11,7 +11,8 @@ import { SupplierImport } from "./SupplierImport";
 import { SupplierReview } from "./SupplierReview";
 import { CLASSIFICATIONS, canManage } from "./supplierModel";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { ScreenState } from "../../ui/ScreenState";
+import { renderScreenState } from "../../ui/ScreenState";
+import { useScreenLoad } from "../../ui/useScreenLoad";
 import { EmptyState } from "../../ui/EmptyState";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { Card } from "../../ui/Card";
@@ -24,10 +25,7 @@ interface Props {
 
 export const SuppliersScreen: React.FC<Props> = ({ userRoles }) => {
   const { t } = useTranslation();
-  const [suppliers, setSuppliers] = useState<SupplierSummary[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const canEdit = userRoles.includes("buyer");
   const manage = canManage(userRoles);
   const [filters, setFilters] = useState<{ status: string; classification: string; q: string }>({ status: "", classification: "", q: "" });
@@ -36,20 +34,13 @@ export const SuppliersScreen: React.FC<Props> = ({ userRoles }) => {
   const [note, setNote] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const active = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
-      setSuppliers(Object.keys(active).length === 0 ? await api.getSuppliers() : await api.getSuppliersFiltered(active));
-    } catch (err) {
-      setError(errorMessage(err, t("common.error")));
-    } finally {
-      setLoading(false);
-    }
-  }, [t, filters]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const loadSuppliers = useCallback((): Promise<SupplierSummary[]> => {
+    const active = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
+    return Object.keys(active).length === 0 ? api.getSuppliers() : api.getSuppliersFiltered(active);
+  }, [filters]);
+  const screen = useScreenLoad(loadSuppliers);
+  const suppliers = screen.data ?? [];
+  const load = screen.retry;
 
   const startDeactivate = async (id: string) => {
     setActionError(null);
@@ -82,6 +73,20 @@ export const SuppliersScreen: React.FC<Props> = ({ userRoles }) => {
 
   const current = suppliers.find((s) => s.id === selected) ?? null;
 
+  const blocked = renderScreenState(screen, { skeletonShape: "table", skeletonLines: 4 });
+  if (blocked) {
+    return (
+      <section aria-labelledby="suppliers-title">
+        <Card as="div">
+          <h2 className="mmi-title-lg mmi-mb-2" id="suppliers-title">
+            {t("suppliers.title")}
+          </h2>
+          {blocked}
+        </Card>
+      </section>
+    );
+  }
+
   return (
     <section aria-labelledby="suppliers-title">
       <div className="mmi-split mmi-split--wide-aside">
@@ -111,9 +116,7 @@ export const SuppliersScreen: React.FC<Props> = ({ userRoles }) => {
           </label>
         </div>
         {note && <p role="status" className="mmi-notice">{note}</p>}
-        {loading && <ScreenState state="loading" skeletonShape="table" skeletonLines={4} />}
-        {error && <ScreenState state="error" errorHint={error} onRetry={() => { setError(null); setLoading(true); void load(); }} />}
-        {!loading && suppliers.length === 0 && !error && <EmptyState title={t("suppliers.empty")} hint="" />}
+        {suppliers.length === 0 && <EmptyState title={t("suppliers.empty")} hint="" />}
         {suppliers.length > 0 && (
           <DataTable
             ariaLabel={t("a11y.suppliers_table")}

@@ -26,6 +26,11 @@ describe("navigation offered per role", () => {
     expect([...grouped].sort()).toEqual([...offered].sort());
   });
 
+  it("an admin-only user, with the effective roles /api/me gives it, is offered every screen (feature 021)", () => {
+    const ids = itemsFor(["admin", "approver", "buyer", "viewer"], ["localLoad"]).map((i) => i.id).sort();
+    expect(ids).toEqual(NAV_ITEMS.map((i) => i.id).sort());
+  });
+
   it("a person with no known role is offered only the screens open to any signed-in role", () => {
     const ids = itemsFor([], []).map((i) => i.id).sort();
     expect(ids).toEqual([...COMMON].sort());

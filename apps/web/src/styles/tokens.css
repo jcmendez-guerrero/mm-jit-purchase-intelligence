@@ -86,6 +86,7 @@
   --mmi-rail-width: 16rem;
   --mmi-content-max: 90rem;
   --mmi-target: 2.5rem;
+  --mmi-target-small: 2rem;
   --mmi-target-touch: 2.75rem;
   --mmi-focus-ring: 2px solid var(--mmi-focus);
   --mmi-focus-offset: 2px;

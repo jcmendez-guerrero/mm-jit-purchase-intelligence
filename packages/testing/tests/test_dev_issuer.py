@@ -21,7 +21,7 @@ def test_user_tokens_carry_the_user_roles_and_second_factor_time(monkeypatch):
     t = int((datetime.now(UTC) - timedelta(minutes=9)).timestamp())
     r = c.post("/token", json={"subject": "approver-2", "audience": "api://x", "roles": ["viewer", "approver"], "user": True, "auth_time": t})
     claims = decode(r.json()["access_token"])
-    assert claims["sub"] == "approver-2" and claims["roles"] == ["viewer", "approver"] and claims["auth_time"] == t
+    assert claims["sub"] == "approver-2" and claims["roles"] == ["approver", "viewer"] and claims["auth_time"] == t      # roles are signed sorted (feature 021, user-token contract)
 
 
 def test_a_user_token_can_never_look_like_a_service(monkeypatch):

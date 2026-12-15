@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Area, Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, DashOverview, DrillRequest, errorMessage, type IndicatorKey, RiskItem } from "../../api/client";
+import { api, DashOverview, DrillRequest, type IndicatorKey, RiskItem } from "../../api/client";
 import { formatCurrencyEUR, formatDate, formatNumber, formatPercent } from "../../i18n/formatters";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { FilterBar, type FilterChip } from "../../ui/FilterBar";
 import { EmptyState } from "../../ui/EmptyState";
-import { ScreenState } from "../../ui/ScreenState";
+import { renderScreenState } from "../../ui/ScreenState";
+import { useScreenLoad } from "../../ui/useScreenLoad";
 import { SeverityRuler, type Severity } from "../../ui/SeverityRuler";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { statusInfo } from "../../ui/statusVocabulary";
@@ -56,9 +57,6 @@ const Unavailable: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
 
 export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWarehouse, selectedProduct, onSelectProduct, userRoles }) => {
   const { t } = useTranslation();
-  const [data, setData] = useState<DashOverview | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [warehouse, setWarehouse] = useState<number | undefined>(selectedWarehouse);
   useEffect(() => setWarehouse(selectedWarehouse), [selectedWarehouse]); // the address (?almacen=) is the source of truth
   const { filters, ignored, set: setFilters, clear: clearAddressFilters } = useDashboardFilters();            // the address carries every filter but the warehouse (App owns that one)
@@ -95,21 +93,13 @@ export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWa
     </Button>
   );
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      setData(await api.getDashboardOverview({ warehouse_id: warehouse, category: category || undefined, family: family || undefined, supplier_id: supplier || undefined, ...(filters.from || filters.to ? { date_from: filters.from, date_to: filters.to } : { days: DEFAULT_DAYS }) }));
-    } catch (err) {
-      setError(errorMessage(err, t("common.error")));
-    } finally {
-      setLoading(false);
-    }
-  }, [warehouse, category, family, filters.from, filters.to, supplier, t]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const loadOverview = useCallback(
+    (): Promise<DashOverview> => api.getDashboardOverview({ warehouse_id: warehouse, category: category || undefined, family: family || undefined, supplier_id: supplier || undefined, ...(filters.from || filters.to ? { date_from: filters.from, date_to: filters.to } : { days: DEFAULT_DAYS }) }),
+    [warehouse, category, family, filters.from, filters.to, supplier],
+  );
+  const screen = useScreenLoad(loadOverview);
+  const data = screen.state === "loaded" ? screen.data : null;           // a failed load shows its error, never the figures of an older scope
+  const load = screen.retry;
 
   // A well-formed value that is not among the current options (a supplier or category that no longer exists) is not guessed at: it is dropped from the address and reported.
   const [droppedUnknown, setDroppedUnknown] = useState<string[]>([]);
@@ -205,6 +195,8 @@ export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWa
   ];
   const riskTone = (r: RiskItem) => (r.risk_type === "stockout" ? statusInfo("risk", r.explanation_key.replace("risk.stockout.", "")).tone : statusInfo("risk", r.risk_type).tone);
 
+  if (screen.state === "refused") return renderScreenState(screen);     // no access: no filters, no figures
+
   return (
     <section aria-labelledby="dashboard-title">
       <div className="mmi-dashboard-intro">
@@ -284,8 +276,7 @@ export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWa
           {hasStale ? ` · ${t("dashboard.stale", { days: ageInDays(s.day) })}` : ""}
         </p>
       )}
-      {loading && !data && <ScreenState state="loading" skeletonShape="dashboard" skeletonLines={5} />}
-      {error && <ScreenState state="error" errorHint={error} onRetry={() => void load()} />}
+      {renderScreenState(screen, { skeletonShape: "dashboard", skeletonLines: 5 })}
 
       {data && (
         <>

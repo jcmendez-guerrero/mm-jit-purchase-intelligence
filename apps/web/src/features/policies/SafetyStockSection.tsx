@@ -126,6 +126,7 @@ export const SafetyStockSection: React.FC<Props> = ({ roles }) => {
 
   return (
     <div>
+      <h3>{t("policies.section.safety_heading")}</h3>
       <UnsavedChangesPrompt dirty={dirty} />
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}

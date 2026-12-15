@@ -26,7 +26,7 @@ def test_only_a_buyer_enters_lot_costs_and_requests_updates(role_store):
     mock = AsyncMock()
     mock.add_lot_cost.return_value = {"id": "x"}
     body = {"sku": "SYN-001", "supplier_id": "s", "lot": "opening", "amount": "1", "includes_recargo": True, "source": "buyer_entry"}
-    for roles in (["viewer"], ["viewer", "admin"], ["viewer", "approver"]):
+    for roles in (["viewer"], ["viewer", "approver"]):            # admin includes buyer since feature 021
         assert call("POST", "/api/lot-costs", headers_for("u", roles), mock, json=body).status_code == 403
         assert call("POST", "/api/cost-updates", headers_for("u", roles), mock, json={"sku": "SYN-001", "supplier_id": "s"}).status_code == 403
     mock.add_lot_cost.assert_not_called()

@@ -94,8 +94,8 @@ export const AppShell: React.FC<Props> = ({ session, roles, sessionExpired, onLo
             <Icon name="user" />
             {session ? (
               <>
-                <span>{session.user_id}</span>
-                <span className="mmi-user__roles">{(session.roles ?? []).join(", ")}</span>
+                <span>{session.name || session.email || t("shell.user_fallback")}</span>
+                <span className="mmi-user__roles">{(session.granted_roles ?? session.roles ?? []).map((r) => t(`roles.${r}`, r)).join(", ")}</span>
                 <Button variant="quiet" small onClick={onLogout}>
                   <Icon name="logout" />
                   {t("nav.logout")}

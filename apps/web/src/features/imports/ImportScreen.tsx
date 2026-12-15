@@ -5,7 +5,8 @@ import { formatCurrencyEUR, formatDateTime } from "../../i18n/formatters";
 import { FormField } from "../../ui/FormField";
 import { ALL_FIELDS, canImport, canSelfActivate, detailProblem, fileProblem, hasLiveJob, isQueued, kindMix, MAX_DETAIL, missingFields, REQUIRED_FIELDS, ROLLBACK_REASONS, SELF_ACTIVATION_REASONS, setMapping, tidyDetail } from "./importsModel";
 import { StatusBadge } from "../../ui/StatusBadge";
-import { ScreenState } from "../../ui/ScreenState";
+import { renderScreenState } from "../../ui/ScreenState";
+import { useScreenLoad } from "../../ui/useScreenLoad";
 import { EmptyState } from "../../ui/EmptyState";
 import { useActionNotice } from "../../ui/NoticeProvider";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -21,6 +22,7 @@ interface Props {
 }
 
 const MAX_BYTES = 5 * 1024 * 1024;
+const loadDatasets = async (): Promise<SeedDataset[]> => (await api.getSeedDatasets()).datasets;
 
 /** A labelled pick-list of reason codes; the Spanish text of each code is `<prefix>.<code>`. */
 const ReasonSelect: React.FC<{ id: string; label: string; value: string; onChange: (code: string) => void; codes: readonly string[]; prefix: string }> = ({ id, label, value, onChange, codes, prefix }) => {
@@ -44,8 +46,9 @@ const ReasonSelect: React.FC<{ id: string; label: string; value: string; onChang
 
 export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
   const { t } = useTranslation();
-  const [datasets, setDatasets] = useState<SeedDataset[]>([]);
-  const [datasetsLoading, setDatasetsLoading] = useState(true);
+  const screen = useScreenLoad(loadDatasets);
+  const datasets = screen.data ?? [];
+  const loadList = screen.retry;
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
   const [upload, setUpload] = useState<SeedUpload | null>(null);
@@ -60,23 +63,11 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
   const [rollbackDetail, setRollbackDetail] = useState("");
   const [jobs, setJobs] = useState<SeedJob[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
   const [confirming, setConfirming] = useState<"activate" | "rollback" | "reject" | null>(null);
   const [notice, setNotice] = useActionNotice();
   const canEdit = canImport(userRoles);
 
   const fail = useCallback((err: unknown) => setError(errorMessage(err, t("common.error"))), [t]);
-  const loadList = useCallback(async () => {
-    try {
-      setLoadFailed(false);
-      setDatasets((await api.getSeedDatasets()).datasets);
-    } catch (err) {
-      fail(err);
-      setLoadFailed(true);
-    } finally {
-      setDatasetsLoading(false);
-    }
-  }, [fail]);
   const loadJobs = useCallback(async () => {
     try {
       setJobs((await api.getSeedJobs()).jobs);
@@ -84,10 +75,10 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
       fail(err);
     }
   }, [fail]);
+  const loaded = screen.state === "loaded";
   useEffect(() => {
-    void loadList();
-    void loadJobs();
-  }, [loadList, loadJobs]);
+    if (loaded) void loadJobs();                            // the jobs belong to a screen that loaded (also after a retry)
+  }, [loaded, loadJobs]);
   const live = hasLiveJob(jobs);
   useEffect(() => {
     if (!live) return;
@@ -201,6 +192,19 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
 
   const dirty = canEdit && upload !== null;
 
+  const blocked = renderScreenState(screen, { skeletonLines: 3 });
+  if (blocked) {
+    return (
+      <section aria-labelledby="imports-title">
+        <Card as="div">
+          <h2 id="imports-title">{t("imports.title")}</h2>
+          <p className="mmi-muted">{t("imports.subtitle")}</p>
+          {blocked}
+        </Card>
+      </section>
+    );
+  }
+
   return (
     <section aria-labelledby="imports-title">
       <UnsavedChangesPrompt dirty={dirty} />
@@ -224,8 +228,7 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
       <Card as="div">
         <h2 id="imports-title">{t("imports.title")}</h2>
         <p className="mmi-muted">{t("imports.subtitle")}</p>
-        {error && !loadFailed && <p role="alert">{error}</p>}
-        {loadFailed && <ScreenState state="error" errorHint={error ?? ""} onRetry={() => void (async () => { await loadList(); await loadJobs(); })()} />}
+        {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {!canEdit && <p className="mmi-muted">{t("imports.read_only")}</p>}
 
@@ -421,7 +424,7 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
 
         <h3>{t("imports.datasets")}</h3>
         {datasets.length === 0 ? (
-          datasetsLoading ? <ScreenState state="loading" skeletonLines={3} /> : <EmptyState title={t("imports.none")} hint="" />
+          <EmptyState title={t("imports.none")} hint="" />
         ) : (
           <DataTable
             ariaLabel={t("imports.datasets")}

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/user_token.v1",
+  "title": "UserToken",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["iss", "aud", "sub", "roles", "auth_time", "iat", "exp"],
+  "description": "Claims of the RS256 bearer token the gateway signs for each call it forwards to a service on behalf of a signed-in user (ADR-025). The JWT header carries `kid`, the base64url SHA-256 thumbprint of the public key. No e-mail, name or other personal data.",
+  "properties": {
+    "iss": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The gateway's issuer name (MMI_USER_ISSUER)"
+    },
+    "aud": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "One service audience, for example api://mmi-procurement-service"
+    },
+    "sub": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "The signed-in user's id"
+    },
+    "roles": {
+      "type": "array",
+      "items": { "enum": ["viewer", "buyer", "approver", "admin"] },
+      "uniqueItems": true,
+      "description": "The roles the user holds after the registry check; never expanded (services expand admin themselves)"
+    },
+    "auth_time": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix seconds of the user's last second-factor confirmation; 0 when unknown"
+    },
+    "iat": { "type": "integer", "minimum": 0 },
+    "exp": { "type": "integer", "minimum": 0, "description": "iat + 300" }
+  }
+}

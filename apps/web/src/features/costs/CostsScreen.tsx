@@ -4,7 +4,8 @@ import { api, ApiError, CostRecord, CostWriteRecord, SupplierSummary, errorMessa
 import { formatCurrencyEUR, formatDate, formatPercent } from "../../i18n/formatters";
 import { FormField } from "../../ui/FormField";
 import { canOverride, canRelease, canRequestUpdate, flagKey, parseAmount, parseOpening } from "./costsModel";
-import { ScreenState } from "../../ui/ScreenState";
+import { renderScreenState } from "../../ui/ScreenState";
+import { useScreenLoad } from "../../ui/useScreenLoad";
 import { EmptyState } from "../../ui/EmptyState";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { useActionNotice } from "../../ui/NoticeProvider";
@@ -21,12 +22,14 @@ interface Props {
   userId?: string | undefined;
 }
 
+/** The screen-level load: registered costs and the cost writes waiting for review. */
+const loadCosts = (): Promise<[CostRecord[], CostWriteRecord[]]> => Promise.all([api.getCosts(), api.getCostWrites()]);
+
 export const CostsScreen: React.FC<Props> = ({ userRoles, userId }) => {
   const { t } = useTranslation();
-  const [costs, setCosts] = useState<CostRecord[]>([]);
-  const [writes, setWrites] = useState<CostWriteRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const screen = useScreenLoad(loadCosts);
+  const [costs, writes] = screen.data ?? [[], []];
+  const load = screen.retry;
   const fe = useFieldErrors();
   const [releasing, setReleasing] = useState<CostWriteRecord | null>(null);
   const [overriding, setOverriding] = useState<CostWriteRecord | null>(null);
@@ -40,25 +43,9 @@ export const CostsScreen: React.FC<Props> = ({ userRoles, userId }) => {
 
   const fail = useCallback((err: unknown) => setError(errorMessage(err, t("common.error"))), [t]);
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setLoadFailed(false);
-      const [costList, writeList] = await Promise.all([api.getCosts(), api.getCostWrites()]);
-      setCosts(costList);
-      setWrites(writeList);
-    } catch (err) {
-      fail(err);
-      setLoadFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [fail]);
-
   useEffect(() => {
-    void load();
     void api.getSuppliers().then(setSuppliers).catch(() => setSuppliers([]));
-  }, [load]);
+  }, []);
 
   const openingInput = () => {
     if (!opening.supplier) {
@@ -146,6 +133,19 @@ export const CostsScreen: React.FC<Props> = ({ userRoles, userId }) => {
 
   const dirty = opening.sku.trim() !== "" || opening.amount.trim() !== "" || Object.values(overrideValue).some((v) => v.trim() !== "") || Object.values(overrideReason).some((v) => v.trim() !== "") || Object.values(fixing).some((v) => v.trim() !== "");
 
+  const blocked = renderScreenState(screen, { skeletonShape: "table", skeletonLines: 3 });
+  if (blocked) {
+    return (
+      <section aria-labelledby="costs-title">
+        <Card as="div">
+          <h2 id="costs-title">{t("costs.title")}</h2>
+          <p className="mmi-muted">{t("costs.subtitle")}</p>
+          {blocked}
+        </Card>
+      </section>
+    );
+  }
+
   return (
     <section aria-labelledby="costs-title">
       <UnsavedChangesPrompt dirty={dirty} />
@@ -194,13 +194,11 @@ export const CostsScreen: React.FC<Props> = ({ userRoles, userId }) => {
       <Card as="div">
         <h2 id="costs-title">{t("costs.title")}</h2>
         <p className="mmi-muted">{t("costs.subtitle")}</p>
-        {loading && <ScreenState state="loading" skeletonShape="table" skeletonLines={3} />}
-        {error && !loadFailed && <p role="alert">{error}</p>}
-        {loadFailed && <ScreenState state="error" errorHint={error ?? ""} onRetry={() => void load()} />}
+        {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
 
         <h3>{t("costs.registered")}</h3>
-        {!loading && costs.length === 0 && <EmptyState title={t("costs.none")} hint="" />}
+        {costs.length === 0 && <EmptyState title={t("costs.none")} hint="" />}
         {costs.length > 0 && (
           <DataTable
             ariaLabel={t("costs.registered")}
@@ -253,7 +251,7 @@ export const CostsScreen: React.FC<Props> = ({ userRoles, userId }) => {
       <Card as="div">
         <h3>{t("costs.pending_writes")}</h3>
         <p className="mmi-muted">{t("costs.median_explained")}</p>
-        {!loading && writes.length === 0 && <EmptyState title={t("costs.no_pending")} hint="" />}
+        {writes.length === 0 && <EmptyState title={t("costs.no_pending")} hint="" />}
         {writes.map((w) => (
           <Card as="article" key={w.id} aria-label={t("costs.request_label", { product: w.product_id })}>
             <h4>{t("costs.request_label", { product: w.product_id })}</h4>

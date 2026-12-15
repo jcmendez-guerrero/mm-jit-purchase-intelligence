@@ -19,7 +19,7 @@ export const ErrorState: React.FC<Props> = ({ title, hint, onRetry }) => {
       </p>
       <p className="mmi-state__hint">{hint ?? t("ui.error.hint")}</p>
       {onRetry && (
-        <Button variant="secondary" onClick={onRetry}>
+        <Button variant="secondary" small onClick={onRetry}>
           {t("ui.error.retry")}
         </Button>
       )}

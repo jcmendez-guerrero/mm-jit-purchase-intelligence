@@ -88,7 +88,7 @@ def test_release_needs_the_buyer_role_and_a_fresh_second_factor(conn, blob):
     sid = add_supplier(conn)
     link(conn, sid, False)
     rid = request_write(conn, manual(conn, sid).id, "missing_cost", "buyer-1", NOW).request.id
-    for p, code in [(buyer(age=6), "mfa_required"), (buyer(age=None), "mfa_required"), (buyer(roles=("approver",)), "not_a_buyer"), (buyer(roles=("admin",)), "not_a_buyer")]:
+    for p, code in [(buyer(age=6), "mfa_required"), (buyer(age=None), "mfa_required"), (buyer(roles=("approver",)), "not_a_buyer"), (buyer(roles=("viewer",)), "not_a_buyer")]:   # feature 021: an admin includes buyer
         with pytest.raises(WriteError) as e:
             approve_write(conn, rid, p, blob, now=NOW)
         assert e.value.code == code

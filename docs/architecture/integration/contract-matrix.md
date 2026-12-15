@@ -66,6 +66,7 @@ The gateway is `services/api-bff`.
 | `supplier_cost` | dto | v1 | procurement-service | - | frozen |
 | `supplier_link` | dto | v1 | procurement-service | - | frozen |
 | `supplier_terms` | dto | v1 | procurement-service | - | frozen |
+| `user_token` | dto | v1 | agent-00 | api-bff, forecast-service, inventory-service, procurement-service | draft |
 | `variant` | dto | v1 | agent-00 | - | frozen |
 | `DELETE /api/policies/{scope}/{key}` | endpoint | v1 | agent-00 | web | draft |
 | `DELETE /api/suppliers/{supplier_id}/links/{sku}` | endpoint | v1 | agent-00 | web | draft |
@@ -104,7 +105,7 @@ The gateway is `services/api-bff`.
 | `GET /api/imports/{dataset_id}/quarantine` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/inventory/skus/{sku}` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/lot-costs` | endpoint | v1 | agent-00 | web | draft |
-| `GET /api/me` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/me` | endpoint | v2 | agent-00 | web | draft |
 | `GET /api/policies/{scope}/{key}` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/policy-audit` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/policy-console` | endpoint | v1 | agent-00 | web | draft |

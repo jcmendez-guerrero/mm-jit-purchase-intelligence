@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Request, Response
+from mmi_common.auth import effective_roles as _expand
 
 COOKIE_NAME = "mmi_session"
 DEFAULT_TTL_MINUTES = 480  # 8 hours
@@ -30,6 +31,12 @@ class SessionData:
     mfa_auth_time: str  # ISO UTC
     csrf_token: str
     exp: int            # unix timestamp
+    name: str = ""      # display name (feature 021); older cookies have none
+
+    @property
+    def effective_roles(self) -> list[str]:
+        """The granted roles plus the ones they include (admin includes approver, buyer, viewer). Used for checks, never stored."""
+        return sorted(_expand(self.roles))
 
     @property
     def mfa_datetime(self) -> datetime:
@@ -82,6 +89,7 @@ def verify_session(cookie_val: str) -> SessionData | None:
             mfa_auth_time=data_dict["mfa_auth_time"],
             csrf_token=data_dict["csrf_token"],
             exp=data_dict["exp"],
+            name=data_dict.get("name", ""),
         )
     except Exception:
         return None
@@ -93,6 +101,7 @@ def create_session(
     roles: list[str],
     mfa_auth_time: datetime | None = None,
     ttl_minutes: int = DEFAULT_TTL_MINUTES,
+    name: str = "",
 ) -> SessionData:
     now = datetime.now(UTC)
     mfa_time = mfa_auth_time or now
@@ -103,6 +112,7 @@ def create_session(
         mfa_auth_time=mfa_time.isoformat(),
         csrf_token=secrets.token_urlsafe(32),
         exp=int((now + timedelta(minutes=ttl_minutes)).timestamp()),
+        name=name[:120],
     )
 
 

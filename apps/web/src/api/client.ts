@@ -16,7 +16,13 @@ export function getCsrfToken(): string | null {
 
 export interface UserSession {
   user_id: string;
+  /** Display name from the sign-in (feature 021); empty when the identity provider gives none. */
+  name?: string;
+  email?: string;
+  /** Effective roles (admin includes approver, buyer and viewer): use these to show or hide actions. */
   roles: string[];
+  /** The roles as assigned, for display only. */
+  granted_roles?: string[];
   mfa_auth_time: string;
   csrf_token: string;
 }

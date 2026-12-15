@@ -25,35 +25,23 @@ export const IndicatorCard: React.FC<Props> = ({ indicator: i, period, onDrill, 
   const show = (value: string): string => (i.unit === "EUR" ? formatCurrencyEUR(value) : t(`dashboard.ind.${i.unit}`, { n: formatNumber(value, DECIMALS[i.unit]) }));
   const hasFigure = i.value !== null && (i.state === "ok" || i.state === "stale");
   const hidden = i.state === "hidden_by_role";
+  const retry = i.state === "error" && onRetry !== undefined;
+  const drill = (hasFigure || hidden) && onDrill !== undefined;
   const unsupported = (i.filters_unsupported ?? []).map((f) => t(f === "date" ? "dashboard.filter.days" : `dashboard.filter.${f}`)).join(", ");
 
   return (
     <article className="mmi-figure" aria-labelledby={titleId}>
-      {i.key === "coverage_days" ? (
-        <div className="mmi-heading-with-help">
-          <h3 id={titleId} className="mmi-figure__label">
-            {t(`dashboard.ind.title.${i.key}`)}
-          </h3>
-          <HelpHint concept="coverage" />
-        </div>
-      ) : (
+      {/* Slots in a fixed order (contracts/ui-states.md) so the cards of a row line up: label, value or state, notes, parts, definition, actions. */}
+      <div className="mmi-figure__head">
         <h3 id={titleId} className="mmi-figure__label">
           {t(`dashboard.ind.title.${i.key}`)}
         </h3>
-      )}
+        {i.key === "coverage_days" && <HelpHint concept="coverage" />}
+      </div>
       {hasFigure && <p className="mmi-figure__value">{show(i.value as string)}</p>}
       {hidden && <p className="mmi-figure__value">{t("dashboard.kpi.hidden_by_role")}</p>}
       {i.state === "no_data" && <p className="mmi-figure__value">{t("dashboard.ind.state.no_data")}</p>}
-      {i.state === "error" && (
-        <>
-          <p role="alert">{t("dashboard.ind.state.error")}</p>
-          {onRetry && (
-            <Button variant="secondary" small onClick={onRetry}>
-              {t("ui.error.retry")}
-            </Button>
-          )}
-        </>
-      )}
+      {i.state === "error" && <p role="alert">{t("dashboard.ind.state.error")}</p>}
       {i.state === "stale" && <p className="mmi-figure__note">{t("dashboard.ind.state.stale")}</p>}
       {!hidden && (
         <>
@@ -80,10 +68,19 @@ export const IndicatorCard: React.FC<Props> = ({ indicator: i, period, onDrill, 
         <summary>{t("dashboard.ind.definition")}</summary>
         <p>{t(i.definition_key)}</p>
       </details>
-      {(hasFigure || hidden) && onDrill && (                               // a role without cost access still lists the products, only the amounts are removed
-        <Button variant="secondary" small onClick={onDrill}>
-          {t("dashboard.drill.view")}
-        </Button>
+      {(retry || drill) && (
+        <div className="mmi-figure__actions">
+          {retry && (
+            <Button variant="secondary" small onClick={onRetry}>
+              {t("ui.error.retry")}
+            </Button>
+          )}
+          {drill && (                                                        // a role without cost access still lists the products, only the amounts are removed
+            <Button variant="secondary" small onClick={onDrill}>
+              {t("dashboard.drill.view")}
+            </Button>
+          )}
+        </div>
       )}
     </article>
   );

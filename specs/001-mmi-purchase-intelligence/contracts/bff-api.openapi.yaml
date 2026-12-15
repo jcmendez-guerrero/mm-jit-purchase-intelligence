@@ -284,11 +284,16 @@ components:
   schemas:
     Me:
       type: object
-      required: [user_id, roles, mfa_auth_time]
+      description: "v2 (feature 021): adds name, email and granted_roles. roles are the effective roles (admin includes approver, buyer and viewer); granted_roles are the ones the user holds."
+      required: [user_id, roles, granted_roles, mfa_auth_time, name, email]
       properties:
-        user_id: {type: string}
+        user_id: {type: string, description: "Used in API calls only; never displayed"}
+        name: {type: string, maxLength: 120, description: "Empty when unknown"}
+        email: {type: string, maxLength: 254, description: "Empty when unknown"}
         roles: {type: array, items: {type: string, enum: [viewer, buyer, approver, admin]}}
+        granted_roles: {type: array, items: {type: string, enum: [viewer, buyer, approver, admin]}}
         mfa_auth_time: {type: string, format: date-time}
+        csrf_token: {type: string}
     RiskList:
       type: array
       items:

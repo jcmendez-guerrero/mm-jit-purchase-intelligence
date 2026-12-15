@@ -158,3 +158,17 @@ def test_a_pvp_lookup_failure_builds_no_request(conn, tmp_path):
     with pytest.raises(LotLookupError) as e:
         request_median_write(conn, FakeLots([{"variant_id": 1, "lot": "L1", "quantity": 3}]), 10, sid, "receipt_matched", "system", NOW, Down())
     assert e.value.code == "pvp_unavailable"
+
+
+def test_an_admin_who_set_the_override_cannot_release_it_but_a_different_admin_or_buyer_can(conn, blocked, tmp_path):
+    """Feature 021 (FR-007, ADR-025): an admin counts as a buyer for release; the setter never releases."""
+    req, _ = blocked
+    set_override(conn, req.id, who("admin-1", {"admin"}), D("8.50"), "oferta puntual del proveedor", NOW)
+    with pytest.raises(WriteError) as e:
+        approve_write(conn, req.id, who("admin-1", {"admin"}), Blob(tmp_path), now=NOW)
+    assert e.value.code == "override_release_same_person"
+    released = approve_write(conn, req.id, who("admin-2", {"admin"}), Blob(tmp_path), now=NOW)
+    assert released.status == "approved_by_buyer" and released.released_by == "admin-2" and released.override_by == "admin-1"
+    for row in conn.execute(select(audit_events).where(audit_events.c.action == "cost_write.approved")).all():
+        text = str(row.before) + str(row.after)
+        assert "approver" not in text and "viewer" not in text                       # no included role is recorded as held (FR-008)

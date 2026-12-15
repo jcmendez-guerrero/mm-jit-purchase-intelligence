@@ -25,6 +25,11 @@ param siwebReaderSecretName = '<key vault secret name of the read-only token>'
 param siwebWriterSecretName = '<key vault secret name of the writer token>'
 param deployCostWriter = false // keep false until T135 is verified on a non-production record
 
+// Gateway user-token keys (ADR-025): secret NAMES only; scripts/setup-bff-signing-key.sh creates the values in Key Vault.
+// param bffSigningKeySecretName = 'mmi-bff-signing-key'
+// param bffSigningPubSecretName = 'mmi-bff-signing-pub'
+// param bffSigningPubPrevSecretName = ''   // set to the previous public key's secret name only while rotating
+
 // Placeholders so the file compiles; the deploy workflow overrides them with digests it just pushed.
 param images = {
   connector: '<registry>/mmi/siweb-connector@sha256:<digest>'

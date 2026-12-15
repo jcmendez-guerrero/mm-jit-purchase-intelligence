@@ -73,7 +73,7 @@ async def release_cost_write(
     session: SessionData = Depends(require_fresh_mfa()),
     client: ProcurementClient = Depends(get_procurement_client),
 ) -> dict[str, Any]:
-    if "buyer" not in session.roles:
+    if "buyer" not in session.effective_roles:
         from fastapi import HTTPException
 
         raise HTTPException(status_code=403, detail="auth_forbidden_role")

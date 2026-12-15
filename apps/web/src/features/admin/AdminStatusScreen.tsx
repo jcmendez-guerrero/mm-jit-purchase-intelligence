@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminStatus, api, errorMessage, StatusCard } from "../../api/client";
 import { formatCurrencyEUR, formatDate, formatDateTime } from "../../i18n/formatters";
 import { canRerunJob, freshness, STALE_AFTER_HOURS } from "./statusModel";
-import { ScreenState } from "../../ui/ScreenState";
+import { renderScreenState } from "../../ui/ScreenState";
+import { useScreenLoad } from "../../ui/useScreenLoad";
 import { useActionNotice } from "../../ui/NoticeProvider";
 import { Button } from "../../ui/Button";
 import { Card as Panel } from "../../ui/Card";
@@ -21,22 +22,18 @@ function Card<T>({ title, card, children }: { title: string; card: StatusCard<T>
 
 export const AdminStatusScreen: React.FC = () => {
   const { t } = useTranslation();
-  const [status, setStatus] = useState<AdminStatus | null>(null);
   const [limitHours, setLimitHours] = useState(STALE_AFTER_HOURS);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useActionNotice();
 
-  const load = useCallback(async () => {
-    try {
-      setStatus(await api.getAdminStatus());
-      api.getOpsSettings().then((o) => setLimitHours(o.source_stale_hours)).catch(() => undefined);   // keeps the default if thresholds cannot be read
-    } catch (err) {
-      setError(errorMessage(err, t("common.error")));
-    }
-  }, [t]);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const loadStatus = useCallback(async (): Promise<AdminStatus> => {
+    const status = await api.getAdminStatus();
+    api.getOpsSettings().then((o) => setLimitHours(o.source_stale_hours)).catch(() => undefined);   // keeps the default if thresholds cannot be read
+    return status;
+  }, []);
+  const screen = useScreenLoad(loadStatus);
+  const status = screen.data;
+  const load = screen.retry;
 
   const act = async (call: () => Promise<unknown>) => {
     setError(null);
@@ -50,7 +47,8 @@ export const AdminStatusScreen: React.FC = () => {
     }
   };
 
-  if (!status) return error ? <ScreenState state="error" errorHint={error} onRetry={() => void load()} /> : <div className="mmi-admin-status-loading"><ScreenState state="loading" skeletonShape="dashboard" /></div>;
+  const blocked = renderScreenState(screen, { skeletonShape: "dashboard" });
+  if (blocked || !status) return screen.state === "loading" ? <div className="mmi-admin-status-loading">{blocked}</div> : blocked;
   const now = new Date();
   const c = status.cost;
   return (

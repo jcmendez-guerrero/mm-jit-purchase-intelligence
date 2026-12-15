@@ -6,6 +6,7 @@ import re
 import httpx
 from auth.identity import current_identity
 from auth.session import get_current_session
+from clients.base import signer_ready
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from mmi_common.service import create_service_app
@@ -28,7 +29,7 @@ from scrub import without_variant_ids
 
 # In api-bff, user session cookies are used for the frontend API.
 # Service skeleton provides /healthz, /readyz.
-app: FastAPI = create_service_app("api-bff", validator=lambda: None)
+app: FastAPI = create_service_app("api-bff", validator=lambda: None, readiness=[signer_ready], user_issuer_check=False)
 
 
 

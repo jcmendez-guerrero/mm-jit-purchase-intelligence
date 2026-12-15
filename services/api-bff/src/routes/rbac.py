@@ -90,8 +90,7 @@ def require_roles(*allowed_roles: str) -> Callable[[Request, SessionData], Sessi
     required = list(allowed_roles)
 
     def dependency(request: Request, session: SessionData = Depends(require_session)) -> SessionData:
-        user_roles = set(session.roles)
-        if not user_roles.intersection(required):
+        if not set(session.effective_roles).intersection(required):     # admin includes approver, buyer and viewer (feature 021)
             log_refusal(request, session.user_id, session.roles, required, "forbidden_missing_role")
             raise HTTPException(status_code=403, detail="auth_forbidden_role")
         return session

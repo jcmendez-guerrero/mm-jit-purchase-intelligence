@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, OverrideRequest, PolicyConsole, PolicyDetail } from "../../src/api/client";
 import { PoliciesScreen } from "../../src/features/policies/PoliciesScreen";
@@ -382,5 +383,30 @@ describe("demand and forecast sections", () => {
     await screen.findByLabelText("Plazo de entrega considerado (días)");
     expect(screen.queryByRole("button", { name: /Guardar parámetro/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Recalcular previsión ahora" })).toBeNull();
+  });
+});
+
+describe("screen-level load states (feature 021, T037)", () => {
+  it("a role refusal shows only the no-access view: no tabs, no placeholder, no retry", async () => {
+    vi.spyOn(api, "getPolicyConsole").mockRejectedValue(new ApiError(403, "auth_forbidden_role"));
+    const { container } = render(<MemoryRouter><PoliciesScreen userRoles={["viewer"]} /></MemoryRouter>);
+    expect(await screen.findByText("Tu rol no permite ver esta sección.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Ir al panel de control" })).toBeTruthy();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+    expect(container.querySelector('[aria-busy="true"], .mmi-skeleton')).toBeNull();
+  });
+
+  it("any other failure shows one error with a retry and no placeholder; a successful retry shows the tabs", async () => {
+    const get = vi.spyOn(api, "getPolicyConsole").mockRejectedValueOnce(new ApiError(500, "internal_error")).mockResolvedValue(consoleData());
+    const { container } = render(<MemoryRouter><PoliciesScreen userRoles={["viewer"]} /></MemoryRouter>);
+    expect(await screen.findByRole("button", { name: "Reintentar" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Reintentar" })).toHaveLength(1);
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(container.querySelector('[aria-busy="true"], .mmi-skeleton')).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByRole("tablist")).toBeTruthy();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
   });
 });
