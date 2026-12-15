@@ -34,7 +34,7 @@ def test_submitting_forwards_the_version_and_needs_the_buyer_role(role_store):
     mock.submit_proposal.return_value = {"status": "submitted"}
     assert call("POST", "/api/proposals/p1/submit", {**headers_for("buyer-1", BUYER), "If-Match": '"2"'}, mock).status_code == 200
     assert mock.submit_proposal.call_args.kwargs["if_match"] == '"2"'
-    for roles in (["viewer"], ["viewer", "admin"], APPROVER):
+    for roles in (["viewer"], APPROVER):                            # admin includes buyer since feature 021
         assert call("POST", "/api/proposals/p1/submit", headers_for("someone", roles), AsyncMock()).status_code == 403
 
 
@@ -46,9 +46,9 @@ def test_submission_is_refused_with_a_code_when_the_registry_has_fewer_than_two_
     mock.submit_proposal.assert_not_called()
 
 
-def test_only_an_approver_can_decide_not_even_an_admin(role_store):
+def test_only_an_approver_or_an_admin_can_decide_not_a_buyer_or_viewer(role_store):
     mock = AsyncMock()
-    for roles in (["viewer", "admin"], BUYER, ["viewer"]):
+    for roles in (BUYER, ["viewer"]):                                # admin includes approver since feature 021
         res = call("POST", "/api/proposals/p1/approve", headers_for("someone-9", roles), mock)
         assert res.status_code == 403 and res.json() == {"detail": "auth_forbidden_role"}
     mock.approve_proposal.assert_not_called()

@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 from fastapi.testclient import TestClient
 from mmi_common.auth import DevIssuer, TokenValidator
@@ -171,3 +173,33 @@ def test_reject_nul_refuses_a_value_with_a_nul_and_accepts_the_rest():
         with pytest.raises(HTTPException) as e:
             reject_nul("ok", bad)
         assert e.value.status_code == 422 and e.value.detail == "invalid_input"
+
+
+@pytest.mark.parametrize("pub", [None, "not a key"])
+def test_readiness_fails_without_a_usable_gateway_public_key(monkeypatch, pub):
+    """Feature 021 (FR-004): a deployed service that trusts the gateway issuer but has no usable key is not ready."""
+    monkeypatch.setenv("MMI_ENV", "prod")
+    monkeypatch.setenv("MMI_USER_ISSUER", "mmi-api-bff")
+    if pub is None:
+        monkeypatch.delenv("MMI_USER_ISSUER_PUBLIC_KEY", raising=False)
+    else:
+        monkeypatch.setenv("MMI_USER_ISSUER_PUBLIC_KEY", pub)
+    app = create_service_app("demo", validator=None)
+    seen: list[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: seen.append(record.getMessage())  # type: ignore[method-assign]
+    logging.getLogger("mmi.auth").addHandler(handler)               # the service's logging setup replaces the root handlers
+    try:
+        assert TestClient(app).get("/readyz").status_code == 503
+    finally:
+        logging.getLogger("mmi.auth").removeHandler(handler)
+    text = " ".join(seen)
+    assert "MMI_USER_ISSUER_PUBLIC_KEY" in text
+    assert "BEGIN" not in text and "not a key" not in text
+
+
+def test_readiness_ignores_the_gateway_key_in_dev(monkeypatch):
+    monkeypatch.setenv("MMI_ENV", "dev")
+    monkeypatch.setenv("MMI_USER_ISSUER", "mmi-api-bff")
+    monkeypatch.delenv("MMI_USER_ISSUER_PUBLIC_KEY", raising=False)
+    assert TestClient(create_service_app("demo", validator=None)).get("/readyz").status_code == 200

@@ -87,7 +87,7 @@ def entra_callback(request: Request, code: str = "", state: str = "", error: str
     if error or not code or not state:
         return _login_failed("denied")
     try:
-        user_id, email, token_roles, mfa_time = entra.complete(cfg, request.cookies.get(entra.STATE_COOKIE), state, code)
+        user_id, email, token_roles, mfa_time, name = entra.complete(cfg, request.cookies.get(entra.STATE_COOKIE), state, code)
     except entra.EntraError as exc:
         logger.warning("entra sign-in refused: %s", exc.code)
         return _login_failed(exc.code)
@@ -97,7 +97,7 @@ def entra_callback(request: Request, code: str = "", state: str = "", error: str
     if rec is not None and not rec.active:
         return _login_failed("forbidden")
     roles = list(rec.roles) if rec else (token_roles or ["viewer"])
-    session = create_session(user_id=user_id, email=email, roles=roles, mfa_auth_time=mfa_time or datetime(1970, 1, 1, tzinfo=UTC))
+    session = create_session(user_id=user_id, email=email, roles=roles, mfa_auth_time=mfa_time or datetime(1970, 1, 1, tzinfo=UTC), name=name)
     resp = RedirectResponse("/", status_code=303)
     set_session_cookie(resp, session)
     resp.delete_cookie(entra.STATE_COOKIE, path="/api/auth")
@@ -116,12 +116,7 @@ def dev_login(body: DevLoginBody, response: Response) -> dict[str, Any]:
     roles = list(rec.roles) if rec else ["viewer"]
     session = create_session(user_id=body.user_id, email=body.email, roles=roles)
     set_session_cookie(response, session)
-    return {
-        "user_id": session.user_id,
-        "roles": session.roles,
-        "mfa_auth_time": session.mfa_auth_time,
-        "csrf_token": session.csrf_token,
-    }
+    return _me(session)
 
 
 @router.post("/auth/logout")
@@ -132,9 +127,17 @@ def logout(response: Response, session: SessionData = Depends(require_session)) 
 
 @router.get("/me")
 def me(session: SessionData = Depends(require_session)) -> dict[str, Any]:
+    return _me(session)
+
+
+def _me(session: SessionData) -> dict[str, Any]:
+    """GET /api/me v2 (contracts/me-response.md): `roles` are effective, for showing and hiding; `granted_roles` as assigned."""
     return {
         "user_id": session.user_id,
-        "roles": session.roles,
+        "name": session.name,
+        "email": session.email,
+        "roles": session.effective_roles,
+        "granted_roles": list(session.roles),
         "mfa_auth_time": session.mfa_auth_time,
         "csrf_token": session.csrf_token,
     }

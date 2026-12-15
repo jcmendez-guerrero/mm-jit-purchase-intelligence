@@ -1,9 +1,12 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useInRouterContext } from "react-router-dom";
+import { errorMessage } from "../api/client";
+import { NoAccess } from "../app/NoAccess";
 import { EmptyState } from "./EmptyState";
 import { ErrorState } from "./ErrorState";
 import { Skeleton, type SkeletonShape } from "./Skeleton";
+import type { ScreenLoad } from "./useScreenLoad";
 
 export type ScreenStateName = "loading" | "ready" | "empty" | "error" | "no_access";
 
@@ -81,3 +84,24 @@ export const ScreenState: React.FC<Props> = ({ state, children, refreshing, onRe
     </>
   );
 };
+
+interface LoadViewProps {
+  load: Pick<ScreenLoad<unknown>, "state" | "error" | "retry">;
+  skeletonShape?: SkeletonShape;
+  skeletonLines?: number;
+}
+
+const ScreenLoadView: React.FC<LoadViewProps> = ({ load, skeletonShape, skeletonLines }) => {
+  const { t } = useTranslation();
+  if (load.state === "refused") return <NoAccess />;
+  if (load.state === "error") return <ScreenState state="error" errorHint={errorMessage(load.error, t("common.error"))} onRetry={() => void load.retry()} />;
+  return <ScreenState state="loading" {...(skeletonShape ? { skeletonShape } : {})} {...(skeletonLines ? { skeletonLines } : {})} />;
+};
+
+/**
+ * The screen-level state that stands in for the whole content (contracts/ui-states.md): no access, one error with a retry,
+ * or the placeholder. Returns null once loaded, so the caller renders its content only then.
+ */
+export function renderScreenState(load: LoadViewProps["load"], placeholder: Omit<LoadViewProps, "load"> = {}): React.ReactNode | null {
+  return load.state === "loaded" ? null : <ScreenLoadView load={load} {...placeholder} />;
+}

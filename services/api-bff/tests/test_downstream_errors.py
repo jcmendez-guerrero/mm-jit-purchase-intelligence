@@ -1,9 +1,12 @@
 """A business refusal from a downstream service (self-approval, stale version, ...) reaches the user as the same status and stable
 code, not as a 500; outages become a 502/503 with a code and never leak the downstream body."""
 
+import asyncio
+from typing import ClassVar
 from unittest.mock import AsyncMock
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from routes.api import get_procurement_client
 from tests_support import headers_for
@@ -54,3 +57,58 @@ def test_an_unreachable_service_is_a_502():
 def test_a_missing_identity_configuration_is_a_503():
     res = call(RuntimeError("no identity issuer configured for downstream calls"))
     assert res.status_code == 503 and res.json() == {"detail": "authentication_unavailable"}
+
+
+class _Flaky:
+    """An AsyncClient stand-in whose first connection attempt times out (a service starting from zero)."""
+
+    attempts = 0
+    timeouts: ClassVar[list[float]] = []
+
+    def __init__(self, base_url, timeout):
+        _Flaky.timeouts.append(timeout)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def request(self, method, path, **kw):
+        _Flaky.attempts += 1
+        if _Flaky.attempts == 1:
+            raise httpx.ConnectTimeout("cold start")
+        return httpx.Response(200, json={"ok": True}, request=httpx.Request(method, "http://svc" + path))
+
+    async def get(self, path, **kw):
+        return await self.request("GET", path, **kw)
+
+    async def post(self, path, **kw):
+        return await self.request("POST", path, **kw)
+
+
+@pytest.fixture
+def flaky(monkeypatch):
+    from clients import base
+
+    _Flaky.attempts, _Flaky.timeouts = 0, []
+    monkeypatch.setenv("MMI_TEST_SERVICE_TOKEN", "t")
+    monkeypatch.setattr(base.httpx, "AsyncClient", _Flaky)
+    return base.DownstreamClient("http://svc", "api://mmi-x")
+
+
+def test_a_read_is_retried_once_after_a_cold_start_connect_timeout(flaky, monkeypatch):
+    """Feature 021 (T021a): reads wait long enough for a scale-from-zero start and retry one connect timeout."""
+    monkeypatch.setenv("MMI_DOWNSTREAM_TIMEOUT_S", "45")
+    assert asyncio.run(flaky.get("/x")).status_code == 200
+    assert asyncio.run(flaky.forward("GET", "/x")) == {"ok": True}
+    assert _Flaky.attempts == 3 and set(_Flaky.timeouts) == {45.0}
+
+
+def test_a_write_is_never_retried(flaky):
+    with pytest.raises(httpx.ConnectTimeout):
+        asyncio.run(flaky.post("/x", json={}))
+    _Flaky.attempts = 0
+    with pytest.raises(httpx.ConnectTimeout):
+        asyncio.run(flaky.forward("POST", "/x", json={}))
+    assert _Flaky.attempts == 1

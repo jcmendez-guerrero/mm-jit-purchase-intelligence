@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ImportErrorItem, LocalLoadReviewItem, errorMessage } from "../../api/client";
 import { formatDateTime } from "../../i18n/formatters";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { EmptyState } from "../../ui/EmptyState";
-import { ScreenState } from "../../ui/ScreenState";
+import { renderScreenState } from "../../ui/ScreenState";
+import { useScreenLoad } from "../../ui/useScreenLoad";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Button } from "../../ui/Button";
@@ -19,11 +20,13 @@ interface Props {
   showLocalReview?: boolean;
 }
 
+const loadImportErrors = async (): Promise<ImportErrorItem[]> => (await api.getImportErrors()).items || [];
+
 export const QualityScreen: React.FC<Props> = ({ userRoles, showLocalReview = false }) => {
   const { t } = useTranslation();
-  const [items, setItems] = useState<ImportErrorItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const screen = useScreenLoad(loadImportErrors);
+  const [resolved, setResolved] = useState<number[]>([]);
+  const items = (screen.data ?? []).filter((i) => !resolved.includes(i.id));
   const [resolveError, setResolveError] = useState<string | null>(null);
   const [resolving, setResolving] = useState<{ item: ImportErrorItem; decision: "release" | "ignore" } | null>(null);
 
@@ -42,28 +45,12 @@ export const QualityScreen: React.FC<Props> = ({ userRoles, showLocalReview = fa
       .catch(() => setLocalReview([]));
   }, [showLocalReview]);
 
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const res = await api.getImportErrors();
-      setItems(res.items || []);
-    } catch (err) {
-      setError(errorMessage(err, t("common.error")));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
 
   const handleResolve = async (id: number, decision: "release" | "ignore") => {
     try {
       setResolveError(null);
       await api.resolveImportError(id, decision);
-      setItems((prev) => prev.filter((i) => i.id !== id));
+      setResolved((prev) => [...prev, id]);
     } catch (err) {
       setResolveError(errorMessage(err, t("common.error")));
     }
@@ -105,6 +92,16 @@ export const QualityScreen: React.FC<Props> = ({ userRoles, showLocalReview = fa
       : []),
   ];
 
+  const blocked = renderScreenState(screen, { skeletonShape: "table", skeletonLines: 4 });
+  if (blocked) {
+    return (
+      <Card aria-labelledby="quality-title">
+        <h2 id="quality-title">{t("quality.title")}</h2>
+        {blocked}
+      </Card>
+    );
+  }
+
   return (
     <Card aria-labelledby="quality-title">
       <ConfirmDialog
@@ -124,15 +121,13 @@ export const QualityScreen: React.FC<Props> = ({ userRoles, showLocalReview = fa
       <h2 id="quality-title">{t("quality.title")}</h2>
       <p className="mmi-muted">{t("quality.quarantine_heading")}</p>
 
-      {loading && <ScreenState state="loading" skeletonShape="table" skeletonLines={4} />}
-      {error && <ScreenState state="error" errorHint={error} onRetry={() => void loadData()} />}
       {resolveError && (
         <p role="alert" className="mmi-error">
           {resolveError}
         </p>
       )}
-      {!loading && !error && items.length === 0 && <EmptyState title={`✓ ${t("quality.quarantine_empty")}`} hint="" />}
-      {!loading && items.length > 0 && <DataTable ariaLabel={t("quality.title")} columns={columns} rows={items} rowKey={(i) => i.id} rowTone={() => "warning"} />}
+      {items.length === 0 && <EmptyState title={`✓ ${t("quality.quarantine_empty")}`} hint="" />}
+      {items.length > 0 && <DataTable ariaLabel={t("quality.title")} columns={columns} rows={items} rowKey={(i) => i.id} rowTone={() => "warning"} />}
       {showLocalReview && localReview.length > 0 && (
         <>
           <h3>{t("quality.local_review_title")}</h3>

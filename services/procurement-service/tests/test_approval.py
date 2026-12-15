@@ -88,10 +88,10 @@ def test_stale_or_missing_mfa_is_refused(conn, draft, age, code):
     assert e.value.code == code and status(conn, pid).status == "submitted" and conn.execute(select(approvals)).all() == []
 
 
-def test_only_the_approver_role_can_decide_not_even_an_admin_or_buyer(conn, draft):
+def test_only_the_approver_role_can_decide_not_a_buyer_or_viewer(conn, draft):
     pid = draft[0]
     submit(conn, pid, "buyer-1", 1, Users("approver-2"), NOW)
-    for roles in (("buyer",), ("admin",), ("viewer",), ("buyer", "admin")):
+    for roles in (("buyer",), ("viewer",), ("buyer", "viewer")):        # feature 021: an admin includes approver (test_admin_approves_*)
         with pytest.raises(ApprovalError) as e:
             decide(conn, pid, who("someone-else", roles), 1, now=NOW)
         assert e.value.code == "not_an_approver"
@@ -196,3 +196,24 @@ def test_a_blocked_cost_cannot_be_used_in_an_edit(conn, draft):
     with pytest.raises(EditError) as e:
         edit_line(conn, pid, 1, 1, "buyer-1", supplier_id=sb, now=NOW)
     assert e.value.code == "cost_blocked"
+
+
+def test_admin_approves_a_proposal_someone_else_created(conn, draft):
+    """Feature 021 (FR-006): an admin includes the approver role."""
+    pid = draft[0]
+    submit(conn, pid, "buyer-1", 1, Users("admin-2"), NOW)
+    decide(conn, pid, who("admin-2", ("admin",)), 1, now=NOW)
+    assert status(conn, pid).status == "approved"
+    assert conn.execute(select(approvals)).one().approver_id == "admin-2"
+
+
+def test_admin_cannot_approve_a_proposal_they_created_or_last_edited(conn, draft):
+    """Feature 021 (FR-007): role inclusion never bypasses separation of duties."""
+    pid = draft[0]
+    submit(conn, pid, "buyer-1", 1, Users("approver-2"), NOW)
+    with pytest.raises(ApprovalError) as e:
+        decide(conn, pid, who("buyer-1", ("admin",)), 1, now=NOW)                                   # buyer-1 created it
+    assert e.value.code == "separation_of_duties"
+    with pytest.raises(ApprovalError) as e2:
+        decide(conn, pid, who("admin-3", ("admin",), age_min=6), 1, now=NOW)                       # and a fresh second factor is still needed
+    assert e2.value.code == "mfa_required"

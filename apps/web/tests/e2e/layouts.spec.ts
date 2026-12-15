@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { json } from "./dashboard-mock";
+import { json, overview } from "./dashboard-mock";
 import { signInAs } from "./ui-helpers";
 
 /** T094 / T095 — the screen layouts of design.md §8, and how they stack on narrow screens. Synthetic data. */
@@ -120,3 +120,67 @@ test("a 500-line proposal shows its lines in pages, keeping each supplier's head
   await expect(page.getByText("Página 6 de 10")).toBeVisible();
   await expect(table.getByRole("row", { name: /Subtotal de Proveedor A.*1\.578,00/ })).toBeVisible(); // page 6 holds the last A line (line 300)
 });
+
+// T042 (feature 021, FR-012–FR-016): equal tabs, a standard gap between stacked blocks, aligned indicator cards; in both themes.
+for (const appearance of ["light", "dark"] as const) {
+  test.describe(`${appearance} theme`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript((a) => localStorage.setItem("mmi.ui.appearance", a), appearance);
+    });
+
+    for (const width of [1280, 768]) {
+      test(`configuration at ${width} px: every tab has the same height and width; card blocks keep a 16 px gap`, async ({ page }) => {
+        await signInAs(page, "admin");
+        const consoleData = {
+          purchasing: { ok: true, data: { as_of: "2026-11-09", weekly_budget: null, policies: [] } },
+          demand: { ok: true, data: { exclusions: [], rules: [] } },
+          forecast: { ok: true, data: { as_of: "2026-11-09", parameters: [] } },
+        };
+        await page.route("**/api/policy-console", (r) => r.fulfill(json(consoleData)));
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto("/configuracion");
+        const tabs = page.getByRole("tab");
+        await expect(tabs).toHaveCount(5);
+        const sizes = await tabs.evaluateAll((els) => els.map((e) => ({ h: (e as HTMLElement).offsetHeight, w: (e as HTMLElement).offsetWidth })));
+        for (const s of sizes) {
+          expect(Math.abs(s.h - sizes[0]!.h), `tab heights ${JSON.stringify(sizes)}`).toBeLessThanOrEqual(1);
+          expect(Math.abs(s.w - sizes[0]!.w), `tab widths ${JSON.stringify(sizes)}`).toBeLessThanOrEqual(1);
+        }
+        const gaps = await page.locator("section[aria-labelledby='policies-title'] > .mmi-card").evaluate((card) => {
+          const blocks = [...card.children].filter((c) => (c as HTMLElement).offsetParent !== null).map((c) => c.getBoundingClientRect());
+          return blocks.slice(1).map((b, i) => b.top - blocks[i]!.bottom);
+        });
+        expect(gaps.length).toBeGreaterThan(0);
+        for (const g of gaps) expect(g, `gaps ${JSON.stringify(gaps)}`).toBeGreaterThanOrEqual(15.5);
+      });
+    }
+
+    test("dashboard: with every indicator failed, the retry buttons of one row share their top and height", async ({ page }) => {
+      await signInAs(page, "buyer");
+      const failed = overview(3);
+      failed.indicators = failed.indicators.map((i) => ({ ...i, value: null, state: "error" }));
+      await page.route("**/api/dashboard/overview**", (r) => r.fulfill(json(failed)));
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto("/panel");
+      const retries = page.locator(".mmi-figures").getByRole("button", { name: "Reintentar" });
+      await expect(retries).toHaveCount(failed.indicators.length);
+      const rows = await page.locator(".mmi-figures > .mmi-figure").evaluateAll((cards) => {
+        const byRow = new Map<number, { top: number; height: number }[]>();
+        for (const card of cards) {
+          const found = [...card.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Reintentar");
+          if (!found) continue;
+          const button = found.getBoundingClientRect();
+          const rowTop = Math.round(card.getBoundingClientRect().top);
+          byRow.set(rowTop, [...(byRow.get(rowTop) ?? []), { top: button.top, height: button.height }]);
+        }
+        return [...byRow.values()];
+      });
+      for (const row of rows) {
+        for (const b of row) {
+          expect(Math.abs(b.top - row[0]!.top), `retry tops ${JSON.stringify(row)}`).toBeLessThanOrEqual(1);
+          expect(Math.abs(b.height - row[0]!.height)).toBeLessThanOrEqual(1);
+        }
+      }
+    });
+  });
+}

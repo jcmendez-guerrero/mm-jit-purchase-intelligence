@@ -383,6 +383,73 @@
       "owner": "infra",
       "reuse": true,
       "notes": "workflow run history on GitHub was not inspected; the same suites were run locally by the gates No test executed: no test file covers the workflows; the `gates` job ran on GitHub for PR 16 and PR 20."
+    },
+    {
+      "id": "021-us1",
+      "title": "US1 Panels load in the deployed app: the gateway signs user tokens (ADR-025)",
+      "status": "partial",
+      "owner": "api-bff",
+      "evidence": [
+        "services/api-bff/src/clients/base.py:1",
+        "services/api-bff/tests/test_user_token_signing.py:1",
+        "packages/contracts/tests/test_user_token.py:1",
+        "services/procurement-service/tests/test_user_token_acceptance.py:1",
+        "infra/tests/test_bff_signing_key_wiring.py:1"
+      ],
+      "reuse": true,
+      "notes": "Tests pass locally; not yet deployed: the signing key must be created in Key Vault (scripts/setup-bff-signing-key.sh) and quickstart step 6 run in the test environment (T055)."
+    },
+    {
+      "id": "021-us2",
+      "title": "US2 Admin includes approver, buyer and viewer",
+      "status": "complete",
+      "owner": "api-bff",
+      "evidence": [
+        "packages/contracts/python/mmi_common/auth.py:1",
+        "services/api-bff/src/routes/rbac.py:1",
+        "services/api-bff/tests/test_me_contract.py:1",
+        "services/procurement-service/tests/test_approval.py:1"
+      ],
+      "reuse": true,
+      "notes": "Separation of duties is unchanged: an admin never approves or releases what they created, last edited or overrode."
+    },
+    {
+      "id": "021-us3",
+      "title": "US3 Screens show one state: loading, no access, error or content",
+      "status": "complete",
+      "owner": "web",
+      "evidence": [
+        "apps/web/src/ui/useScreenLoad.ts:1",
+        "apps/web/tests/unit/screen-states.test.tsx:1",
+        "apps/web/tests/unit/PoliciesScreen.test.tsx:1"
+      ],
+      "reuse": true,
+      "notes": ""
+    },
+    {
+      "id": "021-us4",
+      "title": "US4 Consistent spacing, tabs and button sizes",
+      "status": "complete",
+      "owner": "web",
+      "evidence": [
+        "apps/web/src/styles/components.css:1",
+        "apps/web/tests/e2e/layouts.spec.ts:1",
+        "apps/web/tests/e2e/a11y.spec.ts:1"
+      ],
+      "reuse": true,
+      "notes": "Proveedores at 768 px still squeezes the supplier-name column (outside this feature)."
+    },
+    {
+      "id": "021-us5",
+      "title": "US5 Header shows the person's name and Spanish role labels",
+      "status": "complete",
+      "owner": "web",
+      "evidence": [
+        "apps/web/src/app/AppShell.tsx:1",
+        "apps/web/tests/unit/AppShell.test.tsx:1"
+      ],
+      "reuse": true,
+      "notes": ""
     }
   ]
 }

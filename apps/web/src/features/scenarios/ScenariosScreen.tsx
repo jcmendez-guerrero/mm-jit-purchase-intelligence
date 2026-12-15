@@ -7,7 +7,8 @@ import { FormField } from "../../ui/FormField";
 import { canCreate, canExportScenario, constraintLabel, emptyForm, emptySupplier, reasonKey, ScenarioForm, SupplierForm, toRequest } from "./scenariosModel";
 import { EmptyState } from "../../ui/EmptyState";
 import { StatusBadge } from "../../ui/StatusBadge";
-import { ScreenState } from "../../ui/ScreenState";
+import { renderScreenState } from "../../ui/ScreenState";
+import { useScreenLoad } from "../../ui/useScreenLoad";
 import { useActionNotice } from "../../ui/NoticeProvider";
 import { UnsavedChangesPrompt } from "../../ui/UnsavedChangesPrompt";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -23,15 +24,17 @@ interface Props {
 
 const SUPPLIER_FIELDS = ["min_order_value", "delivery_charge", "free_delivery_threshold", "lead_time_days", "pack_multiple", "min_order_qty"] as const;
 
+const loadScenarios = async (): Promise<ScenarioListItem[]> => (await api.getScenarios()).scenarios;
+
 export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
   const { t } = useTranslation();
   const [form, setForm] = useState<ScenarioForm>(emptyForm());
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([]);
-  const [list, setList] = useState<ScenarioListItem[]>([]);
-  const [listLoading, setListLoading] = useState(true);
+  const screen = useScreenLoad(loadScenarios);
+  const list = screen.data ?? [];
+  const loadList = screen.retry;
   const [detail, setDetail] = useState<ScenarioDetail | null>(null);
   const [busy, setBusy] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
   const [confirmingPromote, setConfirmingPromote] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useActionNotice();
@@ -40,21 +43,9 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
   const fe = useFieldErrors();
 
   const fail = useCallback((err: unknown) => setError(errorMessage(err, t("common.error"))), [t]);
-  const loadList = useCallback(async () => {
-    try {
-      setLoadFailed(false);
-      setList((await api.getScenarios()).scenarios);
-    } catch (err) {
-      fail(err);
-      setLoadFailed(true);
-    } finally {
-      setListLoading(false);
-    }
-  }, [fail]);
   useEffect(() => {
-    void loadList();
     api.getSuppliers().then(setSuppliers).catch(fail);
-  }, [loadList, fail]);
+  }, [fail]);
 
   /** The SKU people know; when there is none, the marker plus the product name so rows can still be told apart. */
   const skuLabel = (x: { sku: string | null; name?: string | null }) => x.sku ?? (x.name ? `${t("common.no_sku")} · ${x.name}` : t("common.no_sku"));
@@ -114,6 +105,17 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
   const groups = (detail?.results ?? []).filter((r) => r.lines.length !== 0);
   const dirty = editable && JSON.stringify(form) !== JSON.stringify(emptyForm());
 
+  const blocked = renderScreenState(screen, { skeletonLines: 3 });
+  if (blocked) {
+    return (
+      <section aria-labelledby="scenarios-title">
+        <h2 id="scenarios-title">{t("scenarios.title")}</h2>
+        <p>{t("scenarios.subtitle")}</p>
+        {blocked}
+      </section>
+    );
+  }
+
   return (
     <section aria-labelledby="scenarios-title">
       <ConfirmDialog
@@ -131,8 +133,7 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
       <UnsavedChangesPrompt dirty={dirty} />
       <h2 id="scenarios-title">{t("scenarios.title")}</h2>
       <p>{t("scenarios.subtitle")}</p>
-      {error && !loadFailed && <p role="alert" className="mmi-error">{error}</p>}
-      {loadFailed && <ScreenState state="error" errorHint={error ?? ""} onRetry={() => void loadList()} />}
+      {error && <p role="alert" className="mmi-error">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {!editable && <p>{t("scenarios.read_only")}</p>}
 
@@ -172,7 +173,7 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
       )}
 
       <h3>{t("scenarios.list")}</h3>
-      {list.length === 0 ? (listLoading ? <ScreenState state="loading" skeletonLines={3} /> : <EmptyState title={t("scenarios.list_empty")} hint="" />) : (
+      {list.length === 0 ? <EmptyState title={t("scenarios.list_empty")} hint="" /> : (
         <DataTable
           ariaLabel={t("scenarios.list")}
           rows={list}

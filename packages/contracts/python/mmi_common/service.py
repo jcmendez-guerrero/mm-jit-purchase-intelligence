@@ -2,12 +2,15 @@
 
 Key material comes from the environment:
 - ``MMI_DEV_ISSUER_URL``: local dev issuer (Compose only, ``MMI_ENV=dev``) serving ``/public-key``;
-- ``MMI_JWKS_URL``: the identity provider's JWKS in Azure (managed identities / Entra ID).
+- ``MMI_JWKS_URL``: the identity provider's JWKS in Azure (managed identities / Entra ID);
+- ``MMI_USER_ISSUER`` with ``MMI_USER_ISSUER_PUBLIC_KEY`` (and, while rotating, ``MMI_USER_ISSUER_PUBLIC_KEY_PREV``):
+  the gateway's user tokens (ADR-025), trusted next to the issuer above.
 Audience defaults to ``api://mmi-<service>``; the issuer to ``MMI_ISSUER``.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from collections.abc import Callable
@@ -18,7 +21,7 @@ import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from .auth import AuthError, Principal, TokenValidator, bearer_token
+from .auth import AuthError, IssuerRouter, Principal, TokenValidator, bearer_token, load_public_key
 from .logging import configure_logging
 from .time import set_correlation_id
 
@@ -56,7 +59,45 @@ def _fetch_public_key(url: str) -> str:
     return pem
 
 
-def validator_from_env(audience: str) -> TokenValidator:
+logger = logging.getLogger("mmi.auth")
+
+
+def user_issuer_keys() -> list[Any]:
+    """The gateway's public key(s) when ``MMI_USER_ISSUER`` is set; RuntimeError naming the setting when none is usable."""
+    keys = []
+    for name in ("MMI_USER_ISSUER_PUBLIC_KEY", "MMI_USER_ISSUER_PUBLIC_KEY_PREV"):
+        if pem := os.environ.get(name, "").strip():
+            try:
+                keys.append(load_public_key(pem))
+            except ValueError as exc:
+                raise RuntimeError(f"{name} is not a usable public key") from exc
+    if not keys:
+        raise RuntimeError("MMI_USER_ISSUER_PUBLIC_KEY is missing")
+    return keys
+
+
+def user_issuer_ready() -> bool:
+    """Readiness (FR-004): outside dev, a service told to trust the gateway issuer needs a usable key."""
+    if os.environ.get("MMI_ENV") == "dev" or not os.environ.get("MMI_USER_ISSUER"):
+        return True
+    try:
+        user_issuer_keys()
+    except RuntimeError as exc:
+        logger.warning("not ready: %s", exc)          # names the setting, never the key
+        return False
+    return True
+
+
+def validator_from_env(audience: str) -> TokenValidator | IssuerRouter:
+    other = _other_validator(audience)
+    if user_issuer := os.environ.get("MMI_USER_ISSUER"):
+        return IssuerRouter(user_issuer, audience, user_issuer_keys(), other)
+    if other is None:
+        raise RuntimeError("configure MMI_DEV_ISSUER_URL (dev) or MMI_JWKS_URL")
+    return other
+
+
+def _other_validator(audience: str) -> TokenValidator | None:
     issuer = os.environ.get("MMI_ISSUER", "http://dev-issuer.local")
     if url := os.environ.get("MMI_DEV_ISSUER_URL"):
         if os.environ.get("MMI_ENV") != "dev":
@@ -74,20 +115,22 @@ def validator_from_env(audience: str) -> TokenValidator:
                 return super().validate(token, required_roles)
 
         return _Jwks(issuer, audience, None)
-    raise RuntimeError("configure MMI_DEV_ISSUER_URL (dev) or MMI_JWKS_URL")
+    return None
 
 
 def create_service_app(
     name: str,
     validator: TokenValidator | Callable[[], TokenValidator] | None = None,
     readiness: list[Callable[[], bool]] | None = None,
+    user_issuer_check: bool = True,
 ) -> FastAPI:
     configure_logging()
     app = FastAPI(title=name)
     audience = os.environ.get("MMI_AUDIENCE", f"api://mmi-{name}")
-    holder: dict[str, TokenValidator] = {}
+    holder: dict[str, TokenValidator | IssuerRouter] = {}
+    readiness = [*(readiness or []), *([user_issuer_ready] if user_issuer_check else [])]   # the gateway signs; it checks its own key
 
-    def get_validator() -> TokenValidator:
+    def get_validator() -> TokenValidator | IssuerRouter:
         if "v" not in holder:
             v = validator() if callable(validator) else validator
             holder["v"] = v or validator_from_env(audience)
@@ -140,7 +183,7 @@ def create_service_app(
 
     @app.get("/readyz")
     def readyz() -> dict[str, str]:
-        if readiness and not all(check() for check in readiness):
+        if not all(check() for check in readiness):
             raise HTTPException(status_code=503, detail="not ready")
         return {"status": "ready", "service": name}
 

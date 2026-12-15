@@ -30,7 +30,7 @@ def refused(status, body):
 
 
 def test_viewers_and_approvers_cannot_edit_policies_demand_rules_or_criticality(role_store):
-    for roles in (["viewer"], APPROVER, ["viewer", "admin"]):
+    for roles in (["viewer"], APPROVER):
         h = headers_for("u", roles)
         for method, path, body in (("PUT", "/api/policies/global/*", {"min_units": 1}), ("POST", "/api/policies/global/*/preview", {"min_units": 1}), ("PUT", "/api/budget-caps", {}),
                                    ("PUT", "/api/stocking/1", {}), ("POST", "/api/policy-overrides", {}), ("PUT", "/api/products/5/criticality", {"critical": True}),
@@ -97,3 +97,17 @@ def test_the_effective_values_pass_through_from_procurement_unchanged_for_any_si
     res = call("GET", "/api/policy-overrides/recommendation/5", headers_for("v", ["viewer"]), proc=proc)
     assert res.status_code == 200 and res.json()["effective"]["safety_stock"] == {"value": 6, "source": "approved_override", "request_id": "r1"}
     assert proc.forward.call_args.args[:2] == ("GET", "/policy-overrides/recommendation/5") and proc.forward.call_args.kwargs["user_id"] == "v"
+
+
+def test_an_admin_only_user_opens_the_console_and_edits_a_policy(role_store):
+    """Feature 021 (US2): admin includes buyer, so the console loads and an edit goes through."""
+    proc, inv, fc = AsyncMock(), AsyncMock(), AsyncMock()
+    proc.forward.return_value = {"policies": []}
+    inv.forward.return_value = {"rules": []}
+    fc.forward.return_value = {"parameters": []}
+    h = headers_for("admin-only", ["admin"])
+    res = call("GET", "/api/policy-console", h, proc, inv, fc)
+    assert res.status_code == 200 and res.json()["purchasing"]["ok"] is True
+    proc.forward.return_value = {"revision": 4}
+    res = call("PUT", "/api/policies/global/*", {**h, "If-Match": '"3"'}, proc, json={"min_units": 1})
+    assert res.status_code == 200 and proc.forward.call_args.kwargs["roles"] == ["admin"]     # granted roles go downstream

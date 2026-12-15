@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, Proposal, ProposalSummary, errorMessage } from "../../api/client";
+import { api, ApiError, Proposal, errorMessage } from "../../api/client";
 import { formatCurrencyEUR, formatDate } from "../../i18n/formatters";
 import { BudgetNotice } from "./BudgetNotice";
 import { VersionsUsed } from "./VersionsUsed";
 import { ProposalLineExplanation } from "./ProposalLineExplanation";
 import { canApprove, canEditLines, canExport, canSubmit, groupLinesBySupplier, pageLineGroups, parseQty } from "./proposalModel";
-import { ScreenState } from "../../ui/ScreenState";
+import { renderScreenState, ScreenState } from "../../ui/ScreenState";
+import { useScreenLoad } from "../../ui/useScreenLoad";
 import { EmptyState } from "../../ui/EmptyState";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -25,12 +26,14 @@ interface Props {
 }
 
 const LINES_PER_PAGE = 50;
+const loadProposals = () => api.getProposals();
 
 export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClearSku, backAction }) => {
   const { t } = useTranslation();
-  const [list, setList] = useState<ProposalSummary[]>([]);
+  const screen = useScreenLoad(loadProposals);
+  const list = screen.data ?? [];
+  const load = screen.retry;
   const [current, setCurrent] = useState<Proposal | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<string | null>(null);
@@ -53,23 +56,11 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
     [fail],
   );
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const items = await api.getProposals();
-      setList(items);
-      if (items[0]) await select(items[0].id);
-    } catch (err) {
-      fail(err);
-    } finally {
-      setLoading(false);
-    }
-  }, [fail, select]);
-
+  const first = screen.data?.[0]?.id;
+  const opened = current !== null;
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (first && !opened) void select(first);      // the first load opens the newest proposal; a reload after an action keeps the open one
+  }, [first, opened, select]);
 
   /** Runs an action against the version on screen, then reloads so the user sees what the server now holds. */
   const act = async (run: (p: Proposal) => Promise<unknown>) => {
@@ -81,8 +72,9 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
       fail(err);
     }
     try {
-      setList(await api.getProposals());
-      setCurrent(await api.getProposal(current.id));
+      const id = current.id;
+      await load();
+      setCurrent(await api.getProposal(id));
       setDrafts({});
     } catch (err) {
       fail(err);
@@ -100,6 +92,19 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
   const newer = current && current.status === "superseded" ? list.find((p) => p.week === current.week && p.status !== "superseded") : undefined;
   const shownLines = current ? (skuFilter ? current.lines.filter((l) => l.sku === skuFilter) : current.lines) : [];
   const pagedLines = pageLineGroups(current ? groupLinesBySupplier(shownLines, current.supplier_groups) : [], linePage, LINES_PER_PAGE);
+
+  const blocked = renderScreenState(screen, { skeletonShape: "table", skeletonLines: 4 });
+  if (blocked) {
+    return (
+      <section aria-labelledby="proposals-title">
+        <Card as="div">
+          <h2 id="proposals-title">{t("proposals.title")}</h2>
+          <p className="mmi-muted">{t("proposals.subtitle")}</p>
+          {blocked}
+        </Card>
+      </section>
+    );
+  }
 
   return (
     <section aria-labelledby="proposals-title">
@@ -120,9 +125,8 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
       <Card as="div">
         <h2 id="proposals-title">{t("proposals.title")}</h2>
         <p className="mmi-muted">{t("proposals.subtitle")}</p>
-        {loading && <ScreenState state="loading" skeletonShape="table" skeletonLines={4} />}
         {error && <ScreenState state="error" errorHint={error} onRetry={() => void load()} />}
-        {!loading && !error && list.length === 0 && <EmptyState title={t("proposals.empty")} hint="" />}
+        {!error && list.length === 0 && <EmptyState title={t("proposals.empty")} hint="" />}
         {list.length > 0 && (
           <div role="group" aria-label={t("proposals.title")}>
             {list.map((p) => (

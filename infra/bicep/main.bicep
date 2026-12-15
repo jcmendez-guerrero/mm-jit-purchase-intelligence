@@ -49,6 +49,12 @@ param deployCostWriter bool = false
 param dbUrlPrefix string = 'mmi-db-url'
 @description('Key Vault secret holding the BFF session signing key (32+ characters).')
 param sessionSecretName string = 'mmi-bff-session-secret'
+@description('Key Vault secret holding the private key the gateway signs user tokens with (ADR-025; created by scripts/setup-bff-signing-key.sh). Gateway only.')
+param bffSigningKeySecretName string = 'mmi-bff-signing-key'
+@description('Key Vault secret holding the matching public key, read by the services that check user tokens.')
+param bffSigningPubSecretName string = 'mmi-bff-signing-pub'
+@description('While rotating: the previous public key (secret name), so tokens signed just before the change still validate. Empty otherwise.')
+param bffSigningPubPrevSecretName string = ''
 
 // --- Images, pinned by digest (resolved by the deploy workflow) --------------------------------------------------------
 @description('Image references per workload: connector, costWriter, inventory, forecast, procurement, bff, web.')
@@ -126,6 +132,15 @@ var secretGrants = concat(
     { principalId: idBff.properties.principalId, secret: '${dbUrlPrefix}-bff' }
     { principalId: idBff.properties.principalId, secret: sessionSecretName }
     { principalId: idBff.properties.principalId, secret: entraClientSecretName }
+    { principalId: idBff.properties.principalId, secret: bffSigningKeySecretName }
+    { principalId: idInventory.properties.principalId, secret: bffSigningPubSecretName }
+    { principalId: idForecast.properties.principalId, secret: bffSigningPubSecretName }
+    { principalId: idProcurement.properties.principalId, secret: bffSigningPubSecretName }
+  ],
+  empty(bffSigningPubPrevSecretName) ? [] : [
+    { principalId: idInventory.properties.principalId, secret: bffSigningPubPrevSecretName }
+    { principalId: idForecast.properties.principalId, secret: bffSigningPubPrevSecretName }
+    { principalId: idProcurement.properties.principalId, secret: bffSigningPubPrevSecretName }
   ],
   deployCostWriter ? [
     { principalId: idCostWriter.properties.principalId, secret: siwebWriterSecretName }
@@ -200,6 +215,20 @@ func dbSecret(vaultUri string, prefix string, key string, identityId string) arr
 ]
 
 var dbEnv = [{ name: 'MMI_DATABASE_URL', secretRef: 'db-url' }]
+var userIssuer = 'mmi-api-bff'
+
+// The services that answer the gateway trust its user tokens (ADR-025) next to the Entra issuer their worker jobs use.
+func userTokenSecrets(vaultUri string, pub string, prev string, identityId string) array => concat(
+  [{ name: 'user-issuer-pub', keyVaultUrl: '${vaultUri}secrets/${pub}', identity: identityId }],
+  empty(prev) ? [] : [{ name: 'user-issuer-pub-prev', keyVaultUrl: '${vaultUri}secrets/${prev}', identity: identityId }]
+)
+var userTokenEnv = concat(
+  [
+    { name: 'MMI_USER_ISSUER', value: userIssuer }
+    { name: 'MMI_USER_ISSUER_PUBLIC_KEY', secretRef: 'user-issuer-pub' }
+  ],
+  empty(bffSigningPubPrevSecretName) ? [] : [{ name: 'MMI_USER_ISSUER_PUBLIC_KEY_PREV', secretRef: 'user-issuer-pub-prev' }]
+)
 var commonEnv = [
   { name: 'MMI_ENV', value: 'prod' }
   { name: 'MMI_QUEUE_URL', value: storage.outputs.queueEndpoint }
@@ -226,6 +255,8 @@ var procurementEnv = concat(commonEnv, dbEnv, [
 var bffEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_ALERT_EMAIL_CONFIGURED', value: empty(alertEmail) ? '0' : '1' }
   { name: 'MMI_SESSION_SECRET', secretRef: 'session-secret' }
+  { name: 'MMI_BFF_SIGNING_KEY', secretRef: 'bff-signing-key' }
+  { name: 'MMI_USER_ISSUER', value: userIssuer }
   { name: 'MMI_COOKIE_SECURE', value: 'true' }
   { name: 'MMI_ENTRA_TENANT_ID', value: entraTenantId }
   { name: 'MMI_ENTRA_CLIENT_ID', value: entraClientId }
@@ -248,6 +279,7 @@ var bffSecrets = concat(
   [
     { name: 'session-secret', keyVaultUrl: '${vaultUri}secrets/${sessionSecretName}', identity: idBff.id }
     { name: 'entra-client-secret', keyVaultUrl: '${vaultUri}secrets/${entraClientSecretName}', identity: idBff.id }
+    { name: 'bff-signing-key', keyVaultUrl: '${vaultUri}secrets/${bffSigningKeySecretName}', identity: idBff.id }
   ]
 )
 
@@ -262,8 +294,8 @@ module inventoryApp 'modules/containerApp.bicep' = {
     image: images.inventory
     identityId: idInventory.id
     registryServer: registryServer
-    secrets: dbSecret(vaultUri, dbUrlPrefix, 'inventory', idInventory.id)
-    env: inventoryEnv
+    secrets: concat(dbSecret(vaultUri, dbUrlPrefix, 'inventory', idInventory.id), userTokenSecrets(vaultUri, bffSigningPubSecretName, bffSigningPubPrevSecretName, idInventory.id))
+    env: concat(inventoryEnv, userTokenEnv)
   }
 }
 
@@ -277,8 +309,8 @@ module forecastApp 'modules/containerApp.bicep' = {
     image: images.forecast
     identityId: idForecast.id
     registryServer: registryServer
-    secrets: dbSecret(vaultUri, dbUrlPrefix, 'forecast', idForecast.id)
-    env: forecastEnv
+    secrets: concat(dbSecret(vaultUri, dbUrlPrefix, 'forecast', idForecast.id), userTokenSecrets(vaultUri, bffSigningPubSecretName, bffSigningPubPrevSecretName, idForecast.id))
+    env: concat(forecastEnv, userTokenEnv)
   }
 }
 
@@ -292,8 +324,8 @@ module procurementApp 'modules/containerApp.bicep' = {
     image: images.procurement
     identityId: idProcurement.id
     registryServer: registryServer
-    secrets: dbSecret(vaultUri, dbUrlPrefix, 'procurement', idProcurement.id)
-    env: procurementEnv
+    secrets: concat(dbSecret(vaultUri, dbUrlPrefix, 'procurement', idProcurement.id), userTokenSecrets(vaultUri, bffSigningPubSecretName, bffSigningPubPrevSecretName, idProcurement.id))
+    env: concat(procurementEnv, userTokenEnv)
   }
 }
 

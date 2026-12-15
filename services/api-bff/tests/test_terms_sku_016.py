@@ -71,7 +71,7 @@ def test_only_a_buyer_saves_and_the_precondition_and_the_key_are_forwarded(role_
     app = app_with(mock)
     try:
         assert TestClient(app).put(URL, json={"pack_multiple": 6}, headers=headers_for("viewer-1", ["viewer"])).status_code == 403
-        assert TestClient(app).put(URL, json={"pack_multiple": 6}, headers=headers_for("admin-1", ["viewer", "admin"])).status_code == 403
+        assert TestClient(app).put(URL, json={"pack_multiple": 6}, headers=headers_for("approver-1", ["viewer", "approver"])).status_code == 403
         mock.put_override_terms.assert_not_called()
         res = TestClient(app).put(URL, json={"pack_multiple": 6}, headers={**headers_for("buyer-1", BUYER), "If-Match": '"0"', "Idempotency-Key": "k-1"})
     finally:

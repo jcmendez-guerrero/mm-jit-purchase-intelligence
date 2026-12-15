@@ -137,8 +137,8 @@ def validate_id_token(cfg: EntraConfig, token: str, nonce: str) -> dict[str, Any
     return claims
 
 
-def identity_from_claims(claims: dict[str, Any]) -> tuple[str, str, list[str], datetime | None]:
-    """(user id, e-mail, app roles, MFA time). The object id is the stable key; unknown role names are ignored."""
+def identity_from_claims(claims: dict[str, Any]) -> tuple[str, str, list[str], datetime | None, str]:
+    """(user id, e-mail, app roles, MFA time, display name). The object id is the stable key; unknown role names are ignored."""
     user_id = str(claims.get("oid") or claims.get("sub") or "")
     if not user_id:
         raise EntraError("token_invalid")
@@ -149,10 +149,10 @@ def identity_from_claims(claims: dict[str, Any]) -> tuple[str, str, list[str], d
         mfa = datetime.fromtimestamp(int(claims["auth_time"]), UTC)
     elif "mfa" in (claims.get("amr") or []):
         mfa = datetime.fromtimestamp(int(claims["iat"]), UTC)
-    return user_id, email, roles, mfa
+    return user_id, email, roles, mfa, str(claims.get("name") or "")[:120]
 
 
-def complete(cfg: EntraConfig, state_cookie: str | None, state: str, code: str) -> tuple[str, str, list[str], datetime | None]:
+def complete(cfg: EntraConfig, state_cookie: str | None, state: str, code: str) -> tuple[str, str, list[str], datetime | None, str]:
     saved = _unsign(state_cookie or "")
     if not saved or not hmac.compare_digest(saved["s"], state):
         raise EntraError("state_mismatch")

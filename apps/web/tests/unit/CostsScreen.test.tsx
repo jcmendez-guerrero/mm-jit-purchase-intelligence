@@ -30,6 +30,10 @@ describe("cost permissions", () => {
     expect(canRelease(["buyer"], "b1", o)).toBe(true);
     expect(canRelease(["buyer", "admin"], "admin-1", o)).toBe(false);
     expect(canRelease(["admin"], "admin-1", o)).toBe(false);
+    // Feature 021: /api/me gives an admin its effective roles; a different admin may release, the setter never.
+    const adminEffective = ["admin", "approver", "buyer", "viewer"];
+    expect(canRelease(adminEffective, "admin-2", o)).toBe(true);
+    expect(canRelease(adminEffective, "admin-1", o)).toBe(false);
     expect(canRelease(["buyer"], "b1", write({ status: "pending_link", rule_flags: [] }))).toBe(false);
     expect(canRelease(["buyer"], "b1", write({ rule_flags: ["margin_unavailable"], pvp_used: null, margin_after: null }))).toBe(false);
   });

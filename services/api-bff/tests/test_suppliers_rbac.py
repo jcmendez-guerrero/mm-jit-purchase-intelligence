@@ -38,13 +38,17 @@ def test_a_viewer_cannot_edit_terms_and_the_refusal_is_audited(role_store):
     assert refusals and "/api/suppliers/s1/terms" in refusals[-1]["target_user"]
 
 
-def test_an_admin_without_the_buyer_role_cannot_edit_terms_either(role_store):
-    app = app_with(AsyncMock())
+def test_an_approver_cannot_edit_terms_but_an_admin_can(role_store):
+    """Feature 021: admin includes buyer; an approver does not."""
+    mock = AsyncMock()
+    mock.put_supplier_terms.return_value = {"version": 2}
+    app = app_with(mock)
     try:
-        res = TestClient(app).put("/api/suppliers/s1/terms", json={}, headers=headers_for("admin-1", ["viewer", "admin"]))
+        res = TestClient(app).put("/api/suppliers/s1/terms", json={}, headers=headers_for("approver-1", ["viewer", "approver"]))
+        admin = TestClient(app).put("/api/suppliers/s1/terms", json={}, headers={**headers_for("admin-1", ["admin"]), "If-Match": '"1"'})
     finally:
         app.dependency_overrides.clear()
-    assert res.status_code == 403
+    assert res.status_code == 403 and admin.status_code == 200
 
 
 def test_a_buyer_save_forwards_the_body_the_user_and_the_precondition(role_store):
