@@ -9,12 +9,14 @@ All unknowns from the plan's Technical Context are resolved here.
 **Decision**: The gateway becomes the issuer of short-lived, audience-scoped user tokens in every environment. It signs them with an RSA private key held in Key Vault and readable only by the gateway's managed identity. Each service trusts that issuer through the matching public key, delivered as a Key Vault secret reference. The claim shape is the one the dev issuer already uses (`iss`, `aud`, `sub`, `roles`, `auth_time`, `iat`, `exp`, plus `kid`), so service code does not change apart from configuration. Token lifetime stays at 5 minutes, cached per (audience, user, roles, auth_time) as today.
 
 **Rationale**:
+
 - The gateway already authenticates users (Entra sign-in) and is the authority on roles (the in-app registry wins, `routes/rbac.py:effective_roles`). Signing what it already decides adds no new trust root.
 - It keeps the real second-factor time (`auth_time`) that the cost writer and approvals need for fresh-MFA checks (FR-002). Entra access tokens from on-behalf-of exchange do not reliably carry it.
 - It needs no new Azure resource: one Key Vault secret pair (EUR ~0), within the EUR 120 budget (Principle V).
 - It satisfies Principle IV ("authenticated, audience-scoped identities"): each token is signed, short-lived and bound to one service audience.
 
 **Alternatives considered**:
+
 - *Entra on-behalf-of*: the session would have to keep the user's access token and refresh it; each service needs its own app registration, exposed scope and per-user role assignment; and roles would come from Entra, not from the in-app registry, which breaks immediate revocation. Rejected as heavy and less correct.
 - *Managed-identity token plus an `X-User-ID` header*: services would have to trust an unsigned header for who the user is. That opens self-approval and audit forgery to anything that can reach a service. Rejected.
 - *Running the dev issuer in Azure*: it generates a key in memory per process and is guarded to `MMI_ENV=dev`. Rejected.
@@ -38,6 +40,7 @@ All unknowns from the plan's Technical Context are resolved here.
 **Finding**: `require_roles(*allowed)` in the gateway and `TokenValidator.validate(required_roles)` plus about 160 inline checks such as `"approver" in principal.roles` in the services compare exact role names. Routes that list only `viewer` or `buyer` refuse an admin-only user (for example `routes/policies.py` with `require_roles("viewer")`).
 
 **Decision**: One shared function, `mmi_common.auth.effective_roles(granted) -> frozenset`, expands `admin` to `{admin, approver, buyer, viewer}`. It is applied:
+
 - in the gateway's `require_session` after the registry lookup, stored as `session.effective_roles`. `session.roles` stays the granted roles; `require_roles` and `/api/me`'s `roles` read the effective set;
 - in `TokenValidator.validate`, so `Principal.roles` is the expanded set and every inline check in the services works unchanged.
 
@@ -58,6 +61,7 @@ The token keeps carrying only the **granted** roles. `Principal` gains `granted_
 **Finding**: Spacing tokens exist (`--mmi-space-1…7` in `styles/tokens.css`), but stacked blocks inside `Card` have no consistent gap. Tab buttons in `.mmi-tablist` are `Button`s that grow with a wrapped label. The indicator card places "Reintentar" between the value and its notes. The `<details><summary>` for "Cómo se calcula" has no action styling.
 
 **Decision** (tidy existing tokens and components; no new visual style):
+
 - `Card` content becomes a vertical stack with `gap: var(--mmi-space-4)`. Remove ad-hoc margins that fight it.
 - `.mmi-tablist`: equal-height tabs (`grid-auto-rows: 1fr` in column mode, `min-height` equal to two lines). Shorten the long label "Stock de seguridad y productos siempre en stock" to "Stock de seguridad" in `es-ES.json`, with the full text kept as the panel heading.
 - `Button`: one height per size (`small`, default) set via tokens; retry buttons always use the same size.

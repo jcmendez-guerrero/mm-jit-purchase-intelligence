@@ -49,9 +49,9 @@ An administrator opens Configuración, Proveedores, Calidad y datos, Datos predi
 1. **Given** a user whose only role is admin, **When** they open Configuración → Políticas de compra y previsión, **Then** the sections load and they can save a change.
 2. **Given** a user whose only role is admin, **When** they open any screen that a viewer may open, **Then** it loads.
 3. **Given** a user whose only role is admin, **When** they try to approve a proposal they created or last edited, **Then** it is still refused (separation of duties is unchanged).
-6. **Given** a user whose only role is admin, **When** they approve a proposal or release a cost update created by another person, after a fresh second-factor confirmation, **Then** it is accepted.
-4. **Given** a user whose role was revoked or who was deactivated, **When** they next act, **Then** they are refused as today (role inclusion never restores a revoked or inactive account).
-5. **Given** an administrator acting under an included role, **When** the action is audited, **Then** the audit entry shows the actual user and their actual role.
+4. **Given** a user whose only role is admin, **When** they approve a proposal or release a cost update created by another person, after a fresh second-factor confirmation, **Then** it is accepted.
+5. **Given** a user whose role was revoked or who was deactivated, **When** they next act, **Then** they are refused as today (role inclusion never restores a revoked or inactive account).
+6. **Given** an administrator acting under an included role, **When** the action is audited, **Then** the audit entry shows the actual user and their actual role.
 
 ---
 

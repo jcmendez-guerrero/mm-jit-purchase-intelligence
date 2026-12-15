@@ -226,7 +226,9 @@ US4: T042, T043 in parallel → T044 → T045 → T046 → T048 → T047 → T04
 
 ### Incremental
 
-4. US3 (clean refusal and error states).
-5. US4 (layout tidy-up), which can ship in its own PR.
-6. US5 (header).
-7. Polish.
+After step 3 above:
+
+1. US3 (clean refusal and error states).
+2. US4 (layout tidy-up), which can ship in its own PR.
+3. US5 (header).
+4. Polish.

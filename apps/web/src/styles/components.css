@@ -101,7 +101,9 @@
 .mmi-card {
   display: flex;
   flex-direction: column;
-  gap: var(--mmi-space-4); /* stacked blocks inside a card: one standard gap (feature 021) */
+  gap: var(
+    --mmi-space-4
+  ); /* stacked blocks inside a card: one standard gap (feature 021) */
   background: var(--mmi-surface);
   border: 1px solid var(--mmi-border);
   border-radius: var(--mmi-radius-panel);
@@ -1103,7 +1105,9 @@ summary:focus-visible {
 }
 
 .mmi-tablist .mmi-button {
-  min-height: calc(2 * 1.25em + 2 * var(--mmi-space-2)); /* room for a label on two lines */
+  min-height: calc(
+    2 * 1.25em + 2 * var(--mmi-space-2)
+  ); /* room for a label on two lines */
   padding-block: var(--mmi-space-2);
   text-align: center;
 }

@@ -14,11 +14,20 @@ shift
 prefix="mmi"
 rotate=0
 while [ $# -gt 0 ]; do
-  case "$1" in
-    --prefix) prefix="${2:?--prefix needs a value}"; shift 2 ;;
-    --rotate) rotate=1; shift ;;
-    *) echo "unknown argument: $1" >&2; exit 2 ;;
-  esac
+	case "$1" in
+	--prefix)
+		prefix="${2:?--prefix needs a value}"
+		shift 2
+		;;
+	--rotate)
+		rotate=1
+		shift
+		;;
+	*)
+		echo "unknown argument: $1" >&2
+		exit 2
+		;;
+	esac
 done
 
 priv_name="${prefix}-bff-signing-key"
@@ -30,9 +39,9 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 if [ "$rotate" -eq 1 ]; then
-  az keyvault secret show --vault-name "$vault" --name "$pub_name" --query value -o tsv > "$work/prev.pem"
-  az keyvault secret set --vault-name "$vault" --name "$prev_name" --file "$work/prev.pem" --output none
-  echo "copied the current public key to ${prev_name}"
+	az keyvault secret show --vault-name "$vault" --name "$pub_name" --query value -o tsv >"$work/prev.pem"
+	az keyvault secret set --vault-name "$vault" --name "$prev_name" --file "$work/prev.pem" --output none
+	echo "copied the current public key to ${prev_name}"
 fi
 
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/key.pem" 2>/dev/null
