@@ -20,9 +20,22 @@ Enforced in code **before** any request is built or sent. Anything not listed is
 
 Controls: host allowlist (single approved Siweb host), token from Key Vault via the reader identity, token bucket ≤ 500 req/h (shared-limit share), night window for heavy jobs, `date_to` frozen per run, dedupe by movement `id`.
 
-## Writer (`siweb-cost-writer`) — two operations (constitution v1.3.0)
+### On-demand customer lookup (disabled until Gate 0; constitution v1.4.0)
 
-Operation 1 is the supplier-cost update below. Operation 2, the supplier-conditions note block, is described in the section after the cost-update checks and stays **disabled** until Gate 0 confirms its exact operation and field.
+| Method | Path template | Purpose |
+|---|---|---|
+| GET | TBD in Gate 0 (contact search) | Find an existing customer for a special order |
+| GET | TBD in Gate 0 (contact detail) | Show the contact details of a special order's customer |
+
+The rows above are placeholders: every contact path stays refused while they are `TBD`. Enabling them requires recording the confirmed paths here, confirming how customers are told apart from suppliers, and a contract test.
+
+Rules once enabled: only on request of a signed-in person allowed to manage special orders; never as a bulk or scheduled collection; suppliers are never offered as customers. Only the Siweb reference and name are kept with the order; every other field is discarded after use and never logged or queued.
+
+## Writers — three operations (constitution v1.4.0)
+
+Operations 1 and 2 belong to `siweb-cost-writer`. The service that hosts Operation 3 is chosen in the feature 022 plan; its identity is separate from the reader in every case.
+
+Operation 1 is the supplier-cost update below. Operation 2 (supplier-conditions note block) and Operation 3 (customer creation) are described after it and stay **disabled** until Gate 0 confirms their exact operations and fields.
 
 ### Operation 1: supplier cost
 
@@ -59,6 +72,25 @@ Preconditions (all must hold or the call is not made):
 
 After the call: the note is re-read to verify the block; outcome, previous/new block, actor reference and timestamp go to the hash-chained writer audit; failures stay visible and retry with bounded backoff. A discrepancy found later raises an alert for the buyer or admin to resolve; nothing is overwritten automatically.
 
+### Operation 3: customer creation for a special order (disabled until Gate 0)
+
+| Method | Path template | Body (schema-validated) |
+|---|---|---|
+| TBD in Gate 0 | TBD in Gate 0 (the ERP operation that creates a contact) | One customer contact with **only** a name and at least one of phone or e-mail, plus any fixed field Gate 0 shows is needed to mark it as a customer |
+
+The row above is a placeholder: no request of this kind is built or sent while the path is `TBD`, and the allowlist code MUST fail closed. Enabling it requires recording the confirmed operation here, a non-production verification (same gate as T135), and a contract test.
+
+Preconditions (all must hold or the call is not made):
+
+1. A person allowed to manage special orders (shop employee, buyer or admin) is registering or editing one, and has reviewed the data to be sent.
+2. That person's confirmation carried fresh step-up MFA (auth_time within 5 minutes), re-verified on the server.
+3. A lookup for an existing customer with the same phone or e-mail ran first and its result was shown to that person.
+4. One contact per request. An existing contact is never updated, merged or deleted, and a supplier is never created.
+5. After an unclear outcome (for example a timeout), the call is repeated only once a new lookup shows that the customer was not created.
+6. The writer identity is separate from the reader; the reader identity cannot reach this code path.
+
+After the call: the actor reference, timestamp, outcome and resulting contact reference go to the hash-chained writer audit, never the name, phone or e-mail; failures stay visible and are never silently dropped.
+
 ## Explicitly refused (non-exhaustive)
 
-Stock adjustments, transfers and infinite-stock operations; variant pricing `PUT`; any `POST/PUT/PATCH/DELETE` on purchases, invoices, tickets, contacts (except Operation 2 once enabled by Gate 0); any `DELETE`; any path outside the lists above.
+Stock adjustments, transfers and infinite-stock operations; variant pricing `PUT`; any `POST/PUT/PATCH/DELETE` on purchases, invoices, tickets, contacts (except Operations 2 and 3 once enabled by Gate 0); any contact read outside the on-demand customer lookup; any `DELETE`; any path outside the lists above.

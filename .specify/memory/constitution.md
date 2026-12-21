@@ -1,5 +1,38 @@
 <!--
 Sync Impact Report
+Version change: 1.3.0 -> 1.4.0 (MINOR: one additional permitted Siweb write, a purpose-limited
+  contact read, and a new customer personal-data clause)
+Modified principles:
+  - I. Least-Privilege Integrations (third permitted write: customer creation for a special
+    order; on-demand customer lookup; reviewer and audit content for that write)
+  - II. Privacy and Synthetic Data (adds purpose, minimisation, visibility and retention limits
+    for customer personal data)
+  - III. Explainable and Human-Controlled Purchasing (permitted writes now refer to the three
+    operations in Principle I; a special order never approves a purchase)
+Added sections: none
+Removed sections: none
+Modified sections: Additional Constraints (outbound allowlist now lists the three writes)
+Rationale: feature MMI 022 (specs/022-customer-special-orders, clarification session
+  2026-12-20). Products bought on request must reach the weekly proposal and be linked to the
+  customer who asked. The owner chose Siweb as the only customer list, for lookup and creation.
+Compatibility: the rules for the two existing writes are unchanged. Code and its tests still
+  refuse every contact path, which stays correct until the feature is implemented.
+Follow-up TODOs:
+  - Resolved 2026-12-20 (owner): the recent second factor also applies when a shop employee
+    creates a customer
+  - Resolved 2026-12-21 (owner): customer data is kept for 5 years after the order closes, or until
+    the customer asks for its erasure. Basis: the general limitation period for civil claims
+    (Spanish Civil Code, art. 1964.2). Privacy adviser to confirm before real data is used: that
+    basis, and any duty to block erased data
+  - Done 2026-12-21: AGENTS.md, specs/001-mmi-purchase-intelligence/contracts/siweb-allowlist.md,
+    ADR-006 and docs/architecture/implementation-plan.md aligned with this version
+  - Gate 0: confirm the contact lookup and creation operations, whether customers can be told
+    apart from suppliers, and whether a name with a phone or e-mail is enough; verify creation
+    on a non-production record. Until then no customer creation is permitted
+  - TODO(RATIFICATION_DATE): still open (see 1.2.0 note)
+-->
+<!--
+Sync Impact Report
 Version change: 1.2.0 -> 1.3.0 (MINOR: one additional permitted Siweb write, a narrowed notes
   rule, and a new local-only real-data loading clause)
 Modified principles:
@@ -77,10 +110,12 @@ Follow-up TODOs:
 ### I. Least-Privilege Integrations
 External integrations MUST enforce host, path, and HTTP-method allowlists before sending
 requests. The Siweb connector MUST be read-only and refuse every method or path outside its
-documented GET allowlist, with exactly two exceptions: (1) updating a supplier's cost on a
-product (the Siweb `PUT /inventory/products/{id}/suppliers/{contact_id}` operation), and
-(2) updating the app-owned conditions block in a supplier's note, defined below. Both writes
-are human-initiated and buyer-reviewed. A cost update request MUST be created only:
+documented GET allowlist, with exactly three exceptions: (1) updating a supplier's cost on a
+product (the Siweb `PUT /inventory/products/{id}/suppliers/{contact_id}` operation),
+(2) updating the app-owned conditions block in a supplier's note, defined below, and
+(3) creating a customer contact for a special order, defined below. All three writes are
+human-initiated and human-reviewed: the first two by a buyer or admin, the third by the person
+registering the order. A cost update request MUST be created only:
 - when goods are received and matched to a confirmed supplier order; or
 - when the buyer enters a cost for a product-supplier pair that has no cost in Siweb.
 
@@ -112,12 +147,32 @@ note and MUST:
 - be limited to the operation and field confirmed in Gate 0 and verified on a non-production
   record before any write reaches the real ERP; until then it MUST NOT be sent.
 
-Every such write (cost update, override, or note block) MUST:
+Customer contacts MAY be read only to find, or show the contact details of, the customer of a
+special order, on request of a signed-in person allowed to manage special orders. Such reads
+MUST be limited to the contact lookup paths documented in the GET allowlist, MUST NOT run as a
+bulk or scheduled collection, and MUST NOT offer suppliers as customers.
+
+The customer-creation write is permitted only while a person allowed to manage special orders
+(shop employee, buyer or admin) is registering or editing one. It MUST:
+- create a single customer contact per request, holding only a name and at least one of phone
+  or e-mail;
+- be preceded by a check for an existing customer with the same phone or e-mail, whose result
+  is shown to that person;
+- after an unclear outcome, be repeated only once a new lookup shows that the customer was not
+  created;
+- never update, merge or delete an existing contact, and never create a supplier;
+- be limited to the operation and fields confirmed in Gate 0 and verified on a non-production
+  record before any write reaches the real ERP; until then it MUST NOT be sent.
+
+Every such write (cost update, override, note block, or customer creation) MUST:
 - use an identity and permissions separate from the read-only collection;
-- pass through a closed allowlist containing only the two permitted operations;
-- be shown to the buyer or admin for review before it is sent;
+- pass through a closed allowlist containing only the three permitted operations;
+- be shown for review before it is sent: to the buyer or admin or, for a customer creation, to
+  the person registering the order;
 - require a second factor authenticated recently, and pass the writer's own pre-write checks;
-- leave an audit record of who, when, previous value, new value, and outcome;
+- leave an audit record of who, when, previous value, new value, and outcome; for a customer
+  creation the record MUST hold the resulting contact reference instead of the values, so that
+  no personal data is copied into the audit;
 - be retried visibly on failure and never silently dropped.
 
 No other Siweb write is permitted. Secrets MUST be stored in Azure Key Vault and accessed only
@@ -132,6 +187,15 @@ records MUST NOT be committed or used as fixtures. Collection and retention MUST
 to documented business needs; fields not required for those needs MUST be discarded before
 storage. Sanitized contract examples and aggregate patterns MAY inform synthetic fixtures,
 but real rows and identifiers MUST never be copied.
+
+Customer personal data MAY be processed only to manage special orders. Siweb is the only
+customer list. The application MUST store no more than the customer's Siweb reference and name
+with the order, MUST discard every other contact field after use, and MUST NOT request or store
+customer tax identifiers, addresses, prescriptions or animal health data. Customer data MUST be
+visible only to people allowed to manage special orders, MUST NOT appear in exports, logs,
+queues or forecasts, and MUST be removed from an order 5 years after the order closes. If the
+customer asks earlier for its erasure under the applicable data-protection law (GDPR and the
+Spanish LOPDGDD), it MUST be removed from all of that customer's orders within the legal deadline.
 
 The owner's real exports (inventory, stock movements, suppliers) MAY be loaded only on a
 local machine, through a local-only loader (a command, and a screen upload available only in
@@ -149,9 +213,10 @@ writer defined in Principle I, solely to preserve note content outside the appli
 block and to read that block for discrepancy detection, with only a "has note" indicator
 retained. The system MUST explain recommendations and require human approval for
 purchase actions. It MUST NOT autonomously write to Siweb, approve its own proposals, or
-perform any Siweb write other than the two human-initiated, reviewed writes defined in
-Principle I: the supplier-cost update (including its median value and admin override) and the
-supplier-conditions note block. Approval controls
+perform any Siweb write other than the three human-initiated, reviewed writes defined in
+Principle I: the supplier-cost update (including its median value and admin override), the
+supplier-conditions note block and the customer creation. A special order is a request: it MUST
+NOT approve a purchase or change a submitted or approved proposal. Approval controls
 MUST separate proposal creation from approval.
 
 ### IV. Contract-First Service Boundaries
@@ -176,8 +241,8 @@ infrastructure requires a documented decision and cost justification.
   PostgreSQL, and Azure hosting. Infrastructure as Code uses Bicep unless an amended
   architecture decision adopts another tool.
 - The Siweb integration MUST restrict outbound traffic to the approved Siweb host, the
-  allowlisted read-only API paths, and the two permitted write operations (supplier-cost update
-  and supplier-conditions note block). The value rules in Principle I (median, margin check,
+  allowlisted read-only API paths, and the three permitted write operations (supplier-cost
+  update, supplier-conditions note block and customer creation). The value rules in Principle I (median, margin check,
   admin override) do not widen this allowlist.
   Tests MUST prove that every other method and path is refused before a request is sent.
   Rate use MUST remain within the agreed per-application share of the shared limit.
@@ -223,4 +288,4 @@ clarification or non-semantic wording changes. Pull request authors and reviewer
 assess compliance during planning and review; unresolved violations require an explicit
 exception documented with rationale, owner, and review date.
 
-**Version**: 1.3.0 | **Ratified**: TODO(RATIFICATION_DATE): confirm formal adoption date | **Last Amended**: 2026-11-08
+**Version**: 1.4.0 | **Ratified**: TODO(RATIFICATION_DATE): confirm formal adoption date | **Last Amended**: 2026-12-20
