@@ -20,9 +20,11 @@ Enforced in code **before** any request is built or sent. Anything not listed is
 
 Controls: host allowlist (single approved Siweb host), token from Key Vault via the reader identity, token bucket ≤ 500 req/h (shared-limit share), night window for heavy jobs, `date_to` frozen per run, dedupe by movement `id`.
 
-## Writer (`siweb-cost-writer`) — two operations (constitution v1.3.0)
+A read may be added when a feature specification documents its path and purpose in this table (constitution v1.5.0).
 
-Operation 1 is the supplier-cost update below. Operation 2, the supplier-conditions note block, is described in the section after the cost-update checks and stays **disabled** until Gate 0 confirms its exact operation and field.
+## Writer (`siweb-cost-writer`) — documented operations only (constitution v1.5.0)
+
+Operation 1 is the supplier-cost update below. Operation 2, the supplier-conditions note block, is described in the section after the cost-update checks and stays **disabled** until Gate 0 confirms its exact operation and field. Any further operation follows "Adding a write operation"; none is documented yet.
 
 ### Operation 1: supplier cost
 
@@ -59,6 +61,20 @@ Preconditions (all must hold or the call is not made):
 
 After the call: the note is re-read to verify the block; outcome, previous/new block, actor reference and timestamp go to the hash-chained writer audit; failures stay visible and retry with bounded backoff. A discrepancy found later raises an alert for the buyer or admin to resolve; nothing is overwritten automatically.
 
-## Explicitly refused (non-exhaustive)
+### Adding a write operation (constitution v1.5.0)
 
-Stock adjustments, transfers and infinite-stock operations; variant pricing `PUT`; any `POST/PUT/PATCH/DELETE` on purchases, invoices, tickets, contacts (except Operation 2 once enabled by Gate 0); any `DELETE`; any path outside the lists above.
+A create or update operation may be added here as Operation 3, 4, and so on. It MUST NOT be sent until all of these hold:
+
+1. A feature specification and this document state its method, path template, purpose, the only fields it may change, and its pre-write checks.
+2. Contract tests prove that the documented operation is accepted and that any other field, method or path is refused.
+3. It has been verified on a non-production record.
+
+Each request is started by a person, shown to a buyer or admin for review before it is sent, uses the writer identity, is audited (who, when, previous value, new value, outcome) and is retried visibly. A fresh second factor is not required for these operations; it stays required for Operations 1 and 2.
+
+## Forbidden by the constitution
+
+Any `DELETE`; any write to invoices, tickets or accounting. These cannot be added here without amending the constitution.
+
+## Refused until documented (non-exhaustive)
+
+Stock adjustments, transfers and infinite-stock operations; variant pricing `PUT`; any `POST/PUT/PATCH` on purchases or contacts (except Operation 2 once enabled by Gate 0); any other path outside the lists above.

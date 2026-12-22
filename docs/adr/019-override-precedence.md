@@ -12,7 +12,7 @@ The same quantity can come from Siweb, from a buyer-approved local value, or fro
 
 Per field, never globally:
 
-1. ERP-owned facts (stock, movements, ERP supplier cost) always come from the ERP. Nothing local or imported overwrites them; the only ERP write is the existing buyer-released, fresh-MFA supplier-cost PUT.
+1. ERP-owned facts (stock, movements, ERP supplier cost) always come from the ERP. Nothing local or imported overwrites them; ERP writes are limited to the human-reviewed operations permitted by ADR-006.
 2. MMI-owned terms use the most specific approved local value valid on the run date: product-supplier override, then supplier terms, then a conservative default that is flagged.
 3. Uploaded estimates apply only where no actual or approved value exists, carry their kind and provenance, and are labelled wherever shown.
 4. A disagreement between layers is recorded and displayed (conflict indicator); it is never resolved silently. Every result records the version ids used.

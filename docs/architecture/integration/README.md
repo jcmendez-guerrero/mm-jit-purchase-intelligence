@@ -1,4 +1,4 @@
-# Integration artifacts (feature 005, Agent 00)
+# Integration artifacts (feature 005)
 
 Machine-checked coordination files for the parallel MMI-1 effort. Design source: `specs/005-architecture-contracts-integration/`.
 
@@ -36,7 +36,7 @@ In a git worktree the Python environment may import `mmi_models` and the test fi
 
 - **Procurement-service** owns `supplier`, `supplier_terms`, `supplier_cost`, `lot_acquisition_cost`, `cost_write`, `proposal`, `proposal_line` and `scenario`: ADR-018 says procurement owns terms, policies and scenarios, the supplier cost and lot tables live in its schema, and cost writes are requested by procurement.
 - **Inventory-service** owns `dashboard_summary` (the dashboard aggregates), **forecast-service** owns `seed_validation_result` (predictive seed datasets), **siweb-cost-writer** owns `conditions_block` (the supplier-note block it writes). For these three no service source file references the schema by name (only the generated models do), so the owner follows the feature design, not code references.
-- **Shared, owner `agent-00`:** `money`, `variant`, `envelope` and `error_codes` (used by every service) and `load_result` (used by the local loader tooling and the gateway).
+- **Shared, owner label `agent-00`** (a label the gates tooling uses for "no single owning service"; nobody has to be asked)**:** `money`, `variant`, `envelope` and `error_codes` (used by every service) and `load_result` (used by the local loader tooling and the gateway).
 - **Consumers are a lower bound.** They are references found in service source: the schema file or event type (`name.vN`) or the generated module (`name_vN_schema`). No service imports the generated models or names a DTO schema by version, so 34 of the 44 schema entries (counted on 2026-11-10) list no consumers even though services use the same shapes through their own models. An empty list therefore does **not** mean unused: before deprecating or retiring any version, search the code and ask the owning agents by hand. Consumers you add by hand in `contract-matrix.json` (for example `web`, which is not found in service code) are kept when the matrix is regenerated; regeneration only adds newly found consumers and never removes one. The gate's check that consumers have moved to a successor is only as good as these lists.
 
 ## Required checks (repository setting, maintainer)
@@ -66,16 +66,16 @@ When: after the domain PRs are open and listed in `integration-plan.json` **on `
 4. Push the fix to your own PR branch. The PR re-enters the next integration run and stays in only if it passes.
 5. A PR that depends on a dropped PR is dropped too until its dependency passes.
 
-## Changing a frozen interface (Agent 00 procedure)
+## Changing a frozen interface
 
-1. Ask Agent 00 for the change; do not edit a frozen schema in a domain branch.
+1. Make the change in the feature branch that needs it and explain it in the PR (contract impact). No separate approval is needed (owner decision 2026-12-22).
 2. A compatible change (only added optional properties) edits the schema, refreshes `packages/contracts/baseline/` with `packages/contracts/tools/update_baseline.py`, and is recorded in the matrix.
 3. A breaking change adds `name.v2.schema.json` next to `name.v1`; v1 becomes `deprecated` with `superseded_by` and stays until every consumer listed in the matrix has moved to v2.
 4. `python -m gates run --gate contracts` must pass before the PR is reviewed.
 
 ## Adding a new contract
 
-A new schema (for example `name.v1.schema.json`) needs a matrix entry before the contracts gate passes: owner, consumers and status. Start it as `draft` while no consumer has merged and set it to `frozen` when the first consumer PR merges; a contract whose consumers are in the same PR may start as `frozen`. Ask Agent 00 to curate owner and consumers instead of copying the generated guess.
+A new schema (for example `name.v1.schema.json`) needs a matrix entry before the contracts gate passes: owner, consumers and status. Start it as `draft` while no consumer has merged and set it to `frozen` when the first consumer PR merges; a contract whose consumers are in the same PR may start as `frozen`. Curate owner and consumers by hand instead of copying the generated guess.
 
 ### Service-to-service reads
 
