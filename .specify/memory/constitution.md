@@ -20,10 +20,10 @@ Compatibility: the rules for the two existing writes are unchanged. Code and its
 Follow-up TODOs:
   - Resolved 2026-12-20 (owner): the recent second factor also applies when a shop employee
     creates a customer
-  - Resolved 2026-12-21 (owner): customer data is kept for 5 years after the order closes, or until
-    the customer asks for its erasure. Basis: the general limitation period for civil claims
+  - Resolved 2026-12-21 (owner): customer data is blocked when the order closes or on an erasure
+    request, and deleted 5 years after the order closes. Basis: the general limitation period for civil claims
     (Spanish Civil Code, art. 1964.2). Privacy adviser to confirm before real data is used: that
-    basis, and any duty to block erased data
+    basis, and the moment of blocking
   - Done 2026-12-21: AGENTS.md, specs/001-mmi-purchase-intelligence/contracts/siweb-allowlist.md,
     ADR-006 and docs/architecture/implementation-plan.md aligned with this version
   - Gate 0: confirm the contact lookup and creation operations, whether customers can be told
@@ -193,9 +193,11 @@ customer list. The application MUST store no more than the customer's Siweb refe
 with the order, MUST discard every other contact field after use, and MUST NOT request or store
 customer tax identifiers, addresses, prescriptions or animal health data. Customer data MUST be
 visible only to people allowed to manage special orders, MUST NOT appear in exports, logs,
-queues or forecasts, and MUST be removed from an order 5 years after the order closes. If the
-customer asks earlier for its erasure under the applicable data-protection law (GDPR and the
-Spanish LOPDGDD), it MUST be removed from all of that customer's orders within the legal deadline.
+queues or forecasts. It MUST be blocked when the order closes or, in all of that customer's
+orders, when the customer asks for its erasure under the applicable data-protection law (GDPR and
+the Spanish LOPDGDD). Blocked data MUST be hidden from daily use and opened only by an
+administrator, with a recorded reason, for a legal claim or a request from a competent authority.
+It MUST be deleted from an order 5 years after the order closes.
 
 The owner's real exports (inventory, stock movements, suppliers) MAY be loaded only on a
 local machine, through a local-only loader (a command, and a screen upload available only in

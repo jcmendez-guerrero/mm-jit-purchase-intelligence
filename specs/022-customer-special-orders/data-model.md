@@ -1,0 +1,88 @@
+# Data Model: Customer Special Orders
+
+All tables live in the procurement-service schema (migration `0015_special_orders`). Timestamps are UTC with time zone. Siweb stays the only customer list; the application keeps only the reference and name listed below.
+
+## special_orders
+
+| Column | Type | Rules |
+|---|---|---|
+| id | string(36), PK | UUID |
+| version | int | optimistic concurrency; a stale value gets 409 `special_order_conflict` |
+| registered_by | string(120) | user id |
+| registered_at | timestamptz | |
+| date_needed | date, null | optional |
+| customer_ref | int, null | Siweb contact id; null when there is no customer or after deletion |
+| customer_name | string(120), null | as shown in Siweb at link time; null after deletion |
+| customer_state | string(12) | `none`, `active`, `blocked`, `deleted`, `needs_review` |
+| blocked_at | timestamptz, null | set when the order closes or on an erasure request |
+| closed_at | timestamptz, null | set when every line is handed over or cancelled |
+| updated_by, updated_at | string(120), timestamptz | |
+
+Indexes: `(customer_ref)` for erasure, `(closed_at)` for retention, `(customer_state)`.
+
+Rules: `customer_ref` and `customer_name` are both set or both null. With `customer_state` `blocked`, they are excluded from every list, search, filter and gateway response except the audited administrator view. Retention sets both to null and the state to `deleted` 5 years after `closed_at`. Phone, e-mail and any other contact field are never stored.
+
+## special_order_lines
+
+| Column | Type | Rules |
+|---|---|---|
+| id | string(36), PK | |
+| order_id | FK special_orders | |
+| variant_id | int, null | null while the product is uncatalogued |
+| description | string(120), null | only when `variant_id` is null; never logged, exported or sent in events |
+| qty | int | at least 1; editable until the line is ordered |
+| state | string(14) | see transitions |
+| ordered_qty, received_qty, handed_over_qty | int | default 0; each never above `qty` |
+| flags | json | `product_inactive`, `uncovered`, `customer_review` |
+| state_changed_by, state_changed_at | string(120), timestamptz | |
+
+Exactly one of `variant_id` and `description` is set.
+
+### Line states
+
+```text
+pending_link --link SKU--> pending
+pending --included in a draft--> in_proposal
+in_proposal --line reduced or draft superseded--> pending
+in_proposal --supplier order confirmed--> ordered
+ordered --receipt matched, or marked by a user--> received
+received --handed over--> handed_over
+any state before handed_over --cancel--> cancelled
+```
+
+Cancelling an `ordered` line warns the user; the buyer then sees those units as having no customer. Partial receipts cover the oldest orders first; the rest stay `ordered`. The order closes when every line is `handed_over` or `cancelled`.
+
+## special_order_allocations
+
+Which proposal line and supplier order cover which units.
+
+| Column | Type | Rules |
+|---|---|---|
+| line_id | FK special_order_lines, PK part | |
+| proposal_id | string(36), PK part | |
+| variant_id | int | |
+| qty | int | units of this order in the proposal line |
+| inbound_order_id | string(36), null | set by `confirm_order` |
+
+A unit is allocated to at most one non-superseded proposal; once `inbound_order_id` is set, the unit is never added to a later proposal (FR-012).
+
+## Changes to existing tables
+
+| Table | Change |
+|---|---|
+| `proposal_lines` | add `special_order_qty int not null default 0`; `qty` stays the total |
+| `user_roles` (mirror) | accepts the role value `shop` |
+
+`ProposalInputs` and `VariantInput` gain `special_qty` (hashed); the explanation JSON of a line gains `special_orders: [{order_id, qty}]` with no customer data.
+
+## Audit entries (`audit_events`)
+
+`entity = special_order`. Actions: `created`, `edited`, `line_linked`, `state_changed`, `cancelled`, `customer_linked`, `customer_created`, `customer_blocked`, `customer_viewed` (with reason), `customer_deleted` (retention, with count). `before` and `after` may hold `customer_ref`, never the name, phone or e-mail.
+
+## Relationships
+
+```text
+special_orders 1--n special_order_lines 1--n special_order_allocations n--1 proposal_lines (by proposal_id, variant_id)
+special_order_allocations n--1 inbound_orders (after confirmation)
+special_orders n--1 Siweb contact (customer_ref, by reference only)
+```

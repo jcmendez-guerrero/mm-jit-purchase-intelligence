@@ -27,7 +27,8 @@ Out of scope: sending orders to suppliers; creating sales, tickets, invoices, de
 
 ### Session 2026-12-21
 
-- Q: How long is customer data kept with an order? → A: 5 years after the order closes, one fixed period matching the general limitation period for civil claims (Spanish Civil Code, art. 1964.2). It is removed earlier if the customer asks for its erasure under data-protection law (GDPR and the Spanish LOPDGDD).
+- Q: How long is customer data kept with an order? → A: 5 years after the order closes, one fixed period matching the general limitation period for civil claims (Spanish Civil Code, art. 1964.2).
+- Q: What happens to customer data between closing and deletion? → A: It is blocked (LOPDGDD, art. 32): hidden from daily use and kept only for legal claims or requests from authorities. An erasure request from the customer blocks it at once in all their orders.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -84,7 +85,7 @@ Staff open "Pedidos" from the navigation and see every special order with its pr
 
 1. **Given** orders in several states, **When** a user filters by state or searches by customer, SKU or product, **Then** only matching orders are listed.
 2. **Given** an order included in a proposal, **When** the buyer confirms the supplier order and later the goods are matched as received, **Then** the order state moves to ordered and then to received without manual copying.
-3. **Given** a received order, **When** the employee marks it as handed over, **Then** it closes, with who and when recorded.
+3. **Given** a received order, **When** the employee marks it as handed over, **Then** it closes, with who and when recorded, and its customer is shown as "Datos bloqueados" from then on.
 4. **Given** an open order not yet ordered from the supplier, **When** it is cancelled, **Then** its quantity leaves the draft proposal and the history stays visible.
 5. **Given** an order already ordered from the supplier, **When** it is cancelled, **Then** the user is warned that the goods are on their way and the buyer sees that those units have no customer.
 
@@ -146,12 +147,12 @@ The buyer can tell special-order quantities from calculated quantities, open the
 - **FR-015**: The system MUST request only a name and at least one of phone or e-mail, and MUST keep only the customer's Siweb reference and name with the order; phone and e-mail are read from Siweb when needed. All other customer data returned by Siweb MUST be discarded. Tax identifiers, addresses, prescriptions, animal health data and free-text notes MUST NOT be requested or stored.
 - **FR-016**: Before creating a customer, the system MUST check Siweb for a probable duplicate by phone or e-mail and show the data to the user for confirmation. The person registering the order reviews it, and a recent second-factor confirmation MUST be required. A retry MUST NOT create a second customer. Every creation attempt MUST be audited with its outcome.
 - **FR-017**: Customer data MUST be visible only to people who can manage special orders, and MUST NOT appear in proposal exports, logs or operational messages.
-- **FR-018**: The application MUST NOT change or delete Siweb customers; corrections are made in Siweb. When a customer asks for erasure, an administrator MUST be able to remove that customer's reference and name from all their orders, open or closed, in one action. The orders remain, without a customer, and the audit records who did it and when, without the customer's name. The system MUST remind the administrator that the contact in Siweb has to be handled there.
-- **FR-019**: The customer's reference and name MUST be removed automatically from an order 5 years after it closes, unless an erasure request removed them earlier (FR-018). The order itself remains, without a customer.
+- **FR-018**: The application MUST NOT change or delete Siweb customers; corrections are made in Siweb. When a customer asks for erasure, an administrator MUST be able to block that customer's reference and name in all their orders, open or closed, in one action. Open orders can still be completed, and the audit records who did it and when, without the customer's name. The system MUST remind the administrator that the contact in Siweb has to be handled there.
+- **FR-019**: The customer's reference and name MUST be blocked automatically when an order closes, and deleted automatically 5 years after it closes. Blocked data MUST NOT appear in lists, searches or filters. Only an administrator may open it, for a legal claim or a request from a competent authority, and the audit MUST record who, when and the reason, without the customer's name. The order itself remains, without a customer.
 
 **"Pedidos" section**
 
-- **FR-020**: The navigation MUST include a "Pedidos" section listing special orders with customer, SKU, product, quantity, date registered, date needed and state. It MUST support search and filters by state, customer and product.
+- **FR-020**: The navigation MUST include a "Pedidos" section listing special orders with customer, SKU, product, quantity, date registered, date needed and state. It MUST support search and filters by state, customer and product; the customer is shown and searchable only while the order is open (FR-019).
 - **FR-021**: Each order line MUST have one state: pending link, pending, in proposal, ordered, received, handed over or cancelled. The order MUST show a summary of its lines.
 - **FR-022**: The ordered and received states MUST follow the existing supplier-order confirmation and goods-receipt matching. If receipt cannot be matched automatically, an authorised user MUST be able to mark it received.
 - **FR-023**: Every creation, change of state, edit and cancellation MUST record who and when. Audit entries MUST refer to the customer without copying personal data.
@@ -177,7 +178,7 @@ The buyer can tell special-order quantities from calculated quantities, open the
 - **SC-001**: An employee can register an order for an existing customer in under 1 minute, and for a new customer in under 2 minutes, not counting the second-factor confirmation.
 - **SC-002**: 100 % of open special orders are either in the purchase list, waiting for the next proposal, or listed as needing attention with a reason.
 - **SC-003**: No special-order unit is purchased twice or missed across a complete cycle of proposal, supplier order, receipt and hand-over in tests.
-- **SC-004**: Staff can find any customer's order and state its situation in under 30 seconds.
+- **SC-004**: Staff can find any customer's open order and state its situation in under 30 seconds.
 - **SC-005**: No approved proposal changes because of an order registered later.
 - **SC-006**: No customer data appears in exports, logs or repository content in automated checks.
 
@@ -189,7 +190,8 @@ The buyer can tell special-order quantities from calculated quantities, open the
 - Buyers keep full control of the final quantity; a special order is a request, not an approval to purchase.
 - Sales of special-order products keep counting as demand under the existing rules; changing the forecast is outside this feature.
 - Invoices and tax records, with their own legal periods, stay in Siweb and are outside this feature. Customer data is not used for commercial communications.
-- The 5-year period is the owner's decision (2026-12-21). Before real customer data is used, a privacy adviser should confirm the civil-claims basis (Spanish Civil Code, art. 1964.2), whether erased data must first be blocked for legal claims, and the privacy notice given to customers.
+- Returns and warranty claims after hand-over are handled with the invoice in Siweb, so the order can be blocked as soon as it closes, with no extra waiting period.
+- The 5-year period is the owner's decision (2026-12-21). Before real customer data is used, a privacy adviser should confirm the civil-claims basis (Spanish Civil Code, art. 1964.2), blocking at closing, and the privacy notice given to customers.
 - It is not yet verified that Siweb can search customers by phone or e-mail, distinguish them from suppliers, or create one with only a name and a phone or e-mail. These are open assumptions to check before planning the customer functions.
 - Customer requests share the existing Siweb request limit.
 - This is the first feature that stores customer personal data, so the plan needs an explicit privacy review under constitution Principle II.

@@ -128,7 +128,7 @@ The real export stays on the owner's machine (never in this repo or any cloud se
 | S4 | Unauthorised or self-approved proposals | Creator ≠ approver, fresh MFA for approval, hash-chained audit |
 | S5 | Tampered supplier costs (in Siweb or our DB) | Versioned immutable cost rows; jump detection blocks a proposal until confirmed |
 | S6 | Forged/replayed messages | RBAC per queue, inbox dedup, freshness window |
-| S7 | Personal data in raw payloads (supplier tax IDs of sole traders, notes) | Drop `supplier_cif` and free-text `notes` before storage; no contacts/employees/time-tracking/tickets sync. Customers of special orders are looked up on demand; only their Siweb reference and name are stored, removed 5 years after the order closes, or earlier if the customer asks for its erasure (GDPR/LOPDGDD) |
+| S7 | Personal data in raw payloads (supplier tax IDs of sole traders, notes) | Drop `supplier_cif` and free-text `notes` before storage; no contacts/employees/time-tracking/tickets sync. Customers of special orders are looked up on demand; only their Siweb reference and name are stored, blocked when the order closes or the customer asks for erasure (GDPR/LOPDGDD), and deleted 5 years after the order closes |
 | S8 | Cost abuse | Replica caps, job parallelism 1, budget alerts, log ingestion cap |
 | S9 | Supply chain | Pinned digests, hashed lockfiles, Trivy, pip-audit, SBOM, OIDC deploys, manual prod approval |
 | S10 | Prompt injection via product names/notes | Data, never instructions (spec §8) |
