@@ -14,13 +14,13 @@ Some products are bought only because somebody asked for them ("a pedido"). The 
 
 Out of scope: sending orders to suppliers; creating sales, tickets, invoices, deposits or payments; notifying customers; stock reservations in the ERP; grooming supplies, which an earlier decision leaves outside the system.
 
-**Prerequisite**: the owner decided that customers are read from and created in Siweb. Constitution v1.4.0 (amended 2026-12-20, pending merge) permits both within strict limits. The amendment must be merged, and the creation verified on a non-production record, before the customer functions are enabled. Story 1 does not depend on this.
+**Prerequisite**: the owner decided that customers are read from and created in Siweb. Constitution v1.6.0 (drafted as v1.4.0, reconciled with v1.5.0 on 2026-12-22) permits both within strict limits. The creation must be verified on a non-production record, before the customer functions are enabled. Story 1 does not depend on this.
 
 ## Clarifications
 
 ### Session 2026-12-20
 
-- Q: Where are customers looked up and created? → A: In Siweb, which is the only customer list. This needs a constitution amendment (drafted as v1.4.0).
+- Q: Where are customers looked up and created? → A: In Siweb, which is the only customer list. This needs a constitution amendment (drafted as v1.4.0, in force as v1.6.0).
 - Q: Does a shop employee need a recent second factor to create a customer? → A: Yes, the same as every other Siweb write.
 - Q: Who is the "empleado" who manages special orders? → A: A new shop-employee role that manages special orders and customers but has no purchasing, cost or approval rights. Buyers and administrators can also manage special orders.
 - Q: What happens when the product is not in the catalogue? → A: The order is accepted with a short product description and stays pending until someone links it to a SKU; then it enters the purchase list.

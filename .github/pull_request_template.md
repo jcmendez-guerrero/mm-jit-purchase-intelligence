@@ -12,7 +12,7 @@
 **Security**
 
 - [ ] No secrets, tenant/subscription/app IDs or real `.bicepparam`/`.tfvars` values
-- [ ] Siweb access still limited to the allowlists (reader: GET list; writer: supplier-cost PUT only) and tests prove refusals
+- [ ] Siweb access still limited to the allowlists (reader: GET list; writer: documented write allowlist only) and tests prove refusals
 - [ ] Authorisation and separation-of-duties rules unchanged or tested
 
 **Cost**

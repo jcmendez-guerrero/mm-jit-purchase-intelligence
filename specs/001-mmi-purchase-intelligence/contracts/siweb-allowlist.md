@@ -20,7 +20,9 @@ Enforced in code **before** any request is built or sent. Anything not listed is
 
 Controls: host allowlist (single approved Siweb host), token from Key Vault via the reader identity, token bucket ≤ 500 req/h (shared-limit share), night window for heavy jobs, `date_to` frozen per run, dedupe by movement `id`.
 
-## Contact reads (writer HTTP entrypoint, `siweb-cost-writer/src/contacts/`): on-demand customer lookup (disabled until Gate 0; constitution v1.4.0)
+A read may be added when a feature specification documents its path and purpose here (constitution v1.5.0).
+
+## Contact reads (writer HTTP entrypoint, `siweb-cost-writer/src/contacts/`): on-demand customer lookup (disabled until Gate 0; constitution v1.6.0)
 
 These GET paths are not part of the reader above: the reader stays limited to inventory and purchases. They are used only by the writer's contacts module, under its own closed allowlist (feature 022, research R2).
 
@@ -33,11 +35,9 @@ The rows above are placeholders: every contact path stays refused while they are
 
 Rules once enabled: only on request of a signed-in person allowed to manage special orders; never as a bulk or scheduled collection; suppliers are never offered as customers. Only the Siweb reference and name are kept with the order; every other field is discarded after use and never logged or queued.
 
-## Writers — three operations (constitution v1.4.0)
+## Writer (`siweb-cost-writer`) — documented operations only (constitution v1.6.0)
 
-Operations 1 and 2 belong to `siweb-cost-writer`. The service that hosts Operation 3 is chosen in the feature 022 plan; its identity is separate from the reader in every case.
-
-Operation 1 is the supplier-cost update below. Operation 2 (supplier-conditions note block) and Operation 3 (customer creation) are described after it and stay **disabled** until Gate 0 confirms their exact operations and fields.
+Operation 1 is the supplier-cost update below. Operation 2, the supplier-conditions note block, is described in the section after the cost-update checks and stays **disabled** until Gate 0 confirms its exact operation and field. Operation 3, customer creation for a special order (feature 022), is documented after it and is also **disabled** until Gate 0. Any further operation follows "Adding a write operation".
 
 ### Operation 1: supplier cost
 
@@ -93,6 +93,20 @@ Preconditions (all must hold or the call is not made):
 
 After the call: the actor reference, timestamp, outcome and resulting contact reference go to the hash-chained writer audit, never the name, phone or e-mail; failures stay visible and are never silently dropped.
 
-## Explicitly refused (non-exhaustive)
+### Adding a write operation (constitution v1.5.0)
 
-Stock adjustments, transfers and infinite-stock operations; variant pricing `PUT`; any `POST/PUT/PATCH/DELETE` on purchases, invoices, tickets, contacts (except Operations 2 and 3 once enabled by Gate 0); any contact read outside the on-demand customer lookup; any `DELETE`; any path outside the lists above.
+A create or update operation may be added here as Operation 4, 5, and so on. It MUST NOT be sent until all of these hold:
+
+1. A feature specification and this document state its method, path template, purpose, the only fields it may change, and its pre-write checks.
+2. Contract tests prove that the documented operation is accepted and that any other field, method or path is refused.
+3. It has been verified on a non-production record.
+
+Each request is started by a person, shown to a buyer or admin for review before it is sent, uses the writer identity, is audited (who, when, previous value, new value, outcome) and is retried visibly. A fresh second factor is not required for these operations; it stays required for Operations 1, 2 and 3. Operation 3 also has its own reviewer and audit rules, given above.
+
+## Forbidden by the constitution
+
+Any `DELETE`; any write to invoices, tickets or accounting. These cannot be added here without amending the constitution.
+
+## Refused until documented (non-exhaustive)
+
+Stock adjustments, transfers and infinite-stock operations; variant pricing `PUT`; any `POST/PUT/PATCH` on purchases or contacts (except Operations 2 and 3 once enabled by Gate 0); any contact read outside the on-demand customer lookup; any other path outside the lists above.

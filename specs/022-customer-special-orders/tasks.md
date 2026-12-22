@@ -23,7 +23,7 @@ description: "Task list for feature 022, customer special orders"
 
 **Purpose**: contracts and approvals that every story depends on.
 
-- [X] T001 Merge the constitution v1.4.0 amendment and the aligned documents (`.specify/memory/constitution.md`, `AGENTS.md`, `docs/adr/006-siweb-access-control.md`, `docs/architecture/implementation-plan.md`, `specs/001-mmi-purchase-intelligence/contracts/siweb-allowlist.md`) to `main` before any customer code (maintainer)
+- [X] T001 Amend the constitution (drafted as v1.4.0, reconciled as v1.6.0) with the aligned documents (`.specify/memory/constitution.md`, `AGENTS.md`, `docs/adr/006-siweb-access-control.md`, `docs/architecture/implementation-plan.md`, `specs/001-mmi-purchase-intelligence/contracts/siweb-allowlist.md`) in this branch, by owner decision 2026-12-22 (maintainer)
 - [X] T002 Send `specs/022-customer-special-orders/contracts/agent-00-note.md` to Agent 00 and record the answer in `specs/022-customer-special-orders/research.md` R13 (maintainer)
 - [X] T003 [P] Add `packages/contracts/dto/special_order.v1.schema.json` and `packages/contracts/dto/customer_match.v1.schema.json` per `contracts/special-orders-api.md`, regenerate the Python and TypeScript models with the existing codegen (`packages/contracts/codegen.toml`), and add both to `docs/architecture/integration/contract-matrix.json` with owner procurement-service
 - [X] T004 [P] Add optional `special_order_qty` (integer, default 0) to `packages/contracts/dto/proposal_line.v1.schema.json` and `shop` to the role enum in `packages/contracts/dto/user_token.v1.schema.json`, as Agent 00 confirmed (T002)

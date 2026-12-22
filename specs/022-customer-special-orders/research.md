@@ -47,7 +47,7 @@ Phase 0 decisions. Each names what was chosen, why, and what else was considered
 ## R8 Customer data retention
 
 - **Decision**: the order stores `customer_ref` and `customer_name` with a `customer_state` (`none`, `active`, `blocked`, `deleted`, `needs_review`). Closing an order (all lines handed over or cancelled) blocks it in the same transaction. An administrator's erasure action blocks it in all orders with that `customer_ref`. The existing procurement worker pass deletes both fields from orders closed more than 5 years ago (dates in UTC) and records the count in the audit. Blocked data is excluded from lists, search and filters; an administrator can open it with a reason, which is audited.
-- **Rationale**: constitution II (v1.4.0) and FR-018, FR-019. The worker already runs other housekeeping (`fx.rates.purge`); `infra/tests/test_retention_job.py` is the pattern for the test.
+- **Rationale**: constitution II (v1.6.0) and FR-018, FR-019. The worker already runs other housekeeping (`fx.rates.purge`); `infra/tests/test_retention_job.py` is the pattern for the test.
 
 ## R9 Audit and idempotency
 

@@ -34,7 +34,7 @@ Delivery order: P1 stories 1 and 3 without customers, then story 4, then story 2
 
 ## Constitution Check
 
-*Gate: passed before research; re-checked after design. Constitution v1.4.0 (amendment committed on this branch, pending merge to `main`).*
+*Gate: passed before research; re-checked after design. Constitution v1.6.0 (drafted as v1.4.0 on this branch, reconciled with v1.5.0 from `main` on 2026-12-22).*
 
 | Principle | Result |
 |---|---|

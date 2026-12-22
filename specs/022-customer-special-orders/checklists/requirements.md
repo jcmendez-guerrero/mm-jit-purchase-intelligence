@@ -32,4 +32,4 @@
 ## Notes
 
 - The three clarification questions were answered on 2026-12-20 and are recorded in the spec. All items pass.
-- Blocking prerequisite for Story 2: merge constitution v1.4.0 (Siweb contact read and create), confirm the contact lookup and creation operations in Gate 0 and record them in `siweb-allowlist.md`, and verify the creation on a non-production record. `AGENTS.md`, the allowlist, ADR-006 and the implementation plan were aligned on 2026-12-21.
+- Blocking prerequisite for Story 2: confirm the contact lookup and creation operations in Gate 0 and record them in `siweb-allowlist.md`, and verify the creation on a non-production record. `AGENTS.md`, the allowlist, ADR-006 and the implementation plan were aligned on 2026-12-21.
