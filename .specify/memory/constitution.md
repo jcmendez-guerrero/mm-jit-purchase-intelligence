@@ -1,5 +1,29 @@
 <!--
 Sync Impact Report
+Version change: 1.3.0 -> 1.5.0 (MINOR: materially expanded guidance; whatever complied with 1.3.0
+  still complies. 1.4.0 is skipped because the unmerged feature 022 branch already uses it)
+Modified principles:
+  - I. Least-Privilege Integrations (the closed list of two Siweb writes becomes a documented
+    write allowlist; reads may be added by specification; deletions, invoices, tickets and
+    accounting stay forbidden; no recent second factor for newly documented operations)
+  - III. Explainable and Human-Controlled Purchasing (permitted writes now refer to Principle I)
+Added sections: none
+Removed sections: none
+Modified sections: Additional Constraints (outbound allowlist refers to the write allowlist)
+Rationale: owner decision 2026-12-22. The system must be able to read from and update Siweb
+  without a constitution amendment for each operation. Human review and audit stay mandatory.
+Compatibility: the rules for the supplier-cost and note-block writes are unchanged, including the
+  recent second factor. No new operation is enabled by this amendment.
+Follow-up TODOs:
+  - Done 2026-12-22: AGENTS.md rule 3, specs/001-mmi-purchase-intelligence/contracts/
+    siweb-allowlist.md, ADR-006, ADR-019 and docs/architecture/implementation-plan.md aligned
+  - Reconcile with the 1.4.0 text of feature 022 when either branch merges: keep its customer
+    personal-data clause and its customer-creation rules, including the recent second factor
+  - Gate 0 for the supplier note write is still open (see 1.3.0 note)
+  - TODO(RATIFICATION_DATE): still open (see 1.2.0 note)
+-->
+<!--
+Sync Impact Report
 Version change: 1.2.0 -> 1.3.0 (MINOR: one additional permitted Siweb write, a narrowed notes
   rule, and a new local-only real-data loading clause)
 Modified principles:
@@ -77,10 +101,27 @@ Follow-up TODOs:
 ### I. Least-Privilege Integrations
 External integrations MUST enforce host, path, and HTTP-method allowlists before sending
 requests. The Siweb connector MUST be read-only and refuse every method or path outside its
-documented GET allowlist, with exactly two exceptions: (1) updating a supplier's cost on a
-product (the Siweb `PUT /inventory/products/{id}/suppliers/{contact_id}` operation), and
-(2) updating the app-owned conditions block in a supplier's note, defined below. Both writes
-are human-initiated and buyer-reviewed. A cost update request MUST be created only:
+documented GET allowlist. A read MAY be added to that allowlist when a feature specification
+documents its path and purpose.
+
+Siweb updates MUST go through the separate writer, never the connector. The writer MAY perform:
+(1) the supplier-cost update on a product (the Siweb
+`PUT /inventory/products/{id}/suppliers/{contact_id}` operation);
+(2) the update of the app-owned conditions block in a supplier's note; and
+(3) any other create or update operation documented under the rules below.
+All of them are human-initiated and human-reviewed.
+
+An operation of type (3) MUST NOT be sent until all of these hold:
+- a feature specification and the write allowlist document its method, path, purpose, the only
+  fields it may change, and its pre-write checks;
+- contract tests prove that the documented operation is accepted and that any other field,
+  method or path is refused;
+- it has been verified on a non-production record.
+
+Deletions, and any write to invoices, tickets or accounting, are forbidden and MUST NOT be added
+to the write allowlist without amending this constitution.
+
+A cost update request MUST be created only:
 - when goods are received and matched to a confirmed supplier order; or
 - when the buyer enters a cost for a product-supplier pair that has no cost in Siweb.
 
@@ -112,18 +153,19 @@ note and MUST:
 - be limited to the operation and field confirmed in Gate 0 and verified on a non-production
   record before any write reaches the real ERP; until then it MUST NOT be sent.
 
-Every such write (cost update, override, or note block) MUST:
+Every Siweb write MUST:
 - use an identity and permissions separate from the read-only collection;
-- pass through a closed allowlist containing only the two permitted operations;
+- pass through a closed allowlist containing only the documented operations, refusing by default;
 - be shown to the buyer or admin for review before it is sent;
-- require a second factor authenticated recently, and pass the writer's own pre-write checks;
+- pass the writer's own pre-write checks and, for a cost update, override or note block, require
+  a second factor authenticated recently; operations of type (3) do not require it;
 - leave an audit record of who, when, previous value, new value, and outcome;
 - be retried visibly on failure and never silently dropped.
 
-No other Siweb write is permitted. Secrets MUST be stored in Azure Key Vault and accessed only
-by the identity that needs them; credentials, tokens, and environment-specific identifiers
-MUST NOT be committed to the repository. This limits the impact of the shared full-scope
-Siweb token.
+Any other Siweb write MUST be refused before a request is built. Secrets MUST be stored in
+Azure Key Vault and accessed only by the identity that needs them; credentials, tokens, and
+environment-specific identifiers MUST NOT be committed to the repository. This limits the
+impact of the shared full-scope Siweb token.
 
 ### II. Privacy and Synthetic Data
 Local development, tests, and CI MUST use synthetic data only. Real Siweb exports, raw API
@@ -149,9 +191,8 @@ writer defined in Principle I, solely to preserve note content outside the appli
 block and to read that block for discrepancy detection, with only a "has note" indicator
 retained. The system MUST explain recommendations and require human approval for
 purchase actions. It MUST NOT autonomously write to Siweb, approve its own proposals, or
-perform any Siweb write other than the two human-initiated, reviewed writes defined in
-Principle I: the supplier-cost update (including its median value and admin override) and the
-supplier-conditions note block. Approval controls
+perform any Siweb write other than the human-initiated, reviewed writes permitted by
+Principle I. Approval controls
 MUST separate proposal creation from approval.
 
 ### IV. Contract-First Service Boundaries
@@ -176,9 +217,9 @@ infrastructure requires a documented decision and cost justification.
   PostgreSQL, and Azure hosting. Infrastructure as Code uses Bicep unless an amended
   architecture decision adopts another tool.
 - The Siweb integration MUST restrict outbound traffic to the approved Siweb host, the
-  allowlisted read-only API paths, and the two permitted write operations (supplier-cost update
-  and supplier-conditions note block). The value rules in Principle I (median, margin check,
-  admin override) do not widen this allowlist.
+  allowlisted read-only API paths, and the write operations documented in the write allowlist
+  under Principle I. The value rules in Principle I (median, margin check, admin override) do
+  not widen this allowlist.
   Tests MUST prove that every other method and path is refused before a request is sent.
   Rate use MUST remain within the agreed per-application share of the shared limit.
 - PostgreSQL data MUST be isolated by service schema and role. Database migrations MUST be
@@ -223,4 +264,4 @@ clarification or non-semantic wording changes. Pull request authors and reviewer
 assess compliance during planning and review; unresolved violations require an explicit
 exception documented with rationale, owner, and review date.
 
-**Version**: 1.3.0 | **Ratified**: TODO(RATIFICATION_DATE): confirm formal adoption date | **Last Amended**: 2026-11-08
+**Version**: 1.5.0 | **Ratified**: TODO(RATIFICATION_DATE): confirm formal adoption date | **Last Amended**: 2026-12-22
