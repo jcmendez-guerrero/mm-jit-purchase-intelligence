@@ -16,6 +16,7 @@ from api.internal_import import build_router as build_import_router
 from api.policies import build_router as build_policy_router
 from api.proposals import build_router as build_proposal_router
 from api.scenarios import build_router as build_scenario_router
+from api.special_orders import build_router as build_special_orders_router
 from api.summary import build_router as build_summary_router
 from api.suppliers import build_router as build_suppliers_router
 from mmi_common.service import create_service_app
@@ -28,6 +29,7 @@ app.include_router(build_policy_router(app))
 app.include_router(build_summary_router(app))
 app.include_router(build_scenario_router(app))
 app.include_router(build_suppliers_router(app))
+app.include_router(build_special_orders_router(app))
 if enabled_internal_export_costs():          # local export loader only (MMI_LOCAL_LOADER=1, never prod/staging)
     app.include_router(build_export_costs_router(app))
     app.include_router(build_import_router(app))
@@ -61,6 +63,9 @@ def configure() -> None:
             HttpJsonSource(os.environ["MMI_INVENTORY_URL"].rstrip("/") + "/export/stock", token_for("api://mmi-inventory-service")),
             HttpJsonSource(os.environ["MMI_FORECAST_URL"].rstrip("/") + "/forecasts/latest", token_for("api://mmi-forecast-service")), Decimal(budget) if budget else None)
 
+    from special_orders.customers import contacts_from_env
+
+    app.state.contacts = contacts_from_env()       # feature 022: None (customers_unavailable) unless MMI_CUSTOMERS_ENABLED=1
     from local_demo import seed as demo
 
     if demo.enabled():            # local compose only: plan from a synthetic stock and forecast and seed one draft proposal (MMI_DEMO_SEED=1, never prod/staging)

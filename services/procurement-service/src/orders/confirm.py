@@ -92,6 +92,9 @@ def confirm_order(conn: Connection, proposal_id: str, supplier_id: str, lines: l
             if new.jump_flag:
                 confirm_jump(conn, new.id, actor, now)                   # the buyer agreed this price with the supplier
                 result.warnings.append(f"cost_jump_confirmed:{ln.variant_id}")
+    from special_orders.states import on_confirmed  # feature 022: covered special-order units become ordered
+
+    on_confirmed(conn, proposal_id, supplier_id, oid, {ln.variant_id: ln.qty for ln in lines if ln.qty > 0}, actor, now)
     audit(conn, actor, "order.confirmed", "inbound_order", oid, after={"proposal_id": proposal_id, "supplier_id": supplier_id, "lines": len(event_lines)}, now=now)
     order_confirmed(conn, writer, oid, proposal_id, supplier_id, event_lines, get_correlation_id() or set_correlation_id())
     return result

@@ -6,7 +6,7 @@ import { Card } from "../ui/Card";
 import { Icon } from "../ui/Icon";
 import { ScreenState } from "../ui/ScreenState";
 
-const DEV_ROLES = ["viewer", "buyer", "approver", "admin"] as const;
+const DEV_ROLES = ["viewer", "buyer", "approver", "admin", "shop"] as const;
 type Mode = "dev" | "entra" | "none";
 
 interface Props {

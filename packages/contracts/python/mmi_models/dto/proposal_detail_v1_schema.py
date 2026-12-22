@@ -71,6 +71,13 @@ class Line(BaseModel):
     alternatives_compared: Any | None = None
     manual_override: Any | None = None
     topup: Any | None = None
+    special_order_qty: Annotated[
+        int | None,
+        Field(
+            description='Units of the line that come from open special orders (feature 022)',
+            ge=0,
+        ),
+    ] = None
 
 
 class SupplierGroup(BaseModel):

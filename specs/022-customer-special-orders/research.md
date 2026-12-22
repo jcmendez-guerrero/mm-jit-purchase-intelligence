@@ -24,7 +24,7 @@ Phase 0 decisions. Each names what was chosen, why, and what else was considered
 
 ## R4 Updating the current draft
 
-- **Decision**: registering, editing or cancelling an order updates the current editable draft in the same transaction. If the draft has a line for the variant, its `qty` and `special_order_qty` change by the delta. If not, a line is added using single-variant offer resolution (`resolve_cost` and `resolve_effective`, preferred supplier first, then lowest cost), with pack rounding, and the supplier group totals are recomputed (`_group_totals`). The proposal `version` increases and `last_edited_by` becomes the person who made the change (FR-009). If no draft is editable, nothing changes now and the next generation includes the order.
+- **Decision**: registering, editing or cancelling an order updates the current editable draft in the same transaction. If the draft has a line for the variant, its `qty` and `special_order_qty` change by the delta. If not, a line is added using single-variant offer resolution (`resolve_cost` and `resolve_effective`, preferred supplier first, then lowest cost), with pack rounding, and the supplier group totals are recomputed (`_group_totals`). The proposal `version` increases and `last_edited_by` becomes the person who made the change (FR-009). Because that overwrites the previous editor, a new column `proposals.edited_by` (JSON list) keeps everyone who edited the proposal, and `submit` and `decide` in `approvals/workflow.py` exclude the creator and every listed editor. Without it, a buyer who edited a line could approve after a later special-order edit replaced them as last editor. If no draft is editable, nothing changes now and the next generation includes the order.
 - **Rationale**: matches FR-006 and FR-008 and reuses the existing edit rules (optimistic version, superseded and status checks in `edit.py`).
 - **Alternatives**: regenerating the draft (would discard buyer edits); waiting for the next generation only (fails FR-006).
 - **Buyer reduction**: when the buyer sets a line below its special quantity, the response lists the uncovered orders (FR-011). On approval, the uncovered units return to pending, oldest last.
@@ -53,6 +53,7 @@ Phase 0 decisions. Each names what was chosen, why, and what else was considered
 
 - **Decision**: procurement `audit_events` records every create, edit, state change, cancellation, block, unblock view and deletion, with `customer_ref` but never the name, phone or e-mail. Order creation takes an `Idempotency-Key` header (pattern of `terms_idempotency`); edits carry the order `version` and a stale version gets 409.
 - **Rationale**: FR-016, FR-023 and the double-click edge case.
+- **Deleted or merged customers**: there is no scheduled contact read, so a missing contact is noticed only when an on-demand search or detail read for that `customer_ref` finds nothing; the order is then marked `needs_review`.
 
 ## R10 Second factor for customer creation
 
@@ -61,8 +62,8 @@ Phase 0 decisions. Each names what was chosen, why, and what else was considered
 
 ## R11 Uncatalogued products
 
-- **Decision**: a line holds either a `variant_id` or a `description` (1 to 120 characters, plain text). Lines with a description stay `pending_link` and out of the proposal until a buyer or admin links a SKU. The description is shown only in "Pedidos" and never logged, exported or sent in events.
-- **Rationale**: FR-004; free text typed by staff gets the same handling as notes.
+- **Decision**: a line holds either a `variant_id` or a `description`: a short product name (1 to 120 characters, plain text), not a note. Lines with a description stay `pending_link` and out of the proposal until a buyer or admin links a SKU; linking clears the description. It is shown only in "Pedidos" and never logged, exported, sent in events or used in purchasing decisions.
+- **Rationale**: FR-004. Constitution III forbids storing or displaying free-text notes. The name only identifies a product until it is linked, is never used in a decision and is cleared once a SKU exists; if the owner reads the principle as covering it too, the constitution needs a clarification before T025.
 
 ## R12 Gate 0 items for customers (open)
 
@@ -79,4 +80,5 @@ Results go to `specs/001-mmi-purchase-intelligence/contracts/siweb-allowlist.md`
 
 ## R13 Shared contracts
 
-- **Decision**: additive DTOs `special_order.v1` and `customer_match.v1`, the field `special_order_qty` in `proposal_line.v1`, new error keys, and the role value `shop` in `user_token.v1`. Sent to Agent 00 before code ([contracts/agent-00-note.md](contracts/agent-00-note.md)); the answer is recorded here.
+- **Decision**: additive DTOs `special_order.v1` and `customer_match.v1`, the field `special_order_qty` in `proposal_line.v1`, new error keys, and the role value `shop` in `user_token.v1`.
+- **Outcome (2026-12-22)**: the owner decided that Agent 00 no longer takes part and that the constitution amendment ships in this same change. The contracts were changed directly in this branch, the baseline was refreshed with `update_baseline.py`, and the contracts and isolation gates pass. [contracts/agent-00-note.md](contracts/agent-00-note.md) is kept as the record of what changed.

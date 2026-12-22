@@ -62,3 +62,29 @@ class FakeLots:
             self.fail -= 1
             raise ConnectionError("inventory down")
         return [i for i in self.items if i["variant_id"] in variant_ids]
+
+
+def add_special_order(conn, lines, registered_by="shop-1", customer=None, now=None, order_id=None, date_needed=None):
+    """Synthetic special order (feature 022). ``lines`` are (variant_id or None, qty, state[, description]); ``customer`` is (ref, name) or None."""
+    import uuid
+    from datetime import UTC, datetime
+
+    from db.tables import special_order_lines, special_orders
+    from sqlalchemy import insert
+
+    now = now or datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
+    oid = order_id or str(uuid.uuid4())
+    ref, name = customer or (None, None)
+    conn.execute(insert(special_orders).values(id=oid, version=1, registered_by=registered_by, registered_at=now, date_needed=date_needed, customer_ref=ref,
+                                               customer_name=name, customer_state="active" if ref else "none", updated_by=registered_by, updated_at=now))
+    ids = []
+    for ln in lines:
+        vid, qty, state, *rest = ln
+        lid = str(uuid.uuid4())
+        received = qty if state in ("received", "handed_over") else 0
+        conn.execute(insert(special_order_lines).values(
+            id=lid, order_id=oid, variant_id=vid, description=rest[0] if rest else (None if vid else "Producto sin catalogar"), qty=qty, state=state,
+            ordered_qty=qty if state in ("ordered", "received", "handed_over") else 0, received_qty=received,
+            handed_over_qty=qty if state == "handed_over" else 0, flags=[], state_changed_by=registered_by, state_changed_at=now))
+        ids.append(lid)
+    return oid, ids

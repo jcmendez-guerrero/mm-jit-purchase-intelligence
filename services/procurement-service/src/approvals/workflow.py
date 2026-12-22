@@ -9,7 +9,7 @@ must be neither the creator nor the last editor, and must have authenticated wit
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 
 from audit.chain import append as audit
 from db.tables import approvals, proposal_lines, proposals, suppliers
@@ -47,6 +47,11 @@ def _refuse_deactivated_suppliers(conn: Connection, proposal_id: str) -> None:
         raise ApprovalError("proposal_has_deactivated_supplier")
 
 
+def _authors(p: Any) -> set[str]:
+    """The creator and everyone who edited: none of them may approve (research R4, feature 022). A later edit never clears an earlier editor."""
+    return {p.created_by, p.last_edited_by, *(p.edited_by or [])}
+
+
 def submit(conn: Connection, proposal_id: str, actor: str, expected_version: int, users: UserDirectory, now: datetime | None = None) -> None:
     now = now or datetime.now(UTC)
     p = _get(conn, proposal_id)
@@ -57,7 +62,7 @@ def submit(conn: Connection, proposal_id: str, actor: str, expected_version: int
     if p.version != expected_version:
         raise ConcurrencyError(f"proposal is at version {p.version}, not {expected_version}")
     _refuse_deactivated_suppliers(conn, proposal_id)
-    eligible = users.active_approvers() - {p.created_by, p.last_edited_by}
+    eligible = users.active_approvers() - _authors(p)
     if not eligible:  # FR-029: refuse to enter approval when nobody could satisfy the separation-of-duties rule
         raise ApprovalError("no_eligible_approver")
     conn.execute(update(proposals).where(proposals.c.id == proposal_id).values(status="submitted", submitted_at=now, updated_at=now))
@@ -75,7 +80,7 @@ def decide(conn: Connection, proposal_id: str, principal: Principal, expected_ve
         raise ProposalStateError(f"only a submitted proposal can be decided, this one is {p.status}")
     if p.version != expected_version:
         raise ConcurrencyError(f"proposal is at version {p.version}, not {expected_version}")
-    if principal.subject in (p.created_by, p.last_edited_by):
+    if principal.subject in _authors(p):
         raise ApprovalError("separation_of_duties")
     if not principal.mfa_fresh(MFA_MAX_AGE, now) or principal.auth_time is None:
         raise ApprovalError("mfa_required")
@@ -86,6 +91,10 @@ def decide(conn: Connection, proposal_id: str, principal: Principal, expected_ve
                                           mfa_auth_time=principal.auth_time, proposal_version=p.version))
     status = "approved" if approve else "draft"
     conn.execute(update(proposals).where(proposals.c.id == proposal_id).values(status=status, updated_at=now))
+    if approve:
+        from special_orders.states import release_uncovered
+
+        release_uncovered(conn, proposal_id, principal.subject, now)
     audit(conn, principal.subject, f"proposal.{decision}", "proposal", proposal_id, before={"status": "submitted"},
           after={"status": status, "version": p.version, "mfa_auth_time": principal.auth_time.isoformat()}, now=now)
 

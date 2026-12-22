@@ -17,6 +17,7 @@ from typing import Any
 from costs.lot_costs import record_lot_cost
 from db.tables import inbound_order_lines, inbound_orders, receipt_matches
 from proposals.publisher import BlobWriter
+from special_orders.states import on_received
 from sqlalchemy import insert, select, update
 from sqlalchemy.engine import Connection
 
@@ -89,6 +90,7 @@ def reconcile_receipts(conn: Connection, receipts: list[Receipt], now: datetime 
             if left == 0:
                 break
         conn.execute(insert(receipt_matches).values(movement_id=r.movement_id, order_id=first_order, variant_id=r.variant_id, qty=r.qty - left, matched_at=now))
+        on_received(conn, r.variant_id, r.qty - left, "system", now)       # feature 022: oldest special orders first; the rest is normal stock
         if left:
             res.excess.append((r.movement_id, left))
         res.matched += 1

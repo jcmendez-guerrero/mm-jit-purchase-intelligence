@@ -115,7 +115,7 @@ The buyer can tell special-order quantities from calculated quantities, open the
 - Pack rounding buys more than requested: the surplus is normal stock and is not assigned to the customer.
 - Received units waiting for a customer: they are not counted as available when the next proposal is calculated.
 - A received order is never collected: it stays visible with the number of days waiting until staff hand it over or cancel it.
-- A linked customer is deleted or merged in Siweb: the order stays, marked as needing a customer review.
+- A linked customer is deleted or merged in Siweb: there is no scheduled check, so this is detected when an on-demand lookup or detail read for that customer finds no contact. The order stays, marked as needing a customer review.
 - The SKU linked to an uncatalogued order already has other orders: the quantities add up as usual.
 
 ## Requirements *(mandatory)*
@@ -127,13 +127,13 @@ The buyer can tell special-order quantities from calculated quantities, open the
 - **FR-001**: Authorised employees MUST be able to register a special order with one or more products, each with a whole quantity of at least 1 and an optional date needed.
 - **FR-002**: The system MUST provide a shop-employee role that can manage special orders and their customers but cannot see costs, edit proposals directly, approve, or change configuration. Buyers and administrators MUST also be able to manage special orders; viewers and approvers MUST NOT by those roles alone.
 - **FR-003**: Users MUST identify products by SKU or name; internal identifiers MUST never be shown or asked for.
-- **FR-004**: When the product is not in the catalogue, the system MUST accept the order with a short product description, keep it out of the proposal, and list it as pending link until an authorised user links it to a SKU. The form MUST warn against typing customer or health data in the description.
+- **FR-004**: When the product is not in the catalogue, the system MUST accept the order with a short product name (at most 120 characters), keep it out of the proposal, and list it as pending link until an authorised user links it to a SKU. The name identifies the product only: it is not a note, is shown only in "Pedidos" until a SKU is linked, is never logged, exported or used in purchasing decisions, and is cleared when the SKU is linked. The form MUST warn against typing customer or health data in it.
 - **FR-005**: The form MUST show the product's available stock and the date of that figure before saving.
 
 **Purchase list**
 
 - **FR-006**: Every open special order MUST be included automatically in the current draft proposal, or in the next one generated when there is no draft.
-- **FR-007**: Special-order quantities MUST be added to the calculated need, shown separately from it, and stated in the line explanation. Existing supplier, pack, minimum-order and budget rules apply to the total.
+- **FR-007**: Special-order quantities MUST be added to the calculated need, shown separately from it, and stated in the line explanation. Existing supplier, pack and minimum-order rules apply to the total. A budget cap MUST NOT silently drop special-order units: when a cap binds, the shortfall is shown and the buyer decides (FR-010, FR-011).
 - **FR-008**: A special order MUST NOT change a submitted, approved or exported proposal.
 - **FR-009**: A change made to a draft by registering, editing or cancelling an order MUST be recorded as an edit by that person, so the existing rule against self-approval applies.
 - **FR-010**: Orders that cannot become a proposal line (no supplier, no cost, inactive product) MUST be listed for the buyer with the reason.
@@ -192,6 +192,6 @@ The buyer can tell special-order quantities from calculated quantities, open the
 - Invoices and tax records, with their own legal periods, stay in Siweb and are outside this feature. Customer data is not used for commercial communications.
 - Returns and warranty claims after hand-over are handled with the invoice in Siweb, so the order can be blocked as soon as it closes, with no extra waiting period.
 - The 5-year period is the owner's decision (2026-12-21). Before real customer data is used, a privacy adviser should confirm the civil-claims basis (Spanish Civil Code, art. 1964.2), blocking at closing, and the privacy notice given to customers.
-- It is not yet verified that Siweb can search customers by phone or e-mail, distinguish them from suppliers, or create one with only a name and a phone or e-mail. These are open assumptions to check before planning the customer functions.
+- It is not yet verified that Siweb can search customers by phone or e-mail, distinguish them from suppliers, or create one with only a name and a phone or e-mail. These are open assumptions to check (Gate 0) before implementing the customer functions.
 - Customer requests share the existing Siweb request limit.
 - This is the first feature that stores customer personal data, so the plan needs an explicit privacy review under constitution Principle II.

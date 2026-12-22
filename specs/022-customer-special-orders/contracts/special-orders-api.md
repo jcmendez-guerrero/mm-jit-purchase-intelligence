@@ -6,6 +6,7 @@ Gateway routes under `/api/special-orders`, forwarded to procurement-service und
 |---|---|---|---|
 | GET `/api/special-orders` | shop, buyer, admin | `state`, `customer_ref`, `q` (SKU, product or active customer name), `page` | list of `special_order.v1` summaries |
 | POST `/api/special-orders` | shop, buyer, admin | `Idempotency-Key` header; lines (`sku` or `description`, `qty`), `date_needed`, optional `customer_ref` | 201 `special_order.v1`; the draft proposal changes in the same transaction (R4) |
+| GET `/api/special-orders/products` | shop, buyer, admin | `q` (SKU or product name, 2 to 60 characters) | up to 20 `{sku, name}`; never the Siweb id (FR-002) |
 | GET `/api/special-orders/{id}` | shop, buyer, admin | | `special_order.v1` with lines, states and allocations |
 | PATCH `/api/special-orders/{id}` | shop, buyer, admin | `version`; line quantities, `date_needed`, customer link | 200; 409 `special_order_conflict` on a stale version; 409 `special_order_line_locked` once ordered |
 | POST `/api/special-orders/{id}/lines/{line_id}/link` | buyer, admin | `sku` | line moves from `pending_link` to `pending` |
@@ -15,7 +16,7 @@ Gateway routes under `/api/special-orders`, forwarded to procurement-service und
 | GET `/api/special-orders/attention` | buyer, admin | | orders that cannot become a proposal line, with reason (FR-010) |
 | GET `/api/customers/search` | shop, buyer, admin | `q` (name, phone or e-mail) | `customer_match.v1` list; 503 `customers_unavailable` while disabled |
 | GET `/api/customers/{ref}` | shop, buyer, admin | | name, phone and e-mail read from Siweb for this request only |
-| POST `/api/customers` | shop, buyer, admin, with fresh MFA | name and phone or e-mail; `confirm_no_duplicate` after a match was shown | 201 `{customer_ref, name}`; 409 `customer_probable_duplicate` with matches; 401 `mfa_step_up_required` when stale |
+| POST `/api/customers` | shop, buyer, admin, with fresh MFA | name and phone or e-mail; `confirm_no_duplicate` after a match was shown | 201 `{customer_ref, name}`; 409 `customer_probable_duplicate` with matches; 401 `auth_mfa_stale` when stale |
 | POST `/api/admin/customers/{ref}/erasure` | admin | | blocks the customer in all their orders (FR-018) |
 | POST `/api/admin/special-orders/{id}/customer` | admin | `reason` (legal claim or authority request) | the blocked name and reference, audited |
 

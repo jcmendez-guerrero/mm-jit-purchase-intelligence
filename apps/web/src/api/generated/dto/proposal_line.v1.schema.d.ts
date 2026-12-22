@@ -17,6 +17,10 @@ export interface ProposalLine {
   confidence?: "low" | "medium" | "high";
   manual_override?: boolean;
   /**
+   * Units of the line that come from open special orders (feature 022); qty stays the total
+   */
+  special_order_qty?: number;
+  /**
    * Structured explanation; es-ES text is rendered from it
    */
   explanation: {

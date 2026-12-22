@@ -18,7 +18,7 @@ Delivery order: P1 stories 1 and 3 without customers, then story 4, then story 2
 
 **Primary Dependencies**: FastAPI, SQLAlchemy and Alembic, httpx, the existing `mmi_common` service-token, audit and outbox helpers, React with `i18n/es-ES.json`; no new runtime dependency
 
-**Storage**: PostgreSQL, procurement-owned schema (migration 0015: special-order tables and one proposal-line column). Siweb remains the only customer list
+**Storage**: PostgreSQL, procurement-owned schema (migration 0015: special-order tables, one proposal-line column and the proposal editors list). Siweb remains the only customer list
 
 **Testing**: pytest (unit, API contract, PostgreSQL integration, allowlist and security-abuse), Vitest, Playwright against the compose stack with synthetic orders and customers from `packages/testing`; the Siweb mock gains synthetic contact endpoints
 
@@ -40,7 +40,7 @@ Delivery order: P1 stories 1 and 3 without customers, then story 4, then story 2
 |---|---|
 | I Least-privilege integrations | Pass. Contact lookup and creation use the writer identity, a separate closed allowlist, fresh MFA and the hash-chained audit, and stay disabled until Gate 0 (R2, R12). The reader connector is unchanged. |
 | II Privacy and synthetic data | Pass. Only the Siweb reference and name are stored. Phone and e-mail stay in memory for one request. Customer data is blocked at closing and deleted after 5 years (R8). Fixtures are synthetic only. |
-| III Explainable, human-controlled | Pass. A special order changes only a draft, and only as an edit by the person who made it, so the self-approval rule applies (R4). Special quantities are shown separately in the line explanation. |
+| III Explainable, human-controlled | Pass. A special order changes only a draft, and only as an edit by the person who made it, so the self-approval rule applies; every editor, not only the last, is excluded from approval (R4). Special quantities are shown separately in the line explanation. |
 | IV Contract-first | Pass with a dependency. New DTOs, error keys and the `shop` role value go through Agent 00 first ([contracts/agent-00-note.md](contracts/agent-00-note.md)). |
 | V Testable, observable, cost-bounded | Pass. One scale-to-zero container app; the retention step runs inside the existing procurement worker pass. |
 
@@ -83,7 +83,7 @@ apps/web/src/features/orders/                                   # new "Pedidos" 
 apps/web/src/features/{proposals,admin}/                        # special quantity display, role list
 apps/web/src/app/routes.ts                                      # nav item and role visibility
 apps/web/src/i18n/es-ES.json                                    # Spanish strings
-infra/bicep/modules/                                            # contacts container app (scale to zero, internal ingress)
+infra/bicep/main.bicep                                          # contactsApp: containerApp.bicep instance (scale to zero, internal ingress)
 specs/001-mmi-purchase-intelligence/contracts/siweb-allowlist.md # confirmed contact paths after Gate 0
 ```
 

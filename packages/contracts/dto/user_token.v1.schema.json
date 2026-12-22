@@ -27,7 +27,7 @@
     },
     "roles": {
       "type": "array",
-      "items": { "enum": ["viewer", "buyer", "approver", "admin"] },
+      "items": { "enum": ["viewer", "buyer", "approver", "admin", "shop"] },
       "uniqueItems": true,
       "description": "The roles the user holds after the registry check; never expanded (services expand admin themselves)"
     },

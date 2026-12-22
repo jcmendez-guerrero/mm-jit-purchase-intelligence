@@ -50,6 +50,7 @@ class EditError(Exception):
 class EditResult:
     version: int
     warnings: list[str] = field(default_factory=list)
+    uncovered: list[dict[str, Any]] = field(default_factory=list)       # feature 022: special orders this edit leaves uncovered
 
 
 def _group_totals(conn: Connection, proposal_id: str, supplier_id: str, now: datetime) -> dict[str, Any]:
@@ -127,9 +128,16 @@ def edit_line(conn: Connection, proposal_id: str, variant_id: int, expected_vers
             warnings.append("over_budget")
     status = "draft" if p.status == "submitted" else p.status          # any edit after submission resets approval eligibility
     new_version = p.version + 1
-    conn.execute(update(proposals).where(proposals.c.id == proposal_id).values(version=new_version, last_edited_by=actor, status=status, updated_at=now, submitted_at=None))
+    conn.execute(update(proposals).where(proposals.c.id == proposal_id).values(version=new_version, last_edited_by=actor, status=status, updated_at=now, submitted_at=None,
+                                                                                      edited_by=sorted(set(p.edited_by or []) | {actor})))
     audit(conn, actor, "proposal.line_edited", "proposal", proposal_id,
           before={"variant_id": variant_id, "qty": line.qty, "supplier_id": line.supplier_id, "version": p.version},
           after={"variant_id": variant_id, "qty": new_qty, "supplier_id": new_supplier, "version": new_version, "status": status}, now=now)
-    return EditResult(new_version, sorted(set(warnings)))
+    gone: list[dict[str, Any]] = []
+    if int(line.special_order_qty or 0) > new_qty:
+        from special_orders.states import uncovered  # released only at approval; the buyer is warned now (FR-011)
+
+        gone = uncovered(conn, proposal_id, variant_id, new_qty)
+        warnings += ["uncovered_special_orders"] if gone else []
+    return EditResult(new_version, sorted(set(warnings)), gone)
 

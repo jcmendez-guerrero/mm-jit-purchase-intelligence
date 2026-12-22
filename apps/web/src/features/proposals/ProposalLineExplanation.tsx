@@ -4,12 +4,14 @@ import type { ProposalLine } from "../../api/client";
 import { formatCurrencyEUR, formatDate, formatNumber } from "../../i18n/formatters";
 import { Button } from "../../ui/Button";
 import { ExplanationPanel } from "../quality/ExplanationPanel";
+import { specialSplit } from "./proposalModel";
 
 /** Structured, Spanish-rendered reasoning for one line: quantity, supplier choice, saved terms and ERP conflicts. */
 export const ProposalLineExplanation: React.FC<{ line: ProposalLine }> = ({ line }) => {
   const { t } = useTranslation();
   const [detail, setDetail] = useState(false);
   const e = line.explanation;
+  const split = specialSplit(line);
   const terms = e.terms;
   const known = (prefix: string, key: string) => (t(`${prefix}.${key}`, { defaultValue: "" }) as string) || key;
   const none = t("proposals.why.terms_none");
@@ -31,6 +33,14 @@ export const ProposalLineExplanation: React.FC<{ line: ProposalLine }> = ({ line
       <p>
         {t("proposals.why.position", { total: e.position.total, on_hand: e.position.on_hand, expiring: e.position.expiring, inbound: e.position.inbound, need: e.need })}
       </p>
+      {split && <p role="note">{t("proposals.why.special", { special: split.special, calculated: split.calculated, count: split.orders })}</p>}
+      {split && (e.special_orders ?? []).length > 0 && (
+        <ul aria-label={t("proposals.why.special_orders")}>
+          {(e.special_orders ?? []).map((o) => (
+            <li key={o.order_id}>{t("proposals.why.special_order", { order: o.order_id.slice(0, 8), qty: o.qty })}</li>
+          ))}
+        </ul>
+      )}
       {!e.forecast_eligible && <p>{t("proposals.why.fallback")}</p>}
       {!e.forecast_eligible && <p role="note"><strong>{t("quality.not_a_forecast")}</strong></p>}
       {line.sku && (

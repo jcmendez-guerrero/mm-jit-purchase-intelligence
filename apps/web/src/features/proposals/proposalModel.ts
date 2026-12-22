@@ -22,6 +22,13 @@ export function canApprove(roles: string[], status: ProposalStatus): boolean {
 }
 
 /** Whole non-negative units only. */
+/** Feature 022: the units customers asked for, kept apart from the calculated need (which already includes them). */
+export function specialSplit(line: ProposalLine): { special: number; calculated: number; orders: number } | null {
+  const special = line.special_order_qty ?? line.explanation.special_qty ?? 0;
+  if (special <= 0) return null;
+  return { special, calculated: Math.max(line.explanation.need - special, 0), orders: Math.max(line.explanation.special_orders?.length ?? 1, 1) };
+}
+
 export function parseQty(raw: string): number | null {
   const text = raw.trim();
   if (!/^\d+$/.test(text)) return null;

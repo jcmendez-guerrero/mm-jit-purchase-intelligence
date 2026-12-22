@@ -1,0 +1,58 @@
+import type { SpecialOrderRequest } from "../../api/client";
+
+/** Feature 022: one line being typed in the order form. Either a catalogue SKU or, for a product not in the catalogue, a short name. */
+export interface DraftLine {
+  sku: string | null;
+  name: string | null;
+  description: string;
+  qty: string;
+}
+
+export const DESCRIPTION_MAX = 120;
+export const ORDER_ROLES = ["shop", "buyer", "admin"];
+export const LINE_STATES = [
+  "pending_link",
+  "pending",
+  "in_proposal",
+  "ordered",
+  "received",
+  "handed_over",
+  "cancelled",
+] as const;
+
+export const emptyLine = (): DraftLine => ({
+  sku: null,
+  name: null,
+  description: "",
+  qty: "1",
+});
+export const canRegister = (roles: string[]): boolean =>
+  ORDER_ROLES.some((r) => roles.includes(r));
+
+/** The i18n key of the first problem in a line, or null when it can be sent. */
+export function lineError(line: DraftLine): string | null {
+  if (!/^\d{1,6}$/.test(line.qty.trim()) || Number(line.qty) < 1)
+    return "orders.error.qty";
+  if (line.sku) return null;
+  const d = line.description.trim();
+  if (!d) return "orders.error.product";
+  if (d.length > DESCRIPTION_MAX) return "orders.error.description_long";
+  return null;
+}
+
+/** The request body, or the index of the first invalid line. */
+export function toRequest(
+  lines: DraftLine[],
+  dateNeeded: string,
+): SpecialOrderRequest | { invalid: number } {
+  const bad = lines.findIndex((l) => lineError(l) !== null);
+  if (bad >= 0) return { invalid: bad };
+  return {
+    lines: lines.map((l) =>
+      l.sku
+        ? { sku: l.sku, qty: Number(l.qty) }
+        : { description: l.description.trim(), qty: Number(l.qty) },
+    ),
+    ...(dateNeeded ? { date_needed: dateNeeded } : {}),
+  };
+}

@@ -1,6 +1,6 @@
 {
   "matrix_version": 1,
-  "generated_at": "2026-11-15T15:55:06Z",
+  "generated_at": "2026-12-22T08:26:57Z",
   "schema_ownership": {
     "siweb-connector": "integration",
     "inventory-service": "inventory",
@@ -2018,6 +2018,180 @@
       "owner": "inventory-service",
       "consumers": [
         "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "customer_match",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/customer_match.v1.schema.json",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "frozen"
+    },
+    {
+      "name": "special_order",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/special_order.v1.schema.json",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "frozen"
+    },
+    {
+      "name": "POST /api/admin/customers/{ref}/erasure",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/admin/special-orders/{order_id}/customer",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/customers",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/customers/search",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/customers/{ref}",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/special-orders",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/special-orders",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/special-orders/attention",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/special-orders/products",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/special-orders/{order_id}",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "PATCH /api/special-orders/{order_id}",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/special-orders/{order_id}/cancel",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/special-orders/{order_id}/lines/{line_id}/handed-over",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/special-orders/{order_id}/lines/{line_id}/link",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/special-orders/{order_id}/lines/{line_id}/received",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
       ],
       "status": "draft"
     }

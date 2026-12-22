@@ -15,7 +15,7 @@ export interface NavItem {
   descriptionKey: string;
   group: GroupId;
   icon: IconName;
-  /** Empty means any signed-in role. */
+  /** Empty means any office role (viewer, buyer, approver, admin); a shop-only user sees only items that name "shop". */
   roles: string[];
   order: number;
   /** Offered only when the application reports this optional capability (for example the local-only loader). */
@@ -46,12 +46,25 @@ export const NAV_ITEMS: NavItem[] = [
   { id: "importaciones", path: "/importaciones", labelKey: "nav.imports", descriptionKey: "nav.desc.imports", group: "configuracion", icon: "imports", roles: [], order: 2 },
   { id: "configuracion", path: "/configuracion", labelKey: "nav.config", descriptionKey: "nav.desc.config", group: "configuracion", icon: "config", roles: [], order: 3 },
   { id: "carga-local", path: "/carga-local", labelKey: "nav.localLoad", descriptionKey: "nav.desc.localLoad", group: "configuracion", icon: "imports", roles: ["buyer", "admin"], order: 4, feature: "localLoad" },
+  { id: "pedidos", path: "/pedidos", labelKey: "nav.orders", descriptionKey: "nav.desc.orders", group: "compras", icon: "orders", roles: ["shop", "buyer", "admin"], order: 4 },
   { id: "administracion", path: "/administracion", labelKey: "nav.admin", descriptionKey: "nav.desc.admin", group: "administracion", icon: "admin", roles: ["admin"], order: 1 },
 ];
 
+const OFFICE_ROLES = ["viewer", "buyer", "approver", "admin"];
+
+/** A shop-only user (feature 022) has no office role; a user with no role at all still gets the office screens, as before. */
+function isShopOnly(roles: readonly string[]): boolean {
+  return roles.includes("shop") && !roles.some((r) => OFFICE_ROLES.includes(r));
+}
+
 export function canSee(item: NavItem, roles: readonly string[], features: readonly string[] = []): boolean {
   if (item.feature !== undefined && !features.includes(item.feature)) return false;
-  return item.roles.length === 0 || item.roles.some((r) => roles.includes(r));
+  if (item.roles.length === 0) return !isShopOnly(roles);
+  return item.roles.some((r) => roles.includes(r));
+}
+
+export function homePath(roles: readonly string[]): string {
+  return isShopOnly(roles) ? "/pedidos" : DEFAULT_PATH;
 }
 
 export function itemsFor(roles: readonly string[], features: readonly string[] = []): NavItem[] {

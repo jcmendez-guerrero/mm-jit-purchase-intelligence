@@ -1,0 +1,263 @@
+"""Special-order line states after registration (feature 022, US3; data-model.md "Line states", research R5).
+
+Customer data never enters the audit: entries hold order and line ids, states and quantities only.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import UTC, date, datetime
+from typing import Any
+
+from audit.chain import append as audit
+from db.tables import product_refs, proposal_lines, special_order_allocations, special_order_lines, special_orders
+from sqlalchemy import delete, select, update
+from sqlalchemy.engine import Connection
+
+from special_orders import (
+    CANCELLED,
+    FINAL,
+    HANDED_OVER,
+    ORDERED,
+    PENDING,
+    PENDING_LINK,
+    RECEIVED,
+    TRANSITIONS,
+    SpecialOrderError,
+)
+from special_orders.draft_sync import apply_line_change
+from special_orders.orders import bump, get_order, resolve_sku
+
+SHOWN_CUSTOMER = ("active", "needs_review")          # blocked or deleted names are never listed, searched or filtered (FR-019)
+
+
+def _line(conn: Connection, order_id: str, line_id: str) -> Any:
+    ln = conn.execute(select(special_order_lines).where(special_order_lines.c.id == line_id, special_order_lines.c.order_id == order_id)).first()
+    if ln is None:
+        raise SpecialOrderError("unknown_special_order", 404)
+    return ln
+
+
+def _move(conn: Connection, ln: Any, state: str, actor: str, now: datetime, **values: Any) -> None:
+    if state != ln.state and state not in TRANSITIONS[ln.state]:
+        raise SpecialOrderError("special_order_line_locked")
+    conn.execute(update(special_order_lines).where(special_order_lines.c.id == ln.id).values(state=state, state_changed_by=actor, state_changed_at=now, **values))
+    if state != ln.state:
+        audit(conn, actor, "special_order.state_changed", "special_order", ln.order_id, before={"line_id": ln.id, "state": ln.state},
+              after={"line_id": ln.id, "state": state}, now=now)
+
+
+def close_if_done(conn: Connection, order_id: str, now: datetime) -> bool:
+    """The order closes when every line is handed over or cancelled; its customer is blocked then (FR-019)."""
+    states = conn.execute(select(special_order_lines.c.state).where(special_order_lines.c.order_id == order_id)).scalars().all()
+    if not states or any(s not in FINAL for s in states):
+        return False
+    o = get_order(conn, order_id)
+    if o.closed_at is not None:
+        return False
+    values: dict[str, Any] = {"closed_at": now}
+    if o.customer_state in SHOWN_CUSTOMER:
+        values.update(customer_state="blocked", blocked_at=now)
+    conn.execute(update(special_orders).where(special_orders.c.id == order_id).values(**values))
+    audit(conn, "system", "special_order.closed", "special_order", order_id, after={"customer_blocked": "customer_state" in values}, now=now)
+    return True
+
+
+def link_line(conn: Connection, order_id: str, line_id: str, sku: str, actor: str, now: datetime | None = None) -> None:
+    """A buyer or admin gives an uncatalogued line its SKU; the short name is cleared then (FR-004)."""
+    now = now or datetime.now(UTC)
+    ln = _line(conn, order_id, line_id)
+    if ln.state != PENDING_LINK:
+        raise SpecialOrderError("special_order_line_locked")
+    vid = resolve_sku(conn, sku)
+    _move(conn, ln, PENDING, actor, now, variant_id=vid, description=None)
+    audit(conn, actor, "special_order.line_linked", "special_order", order_id, after={"line_id": line_id, "variant_id": vid}, now=now)
+    apply_line_change(conn, line_id, actor, now)
+
+
+def on_confirmed(conn: Connection, proposal_id: str, supplier_id: str, inbound_order_id: str, ordered: dict[int, int], actor: str, now: datetime) -> None:
+    """A supplier order was confirmed: allocated units it covers become ordered, oldest orders first. Uncovered units go back to pending."""
+    rows = conn.execute(select(special_order_allocations, special_order_lines.c.order_id, special_orders.c.registered_at)
+                        .join(special_order_lines, special_order_lines.c.id == special_order_allocations.c.line_id)
+                        .join(special_orders, special_orders.c.id == special_order_lines.c.order_id)
+                        .join(proposal_lines, (proposal_lines.c.proposal_id == special_order_allocations.c.proposal_id)
+                              & (proposal_lines.c.variant_id == special_order_allocations.c.variant_id))
+                        .where(special_order_allocations.c.proposal_id == proposal_id, proposal_lines.c.supplier_id == supplier_id,
+                               special_order_allocations.c.inbound_order_id.is_(None))
+                        .order_by(special_orders.c.registered_at, special_order_lines.c.id)).all()
+    left = dict(ordered)
+    for a in rows:
+        take = min(int(a.qty), left.get(int(a.variant_id), 0))
+        left[int(a.variant_id)] = left.get(int(a.variant_id), 0) - take
+        ln = conn.execute(select(special_order_lines).where(special_order_lines.c.id == a.line_id)).first()
+        if ln.state in FINAL:
+            continue
+        done = int(ln.ordered_qty) + take
+        conn.execute(update(special_order_allocations).where(special_order_allocations.c.line_id == a.line_id,
+                                                              special_order_allocations.c.proposal_id == proposal_id)
+                     .values(qty=take, inbound_order_id=inbound_order_id))
+        flags = sorted(set(ln.flags or []) | ({"partly_ordered"} if 0 < done < int(ln.qty) else set()))
+        _move(conn, ln, ORDERED if done >= int(ln.qty) else PENDING, actor, now, ordered_qty=done, flags=flags)   # the rest returns to the next proposal
+
+
+def on_received(conn: Connection, variant_id: int, qty: int, actor: str, now: datetime) -> int:
+    """Units received for a variant cover ordered special-order units, oldest orders first. Returns the units left as normal stock."""
+    rows = conn.execute(select(special_order_lines).join(special_orders, special_orders.c.id == special_order_lines.c.order_id)
+                        .where(special_order_lines.c.variant_id == variant_id, special_order_lines.c.state.not_in(FINAL),
+                               special_order_lines.c.ordered_qty > special_order_lines.c.received_qty)
+                        .order_by(special_orders.c.registered_at, special_order_lines.c.id)).all()
+    left = qty
+    for ln in rows:
+        take = min(left, int(ln.ordered_qty) - int(ln.received_qty))
+        if take <= 0:
+            continue
+        got = int(ln.received_qty) + take
+        _move(conn, ln, RECEIVED if got >= int(ln.qty) else ln.state, actor, now, received_qty=got)
+        left -= take
+        if left == 0:
+            break
+    return left
+
+
+def mark_received(conn: Connection, order_id: str, line_id: str, qty: int, actor: str, now: datetime | None = None) -> None:
+    """FR-022: a user marks units received when the receipt could not be matched."""
+    now = now or datetime.now(UTC)
+    ln = _line(conn, order_id, line_id)
+    if ln.state != ORDERED or qty < 1 or int(ln.received_qty) + qty > int(ln.qty):
+        raise SpecialOrderError("special_order_invalid_line", 422) if ln.state == ORDERED else SpecialOrderError("special_order_line_locked")
+    got = int(ln.received_qty) + qty
+    _move(conn, ln, RECEIVED if got >= int(ln.qty) else ORDERED, actor, now, received_qty=got)
+
+
+def hand_over(conn: Connection, order_id: str, line_id: str, actor: str, now: datetime | None = None) -> bool:
+    """The customer collected the line. Returns True when that closed the order."""
+    now = now or datetime.now(UTC)
+    ln = _line(conn, order_id, line_id)
+    if ln.state != RECEIVED:
+        raise SpecialOrderError("special_order_line_locked")
+    _move(conn, ln, HANDED_OVER, actor, now, handed_over_qty=int(ln.received_qty))
+    return close_if_done(conn, order_id, now)
+
+
+def cancel(conn: Connection, order_id: str, version: int, actor: str, line_ids: list[str] | None = None, confirm: bool = False,
+           now: datetime | None = None) -> int:
+    """Cancel some or all open lines. Lines already ordered from a supplier need confirm=True (their units then become normal stock)."""
+    now = now or datetime.now(UTC)
+    o = get_order(conn, order_id)
+    lines = conn.execute(select(special_order_lines).where(special_order_lines.c.order_id == order_id)).all()
+    chosen = [ln for ln in lines if ln.state not in FINAL and (line_ids is None or ln.id in line_ids)]
+    if line_ids is not None and len(chosen) != len(set(line_ids)):
+        raise SpecialOrderError("special_order_line_locked")
+    if not confirm and any(int(ln.ordered_qty) > 0 for ln in chosen):
+        raise SpecialOrderError("special_order_already_ordered")
+    new_version = bump(conn, o, version, actor, now)
+    for ln in chosen:
+        _move(conn, ln, CANCELLED, actor, now)
+        apply_line_change(conn, ln.id, actor, now)            # a line in the draft leaves it
+    audit(conn, actor, "special_order.cancelled", "special_order", order_id, after={"lines": [ln.id for ln in chosen], "confirmed": confirm}, now=now)
+    close_if_done(conn, order_id, now)
+    return new_version
+
+
+def list_orders(conn: Connection, today: date, state: str | None = None, q: str | None = None, page: int = 1, size: int = 50) -> dict[str, Any]:
+    """FR-020 and FR-024: summaries with filters, search by SKU, product or open customer, and the overdue and waiting flags."""
+    lines = conn.execute(select(special_order_lines, product_refs.c.sku, product_refs.c.name)
+                         .outerjoin(product_refs, product_refs.c.variant_id == special_order_lines.c.variant_id)).all()
+    by_order: dict[str, list[Any]] = defaultdict(list)
+    for ln in lines:
+        by_order[ln.order_id].append(ln)
+    needle = (q or "").strip().lower()
+    out = []
+    for o in conn.execute(select(special_orders).order_by(special_orders.c.registered_at.desc(), special_orders.c.id)).all():
+        ls = by_order.get(o.id, [])
+        if state and not any(ln.state == state for ln in ls):
+            continue
+        shown = o.customer_state in SHOWN_CUSTOMER
+        if needle:
+            hay = [str(x).lower() for ln in ls for x in (ln.sku, ln.name, ln.description) if x] + ([o.customer_name.lower()] if shown and o.customer_name else [])
+            if not any(needle in h for h in hay):
+                continue
+        waiting = [ln for ln in ls if ln.state == RECEIVED]
+        days_waiting = max((today - _as_date(ln.state_changed_at)).days for ln in waiting) if waiting else None
+        out.append({
+            "id": o.id, "version": int(o.version), "registered_at": o.registered_at.isoformat(), "date_needed": o.date_needed.isoformat() if o.date_needed else None,
+            "customer_name": o.customer_name if shown else None, "customer_state": o.customer_state, "closed_at": o.closed_at.isoformat() if o.closed_at else None,
+            "overdue": o.closed_at is None and o.date_needed is not None and o.date_needed < today,
+            "waiting_for_collection": bool(waiting), "days_waiting": days_waiting,
+            "lines": [{"id": ln.id, "sku": ln.sku, "product_name": ln.name, "description": ln.description, "qty": int(ln.qty), "state": ln.state} for ln in ls],
+        })
+    start = (max(page, 1) - 1) * size
+    return {"orders": out[start:start + size], "total": len(out), "page": max(page, 1)}
+
+
+def _as_date(ts: datetime) -> date:
+    return (ts if ts.tzinfo else ts.replace(tzinfo=UTC)).astimezone(UTC).date()
+
+
+
+
+def _allocated_newest_first(conn: Connection, proposal_id: str, variant_id: int) -> list[Any]:
+    return conn.execute(select(special_order_allocations, special_order_lines.c.order_id).join(
+        special_order_lines, special_order_lines.c.id == special_order_allocations.c.line_id).join(
+        special_orders, special_orders.c.id == special_order_lines.c.order_id).where(
+        special_order_allocations.c.proposal_id == proposal_id, special_order_allocations.c.variant_id == variant_id,
+        special_order_allocations.c.inbound_order_id.is_(None)).order_by(special_orders.c.registered_at.desc(), special_order_lines.c.id.desc())).all()
+
+
+def uncovered(conn: Connection, proposal_id: str, variant_id: int, line_qty: int) -> list[dict[str, Any]]:
+    """FR-011: the orders a line no longer covers after a reduction, newest first (they lose their units first)."""
+    rows = _allocated_newest_first(conn, proposal_id, variant_id)
+    short = sum(int(a.qty) for a in rows) - max(line_qty, 0)
+    out: list[dict[str, Any]] = []
+    for a in rows:
+        if short <= 0:
+            break
+        take = min(short, int(a.qty))
+        out.append({"order_id": a.order_id, "line_id": a.line_id, "qty": take})
+        short -= take
+    return out
+
+
+def release_uncovered(conn: Connection, proposal_id: str, actor: str, now: datetime) -> int:
+    """At approval, units a reduced line no longer covers go back to pending, newest orders first (FR-011). Returns the units released."""
+    released = 0
+    for row in conn.execute(select(proposal_lines).where(proposal_lines.c.proposal_id == proposal_id, proposal_lines.c.special_order_qty > 0)).all():
+        for u in uncovered(conn, proposal_id, int(row.variant_id), int(row.qty)):
+            a = conn.execute(select(special_order_allocations).where(special_order_allocations.c.line_id == u["line_id"],
+                                                                      special_order_allocations.c.proposal_id == proposal_id)).first()
+            where = (special_order_allocations.c.line_id == u["line_id"]) & (special_order_allocations.c.proposal_id == proposal_id)
+            ln = conn.execute(select(special_order_lines).where(special_order_lines.c.id == u["line_id"])).first()
+            flags = sorted(set(ln.flags or []) | {"uncovered"})
+            if int(a.qty) == u["qty"]:
+                conn.execute(delete(special_order_allocations).where(where))
+                _move(conn, ln, PENDING, actor, now, flags=flags)
+            else:
+                conn.execute(update(special_order_allocations).where(where).values(qty=int(a.qty) - u["qty"]))
+                conn.execute(update(special_order_lines).where(special_order_lines.c.id == ln.id).values(flags=flags))
+            released += u["qty"]
+        if released:
+            conn.execute(update(proposal_lines).where(proposal_lines.c.id == row.id).values(special_order_qty=min(int(row.special_order_qty), int(row.qty))))
+    if released:
+        audit(conn, actor, "special_order.uncovered_released", "proposal", proposal_id, after={"units": released}, now=now)
+    return released
+
+
+def attention(conn: Connection) -> list[dict[str, Any]]:
+    """FR-010: open lines the buyer must act on, with the reason; no customer data."""
+    from special_orders.draft_sync import _best_offer
+
+    rows = conn.execute(select(special_order_lines, special_orders.c.registered_at).join(special_orders, special_orders.c.id == special_order_lines.c.order_id)
+                        .where(special_order_lines.c.state.in_((PENDING, PENDING_LINK))).order_by(special_orders.c.registered_at, special_order_lines.c.id)).all()
+    skus = {r.variant_id: r.sku for r in conn.execute(select(product_refs.c.variant_id, product_refs.c.sku)).all()}
+    now, out, offers = datetime.now(UTC), [], {}
+    for r in rows:
+        if r.state == PENDING_LINK:
+            reason = "pending_link"
+        else:
+            vid = int(r.variant_id)
+            if vid not in offers:
+                offers[vid] = _best_offer(conn, vid, now)
+            reason = "no_supplier_or_cost" if offers[vid] is None else ("uncovered" if "uncovered" in (r.flags or []) else None)
+        if reason:
+            out.append({"order_id": r.order_id, "line_id": r.id, "sku": skus.get(r.variant_id), "qty": int(r.qty) - int(r.ordered_qty), "reason": reason})
+    return out

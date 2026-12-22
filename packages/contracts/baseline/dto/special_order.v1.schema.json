@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/special_order.v1",
+  "title": "SpecialOrder",
+  "description": "A product bought because somebody asked for it (feature 022). Customer data is limited to the Siweb reference and name, both null when there is no customer or it is blocked or deleted. No phone, e-mail or other contact field.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "version",
+    "registered_by",
+    "registered_at",
+    "customer_state",
+    "lines"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "registered_by": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "registered_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "date_needed": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "customer_ref": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "customer_name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 120
+    },
+    "customer_state": {
+      "enum": [
+        "none",
+        "active",
+        "blocked",
+        "deleted",
+        "needs_review"
+      ]
+    },
+    "closed_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "lines": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "qty",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shown to users; the Siweb variant id never leaves the services"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 120,
+            "description": "Short product name while the product is not linked to a SKU; not a note"
+          },
+          "qty": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "state": {
+            "enum": [
+              "pending_link",
+              "pending",
+              "in_proposal",
+              "ordered",
+              "received",
+              "handed_over",
+              "cancelled"
+            ]
+          },
+          "ordered_qty": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "received_qty": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "handed_over_qty": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "product_inactive",
+                "uncovered",
+                "customer_review"
+              ]
+            },
+            "uniqueItems": true
+          }
+        }
+      }
+    }
+  }
+}

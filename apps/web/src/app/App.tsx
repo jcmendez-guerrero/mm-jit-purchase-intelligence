@@ -17,13 +17,14 @@ import { PoliciesScreen } from "../features/policies/PoliciesScreen";
 import { ProposalsScreen } from "../features/proposals/ProposalsScreen";
 import { QualityScreen } from "../features/quality/QualityScreen";
 import { ScenariosScreen } from "../features/scenarios/ScenariosScreen";
+import { OrdersScreen } from "../features/orders/OrdersScreen";
 import { SuppliersScreen } from "../features/suppliers/SuppliersScreen";
 import { NoticeProvider } from "../ui/NoticeProvider";
 import { AppShell } from "./AppShell";
 import { LoginScreen } from "./LoginScreen";
 import { NoAccess } from "./NoAccess";
 import { NotFound } from "./NotFound";
-import { DEFAULT_PATH } from "./routes";
+import { homePath } from "./routes";
 
 /** The selected warehouse lives in the address (?almacen=), so a link reproduces the view (FR-002). */
 const DashboardRoute: React.FC<{ userRoles: string[] }> = ({ userRoles }) => {
@@ -146,7 +147,7 @@ export const App: React.FC = () => {
   }, []);
 
   const handleDevLogin = async (role: string) => {
-    const roles = role === "viewer" ? ["viewer"] : ["viewer", role];
+    const roles = role === "viewer" || role === "shop" ? [role] : ["viewer", role];
     const user = await api.devLogin(`${role}-1`, roles);
     setSessionExpired(false);
     setSession(user);
@@ -166,12 +167,13 @@ export const App: React.FC = () => {
     <NoticeProvider>
     <Routes>
       <Route element={<AppShell session={session} roles={userRoles} sessionExpired={sessionExpired} onLogout={handleLogout} features={features} />}>
-        <Route index element={<Navigate to={DEFAULT_PATH} replace />} />
+        <Route index element={<Navigate to={homePath(userRoles)} replace />} />
         <Route path="panel" element={<DashboardRoute userRoles={userRoles} />} />
         <Route path="panel/skus/:sku" element={<SkuDetailPage />} />
         <Route path="calidad" element={<QualityScreen userRoles={userRoles} showLocalReview={features.includes("localLoad")} />} />
         <Route path="propuestas" element={<ProposalsRoute userRoles={userRoles} />} />
         <Route path="escenarios" element={<ScenariosScreen userRoles={userRoles} />} />
+        <Route path="pedidos" element={<OrdersScreen userRoles={userRoles} />} />
         <Route path="costes" element={<CostsScreen userRoles={userRoles} userId={session?.user_id} />} />
         <Route path="proveedores" element={<SuppliersScreen userRoles={userRoles} />} />
         <Route path="importaciones" element={<ImportScreen userRoles={userRoles} />} />

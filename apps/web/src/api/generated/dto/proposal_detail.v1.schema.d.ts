@@ -68,6 +68,10 @@ export interface ProposalDetail {
     alternatives_compared?: unknown;
     manual_override?: unknown;
     topup?: unknown;
+    /**
+     * Units of the line that come from open special orders (feature 022)
+     */
+    special_order_qty?: number;
   }[];
   supplier_groups?: {
     supplier_id?: string;

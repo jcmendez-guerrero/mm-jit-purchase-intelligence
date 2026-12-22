@@ -172,6 +172,8 @@ proposals = Table(
     Column("policy_version_ids", JSON),
     Column("dataset_version_id", String(36)),
     Column("forecast_run_id", String(36)),
+    # MMI 022 (migration 0015): everyone who edited the proposal; submit and approval exclude them all, not only the last editor
+    Column("edited_by", JSON, nullable=False, default=list, server_default="[]"),
 )
 proposal_lines = Table(
     "proposal_lines", metadata,
@@ -192,6 +194,7 @@ proposal_lines = Table(
     Column("alternatives_compared", JSON, nullable=False),
     Column("manual_override", Boolean, nullable=False, default=False),
     Column("topup", Boolean, nullable=False, default=False),
+    Column("special_order_qty", Integer, nullable=False, default=0, server_default="0"),   # MMI 022: units from special orders; qty stays the total
     UniqueConstraint("proposal_id", "variant_id", name="uq_line_variant"),
 )
 replenishment_targets = Table(
@@ -509,3 +512,44 @@ Index("ix_product_refs_product", product_refs.c.product_id)
 Index("ix_lines_proposal", proposal_lines.c.proposal_id)
 Index("ix_approvals_proposal", approvals.c.proposal_id)
 Index("ix_costs_current", supplier_costs.c.product_id, supplier_costs.c.supplier_id, supplier_costs.c.variant_id, supplier_costs.c.superseded_by)
+
+# MMI 022 (migration 0015): special orders. Customer data is the Siweb reference and name only; blocked at closing, deleted 5 years later.
+special_orders = Table(
+    "special_orders", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("version", Integer, nullable=False, default=1),
+    Column("registered_by", String(120), nullable=False),
+    Column("registered_at", DateTime(timezone=True), nullable=False),
+    Column("date_needed", Date),
+    Column("customer_ref", Integer, index=True),
+    Column("customer_name", String(120)),
+    Column("customer_state", String(12), nullable=False, default="none", index=True),      # none / active / blocked / deleted / needs_review
+    Column("blocked_at", DateTime(timezone=True)),
+    Column("closed_at", DateTime(timezone=True), index=True),
+    Column("idempotency_key", String(80), unique=True),
+    Column("updated_by", String(120), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+special_order_lines = Table(
+    "special_order_lines", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("order_id", String(36), ForeignKey("special_orders.id"), nullable=False, index=True),
+    Column("variant_id", Integer, index=True),                                 # null while the product is not linked to a SKU
+    Column("description", String(120)),                                       # short product name until linked; not a note, never logged
+    Column("qty", Integer, nullable=False),
+    Column("state", String(14), nullable=False),
+    Column("ordered_qty", Integer, nullable=False, default=0),
+    Column("received_qty", Integer, nullable=False, default=0),
+    Column("handed_over_qty", Integer, nullable=False, default=0),
+    Column("flags", JSON, nullable=False, default=list),
+    Column("state_changed_by", String(120), nullable=False),
+    Column("state_changed_at", DateTime(timezone=True), nullable=False),
+)
+special_order_allocations = Table(
+    "special_order_allocations", metadata,
+    Column("line_id", String(36), ForeignKey("special_order_lines.id"), primary_key=True),
+    Column("proposal_id", String(36), primary_key=True),
+    Column("variant_id", Integer, nullable=False),
+    Column("qty", Integer, nullable=False),
+    Column("inbound_order_id", String(36)),
+)

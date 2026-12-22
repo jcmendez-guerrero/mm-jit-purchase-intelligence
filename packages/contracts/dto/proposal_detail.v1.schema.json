@@ -93,7 +93,8 @@
           "explanation": {},
           "alternatives_compared": {},
           "manual_override": {},
-          "topup": {}
+          "topup": {},
+          "special_order_qty": { "type": "integer", "minimum": 0, "description": "Units of the line that come from open special orders (feature 022)" }
         }
       }
     },

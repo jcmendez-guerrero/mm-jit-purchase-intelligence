@@ -29,6 +29,7 @@ from policies.service import (
     supplier_weekly_budgets,
 )
 from policies.stocking import MONTHLY_CHECK_DAYS, last_order_dates, stocking_map
+from special_orders import open_special_qty, reserved_received
 from sqlalchemy import insert, select, update
 from sqlalchemy.engine import Connection
 from suppliers.service import add_review_item
@@ -138,6 +139,7 @@ class InputsProvider:
         stocking = stocking_map(conn)
         overrides = effective_overrides(conn)
         last_bought = last_order_dates(conn)
+        special, reserved = open_special_qty(conn), reserved_received(conn)      # feature 022
         policy_versions: dict[str, Any] = {}
         used_suppliers: set[str] = set()
         overrides_used: dict[str, dict[str, int]] = {}
@@ -146,11 +148,12 @@ class InputsProvider:
             if pid is None:
                 continue
             mode, floor = stocking.get(vid, ("standard", 0))
-            if mode == "on_request":
+            extra = special.get(vid, 0)
+            if mode == "on_request" and not extra:
                 report.on_request.append(vid)
                 continue
-            entry = fc["variants"].get(str(vid))
-            if entry is None and mode != "always_stocked":
+            entry = fc["variants"].get(str(vid)) if mode != "on_request" else None     # on request: bought only for what was asked
+            if entry is None and mode != "always_stocked" and not extra:
                 report.without_forecast.append(vid)
                 continue
             offers: list[Offer] = []
@@ -192,7 +195,7 @@ class InputsProvider:
                 if mode == "always_stocked":
                     report.always_stocked_unserved.append(vid)
                 continue
-            forecast = to_forecast(entry) if entry is not None else Forecast({}, "always_stocked_floor", False, ("no_forecast",))
+            forecast = to_forecast(entry) if entry is not None else Forecast({}, "always_stocked_floor" if mode == "always_stocked" else "special_order", False, ("no_forecast",))
             horizon_mean = {h: hf.mean for h, hf in forecast.horizons.items() if hf.mean is not None}
             soon = max(math.ceil(horizon_mean.get(14, 0.0) - horizon_mean.get(7, 0.0)), 0) if forecast.eligible and horizon_mean else 0
             cutoff = today + timedelta(days=self.expiry_window_days)
@@ -206,11 +209,11 @@ class InputsProvider:
             monthly = mode == "always_stocked" and (bought is None or (today - bought).days >= MONTHLY_CHECK_DAYS)
             info = tuple(sorted((f, {"source": s, "revision": pol.revisions[s]}) for f, s in pol.sources.items())) + ((("stocking", mode),) if mode != "standard" else ())      # FR-004: scope, key and revision
             level = pol.values.service_level if pol.values.service_level is not None else Decimal(str(v["service_level"]))
-            out.append(VariantInput(vid, int(pid), int(v.get("on_hand", 0)), forecast, level, tuple(offers),
+            out.append(VariantInput(vid, int(pid), max(int(v.get("on_hand", 0)) - reserved.get(vid, 0), 0), forecast, level, tuple(offers),
                                     tuple(inbound.get(vid, ())), expiring, bool(v.get("clinical_critical")), soon,
                                     overrides.get((vid, "safety_stock")), overrides.get((vid, "min"), pol.values.min_units),
                                     overrides.get((vid, "max"), pol.values.max_units), floor if mode == "always_stocked" else 0, monthly, info,
-                                    review_days=pol.values.replenishment_cadence_days))
+                                    review_days=pol.values.replenishment_cadence_days, special_qty=extra))
             if pol.values.safety_stock_units is not None and (vid, "safety_stock") not in overrides:
                 out[-1] = replace(out[-1], safety_override=pol.values.safety_stock_units)
         terms: dict[str, SupplierTermsIn] = {}

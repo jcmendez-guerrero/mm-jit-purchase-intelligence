@@ -60,7 +60,7 @@ them to the workload identities, and issue v2 tokens (`accessTokenAcceptedVersio
 
 People sign in through the BFF with the OIDC authorization-code flow (PKCE); the browser never holds a token. Create an
 app registration (single tenant) with the web redirect URI `<public URL>/api/auth/callback` and app roles `viewer`,
-`buyer`, `approver`, `admin`, and assign people to those roles. Put its client secret in Key Vault under
+`buyer`, `approver`, `admin`, `shop` ("Tienda": special orders only, feature 022), and assign people to those roles. Put its client secret in Key Vault under
 `entraClientSecretName` and pass `entraClientId` and `publicBaseUrl` to the deployment. The BFF reads
 `MMI_ENTRA_TENANT_ID`, `MMI_ENTRA_CLIENT_ID`, `MMI_ENTRA_CLIENT_SECRET` and `MMI_ENTRA_REDIRECT_URI`.
 

@@ -35,6 +35,7 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
   const load = screen.retry;
   const [current, setCurrent] = useState<Proposal | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uncovered, setUncovered] = useState<Array<{ order_id: string; qty: number }>>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<"submit" | "approve" | null>(null);
@@ -85,7 +86,10 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
     act((p) => {
       const qty = parseQty(drafts[lineId] ?? "");
       if (qty === null) return Promise.reject(new ApiError(422, "invalid_quantity"));
-      return api.editProposalLine(p.id, lineId, qty, p.version);
+      return api.editProposalLine(p.id, lineId, qty, p.version).then((res) => {
+        setUncovered(res.uncovered_special_orders ?? []);
+        return res;
+      });
     });
 
   const editable = current ? canEditLines(userRoles, current.status) : false;
@@ -126,6 +130,11 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
         <h2 id="proposals-title">{t("proposals.title")}</h2>
         <p className="mmi-muted">{t("proposals.subtitle")}</p>
         {error && <ScreenState state="error" errorHint={error} onRetry={() => void load()} />}
+        {uncovered.length > 0 && (
+          <p role="alert" className="mmi-warning">
+            {t("proposals.uncovered_orders", { orders: uncovered.map((u) => t("proposals.why.special_order", { order: u.order_id.slice(0, 8), qty: u.qty })).join("; ") })}
+          </p>
+        )}
         {!error && list.length === 0 && <EmptyState title={t("proposals.empty")} hint="" />}
         {list.length > 0 && (
           <div role="group" aria-label={t("proposals.title")}>

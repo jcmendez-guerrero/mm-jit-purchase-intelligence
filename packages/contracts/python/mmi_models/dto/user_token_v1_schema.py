@@ -14,6 +14,7 @@ class Role(Enum):
     buyer = 'buyer'
     approver = 'approver'
     admin = 'admin'
+    shop = 'shop'
 
 
 class UserToken(BaseModel):

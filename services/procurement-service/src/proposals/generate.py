@@ -50,6 +50,7 @@ class DraftLine:
     explanation: dict[str, Any]
     alternatives: tuple[dict[str, Any], ...]
     topup: bool
+    special_qty: int = 0
 
 
 @dataclass(frozen=True)
@@ -192,9 +193,12 @@ def generate(inputs: ProposalInputs, time_limit_s: float = 30.0, seed: int = 1) 
             "terms": {**_terms_explanation(cand.offer, g), "expected_delivery_date": _expected_delivery(inputs, c.supplier_id, max_lead[c.supplier_id]).isoformat()},
             "floor_reason": t.floor_reason, "policy_applied": {k: v2 for k, v2 in v.policy_info},
         }
+        if v.special_qty:
+            explanation["special_qty"] = v.special_qty                # feature 022: units asked for; the order list is added when stored
         out_lines.append(DraftLine(
             c.variant_id, v.product_id, c.supplier_id, c.qty, money(c.unit_ticks), money(c.line_ticks), t.policy, t.safety_stock, tuple(constraints),
-            _risk(t, g.minimum_status == "shortfall"), _confidence(t, cand.offer.cost_status, c.topup), explanation, alternatives, c.topup))
+            _risk(t, g.minimum_status == "shortfall"), _confidence(t, cand.offer.cost_status, c.topup), explanation, alternatives, c.topup,
+            min(v.special_qty, c.qty)))
     opts_by_supplier: dict[str, list[dict[str, Any]]] = {}
     for o in options:
         opts_by_supplier.setdefault(o.supplier_id, []).append({"kind": o.kind, "cost_delta": str(money(o.cost_delta_ticks)), "detail": o.detail})
@@ -205,6 +209,8 @@ def generate(inputs: ProposalInputs, time_limit_s: float = 30.0, seed: int = 1) 
     notes = list(alloc.notes) + [f"budget_bound:{b}" for b in bound]
     if (alloc.over_budget_ticks or alloc.supplier_over) and any(by_variant[c.variant_id].clinical_critical for c in alloc.chosen):
         notes.append("critical_over_budget")          # a critical product is never dropped for a cap: the excess is shown so a person decides
+    if (alloc.over_budget_ticks or alloc.supplier_over) and any(by_variant[c.variant_id].special_qty for c in alloc.chosen):
+        notes.append("special_orders_over_budget")    # feature 022: units a customer asked for are never dropped for a cap (FR-007)
     deferred = tuple({"variant_id": vid, "product_id": by_variant[vid].product_id, "needed_qty": min(x.qty for x in spec[vid].cands),
                       "estimated_cost": str(money(min(x.line_ticks for x in spec[vid].cands))), "reason": "budget_cap", "bound_by": list(bound)} for vid in alloc.deferred)
     return Draft(tuple(out_lines), out_groups, tuple(targets), alloc.solver_status, inputs_hash(inputs, RULE_VERSIONS), dict(RULE_VERSIONS),
@@ -247,7 +253,7 @@ def store(conn: Connection, draft: Draft, created_by: str, week: str, budget: De
             id=str(uuid.uuid5(NAMESPACE, f"{pid}:{ln.variant_id}")), proposal_id=pid, variant_id=ln.variant_id, product_id=ln.product_id, supplier_id=ln.supplier_id,
             qty=ln.qty, unit_cost_with_recargo=ln.unit_cost, line_total=ln.line_total, forecast_or_policy=ln.policy, safety_stock=ln.safety_stock,
             constraints_applied=list(ln.constraints), risk=ln.risk, confidence=ln.confidence, explanation=ln.explanation,
-            alternatives_compared=list(ln.alternatives), manual_override=False, topup=ln.topup))
+            alternatives_compared=list(ln.alternatives), manual_override=False, topup=ln.topup, special_order_qty=ln.special_qty))
     for t in draft.targets:
         conn.execute(insert(replenishment_targets).values(
             proposal_id=pid, variant_id=t.variant_id, protection_horizon_days=t.horizon_days, expected_demand=t.expected_demand, safety_stock=t.safety_stock,
@@ -256,5 +262,9 @@ def store(conn: Connection, draft: Draft, created_by: str, week: str, budget: De
         conn.execute(insert(supplier_order_groups).values(
             proposal_id=pid, supplier_id=g.supplier_id, subtotal=g.subtotal, delivery_charge=g.delivery_charge, total_cost=g.total, expected_delivery_date=g.expected_delivery,
             minimum_status=g.minimum_status, free_delivery=g.free_delivery, shortfall_options=list(g.options), discount=g.discount))
+    if any(ln.special_qty for ln in draft.lines):
+        from special_orders.draft_sync import allocate_on_store
+
+        allocate_on_store(conn, pid, now, created_by)       # feature 022: which orders each line covers (no customer data)
     audit(conn, created_by, "proposal.generated", "proposal", pid, after={"week": week, "lines": len(draft.lines), "inputs_hash": draft.inputs_hash}, now=now)
     return pid

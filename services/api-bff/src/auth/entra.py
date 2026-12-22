@@ -28,7 +28,7 @@ import jwt
 
 from auth.session import get_secret_key
 
-VALID_ROLES = ("viewer", "buyer", "approver", "admin")
+VALID_ROLES = ("viewer", "buyer", "approver", "admin", "shop")
 STATE_COOKIE = "mmi_oidc"
 STATE_TTL_SECONDS = 600
 

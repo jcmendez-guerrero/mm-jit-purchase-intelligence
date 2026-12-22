@@ -450,6 +450,60 @@
       ],
       "reuse": true,
       "notes": ""
+    },
+    {
+      "id": "022-us1",
+      "title": "US1 Shop registers a special order and it counts for the purchase",
+      "status": "complete",
+      "owner": "procurement-service",
+      "evidence": [
+        "services/procurement-service/src/special_orders/orders.py:1",
+        "services/procurement-service/src/special_orders/draft_sync.py:1",
+        "apps/web/src/features/orders/SpecialOrderForm.tsx:1",
+        "services/procurement-service/tests/test_special_order_draft.py:1"
+      ],
+      "reuse": false,
+      "notes": ""
+    },
+    {
+      "id": "022-us2",
+      "title": "US2 Link or create the Siweb customer of a special order",
+      "status": "partial",
+      "owner": "siweb-cost-writer",
+      "evidence": [
+        "services/siweb-cost-writer/src/contacts/flow.py:1",
+        "services/procurement-service/src/special_orders/customers.py:1",
+        "services/procurement-service/src/special_orders/retention.py:1",
+        "apps/web/src/features/orders/CustomerPicker.tsx:1"
+      ],
+      "reuse": false,
+      "notes": "Contact paths stay TBD and every call answers customers_unavailable until Gate 0 (T040, T054) confirms them on a non-production record."
+    },
+    {
+      "id": "022-us3",
+      "title": "US3 Pedidos section follows each order to hand-over",
+      "status": "complete",
+      "owner": "procurement-service",
+      "evidence": [
+        "services/procurement-service/src/special_orders/states.py:1",
+        "apps/web/src/features/orders/OrdersScreen.tsx:1",
+        "services/procurement-service/tests/test_special_order_states.py:1"
+      ],
+      "reuse": false,
+      "notes": ""
+    },
+    {
+      "id": "022-us4",
+      "title": "US4 Buyer sees the orders behind a line, uncovered orders and the attention list",
+      "status": "complete",
+      "owner": "procurement-service",
+      "evidence": [
+        "services/procurement-service/tests/test_special_order_uncovered.py:1",
+        "apps/web/src/features/orders/AttentionList.tsx:1",
+        "apps/web/tests/unit/ProposalSpecialOrders.test.tsx:1"
+      ],
+      "reuse": false,
+      "notes": "An inactive product is not flagged yet: the catalogue has no active marker."
     }
   ]
 }

@@ -26,6 +26,8 @@ class MockConfig:
     allow_create: bool = True                    # the real PUT creates a missing product-supplier link (verified)
     fail_next_puts: int = 0
     fail_status: int = 503
+    fail_next_contacts: int = 0                  # feature 022: contact searches answering 503
+    timeout_after_create: bool = False           # feature 022: the next contact creation succeeds but its answer is lost
 
 
 @dataclass
@@ -40,6 +42,7 @@ class MockState:
     next_movement_id: int = 0
     movements: list[dict[str, Any]] = field(default_factory=list)  # oldest first
     suppliers: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
+    contacts: list[dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.reset()
@@ -50,6 +53,9 @@ class MockState:
         self.failed_pages_served.clear()
         self.movements = copy.deepcopy(self.data.movements)
         self.suppliers = copy.deepcopy(self.data.suppliers)
+        from .contacts import SEED
+
+        self.contacts = copy.deepcopy(SEED)
         self.next_movement_id = (self.movements[-1]["id"] if self.movements else 0) + 1
         self.window_started = time.time()
 

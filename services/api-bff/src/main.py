@@ -24,6 +24,8 @@ from routes.policies import router as policies_router
 from routes.quality import forecast_router as quality_forecast_router
 from routes.quality import router as quality_router
 from routes.scenarios import router as scenarios_router
+from routes.special_orders import customers_router as special_orders_customers_router
+from routes.special_orders import router as special_orders_router
 from routes.suppliers import router as suppliers_router
 from scrub import without_variant_ids
 
@@ -62,6 +64,14 @@ async def keep_variant_ids_off_the_browser(request: Request, call_next):  # type
 CODE = re.compile(r"[a-z][a-z0-9_:]{0,79}")
 
 
+def _customer_match(x: object) -> dict[str, object] | None:
+    """Only the customer_match.v1 fields pass, with their types; anything else from downstream is dropped."""
+    if not isinstance(x, dict) or not isinstance(x.get("customer_ref"), int) or not isinstance(x.get("name"), str):
+        return None
+    masked = {k: x.get(k) if isinstance(x.get(k), str) and len(str(x.get(k))) <= 130 else None for k in ("phone_masked", "email_masked")}
+    return {"customer_ref": x["customer_ref"], "name": str(x["name"])[:120], **masked}
+
+
 @app.exception_handler(httpx.HTTPStatusError)
 async def downstream_status(_: Request, exc: httpx.HTTPStatusError) -> JSONResponse:
     """A downstream refusal keeps its status and its stable code; anything that is not a plain code is replaced, never echoed."""
@@ -85,6 +95,8 @@ async def downstream_status(_: Request, exc: httpx.HTTPStatusError) -> JSONRespo
                 body["open_lines"] = extra["open_lines"]
             if isinstance(extra.get("running_job_id"), str) and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", extra["running_job_id"]):
                 body["running_job_id"] = extra["running_job_id"]            # feature 018: the backtest that is already running
+            if body["detail"] == "customer_probable_duplicate" and isinstance(extra.get("matches"), list):
+                body["matches"] = [m for m in (_customer_match(x) for x in extra["matches"][:20]) if m]    # feature 022: masked, never full contact data
         try:
             current = exc.response.json().get("current_version")
         except Exception:
@@ -115,6 +127,8 @@ app.include_router(policies_router, prefix="/api")
 app.include_router(imports_router, prefix="/api")
 app.include_router(dashboard_router, prefix="/api")
 app.include_router(scenarios_router, prefix="/api")
+app.include_router(special_orders_router, prefix="/api")
+app.include_router(special_orders_customers_router, prefix="/api")
 app.include_router(admin_status_router, prefix="/api")
 app.include_router(admin_roles_router, prefix="/api")
 app.include_router(admin_audit_router, prefix="/api")

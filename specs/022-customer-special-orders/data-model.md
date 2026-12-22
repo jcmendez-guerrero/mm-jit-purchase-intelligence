@@ -29,7 +29,7 @@ Rules: `customer_ref` and `customer_name` are both set or both null. With `custo
 | id | string(36), PK | |
 | order_id | FK special_orders | |
 | variant_id | int, null | null while the product is uncatalogued |
-| description | string(120), null | only when `variant_id` is null; never logged, exported or sent in events |
+| description | string(120), null | short product name, only when `variant_id` is null; cleared when a SKU is linked; never logged, exported, sent in events or used in decisions |
 | qty | int | at least 1; editable until the line is ordered |
 | state | string(14) | see transitions |
 | ordered_qty, received_qty, handed_over_qty | int | default 0; each never above `qty` |
@@ -71,6 +71,7 @@ A unit is allocated to at most one non-superseded proposal; once `inbound_order_
 | Table | Change |
 |---|---|
 | `proposal_lines` | add `special_order_qty int not null default 0`; `qty` stays the total |
+| `proposals` | add `edited_by json not null default []`: every user who edited the proposal; approval excludes them all (research R4) |
 | `user_roles` (mirror) | accepts the role value `shop` |
 
 `ProposalInputs` and `VariantInput` gain `special_qty` (hashed); the explanation JSON of a line gains `special_orders: [{order_id, qty}]` with no customer data.

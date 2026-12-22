@@ -20,7 +20,9 @@ Enforced in code **before** any request is built or sent. Anything not listed is
 
 Controls: host allowlist (single approved Siweb host), token from Key Vault via the reader identity, token bucket ≤ 500 req/h (shared-limit share), night window for heavy jobs, `date_to` frozen per run, dedupe by movement `id`.
 
-### On-demand customer lookup (disabled until Gate 0; constitution v1.4.0)
+## Contact reads (writer HTTP entrypoint, `siweb-cost-writer/src/contacts/`): on-demand customer lookup (disabled until Gate 0; constitution v1.4.0)
+
+These GET paths are not part of the reader above: the reader stays limited to inventory and purchases. They are used only by the writer's contacts module, under its own closed allowlist (feature 022, research R2).
 
 | Method | Path template | Purpose |
 |---|---|---|

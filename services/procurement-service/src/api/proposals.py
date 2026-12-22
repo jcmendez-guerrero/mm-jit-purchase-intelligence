@@ -147,7 +147,8 @@ def proposal_json(conn: Connection, p: Any) -> dict[str, Any]:
                    "supplier_name": supplier_names.get(r.supplier_id),
                    "unit_cost_with_recargo": s(r.unit_cost_with_recargo), "line_total": s(r.line_total), "forecast_or_policy": r.forecast_or_policy,
                    "safety_stock": r.safety_stock, "constraints_applied": r.constraints_applied, "risk": r.risk, "confidence": r.confidence,
-                   "explanation": r.explanation, "alternatives_compared": r.alternatives_compared, "manual_override": r.manual_override, "topup": r.topup} for r in lines],
+                   "explanation": r.explanation, "alternatives_compared": r.alternatives_compared, "manual_override": r.manual_override, "topup": r.topup,
+                   "special_order_qty": r.special_order_qty} for r in lines],
         "review_notes": _review_notes(p, names),
         "terms_version_ids": p.terms_version_ids, "policy_version_ids": p.policy_version_ids, "dataset_version_id": p.dataset_version_id, "forecast_run_id": p.forecast_run_id,
         "supplier_groups": [{"supplier_id": g.supplier_id, "supplier_name": supplier_names.get(g.supplier_id), "subtotal": s(g.subtotal),
@@ -215,6 +216,8 @@ def build_router(app: FastAPI) -> APIRouter:
             raise HTTPException(422, exc.code) from exc
         out = proposal_json(conn, get_proposal(conn, proposal_id))
         out["warnings"] = res.warnings
+        if res.uncovered:
+            out["uncovered_special_orders"] = [{"order_id": u["order_id"], "qty": u["qty"]} for u in res.uncovered]
         return out
 
     @router.post("/proposals/{proposal_id}/submit")
