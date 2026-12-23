@@ -32,6 +32,7 @@ class State(Enum):
 class Flag(Enum):
     product_inactive = 'product_inactive'
     uncovered = 'uncovered'
+    partly_ordered = 'partly_ordered'
     customer_review = 'customer_review'
 
 
@@ -45,6 +46,9 @@ class Line(BaseModel):
         Field(
             description='Shown to users; the Siweb variant id never leaves the services'
         ),
+    ] = None
+    product_name: Annotated[
+        str | None, Field(description='Catalogue name of the linked product')
     ] = None
     description: Annotated[
         str | None,

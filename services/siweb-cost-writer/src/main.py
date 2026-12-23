@@ -29,7 +29,7 @@ def build_contacts(paths: ContactPaths = CONFIRMED, http: httpx.Client | None = 
 
     engine = create_engine(os.environ["MMI_DATABASE_URL"]) if os.environ.get("MMI_DATABASE_URL") else None
     if os.environ.get("MMI_CUSTOMERS_ENABLED") != "1" or engine is None:
-        return ContactsService(None, engine)  # type: ignore[arg-type]
+        return ContactsService(None, engine)
     base = os.environ["MMI_SIWEB_BASE_URL"].rstrip("/")
     parts = urlsplit(base)
     allow = ContactAllowlist(parts.hostname or "", paths, allow_http=parts.scheme == "http" and bool(os.environ.get("MMI_ALLOW_HTTP")))

@@ -78,6 +78,11 @@ const ProposalsRoute: React.FC<{ userRoles: string[] }> = ({ userRoles }) => {
   return <ProposalsScreen userRoles={userRoles} skuFilter={sku} onClearSku={() => setParams({}, { replace: true })} backAction={backAction} />;
 };
 
+const OrdersRoute: React.FC<{ userRoles: string[] }> = ({ userRoles }) => {
+  const [params] = useSearchParams();
+  return <OrdersScreen userRoles={userRoles} openId={params.get("pedido") ?? undefined} />;
+};
+
 export const App: React.FC = () => {
   const [session, setSession] = useState<UserSession | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
@@ -173,7 +178,7 @@ export const App: React.FC = () => {
         <Route path="calidad" element={<QualityScreen userRoles={userRoles} showLocalReview={features.includes("localLoad")} />} />
         <Route path="propuestas" element={<ProposalsRoute userRoles={userRoles} />} />
         <Route path="escenarios" element={<ScenariosScreen userRoles={userRoles} />} />
-        <Route path="pedidos" element={<OrdersScreen userRoles={userRoles} />} />
+        <Route path="pedidos" element={<OrdersRoute userRoles={userRoles} />} />
         <Route path="costes" element={<CostsScreen userRoles={userRoles} userId={session?.user_id} />} />
         <Route path="proveedores" element={<SuppliersScreen userRoles={userRoles} />} />
         <Route path="importaciones" element={<ImportScreen userRoles={userRoles} />} />

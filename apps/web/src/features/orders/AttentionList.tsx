@@ -34,7 +34,9 @@ export const AttentionList: React.FC<{ onOpen: (orderId: string) => void }> = ({
               onClick={() => onOpen(l.order_id)}
             >
               {t("orders.attention.item", {
-                sku: l.sku ?? t("common.no_sku"),
+                sku: [l.sku ?? t("common.no_sku"), l.product_name]
+                  .filter(Boolean)
+                  .join(" · "),
                 qty: l.qty,
                 reason: t(`orders.attention.reason.${l.reason}`),
               })}

@@ -48,6 +48,15 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 
+class DropQueryString(logging.Filter):
+    """The access log keeps the path only: search text in a query string can be a customer's name, phone or e-mail (AGENTS.md rule 7b)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(a.split("?", 1)[0] if isinstance(a, str) else a for a in record.args)
+        return True
+
+
 def configure_logging(level: int = logging.INFO, stream: Any = None) -> None:
     handler = logging.StreamHandler(stream or sys.stdout)
     handler.setFormatter(JsonFormatter())
@@ -56,3 +65,6 @@ def configure_logging(level: int = logging.INFO, stream: Any = None) -> None:
     root.setLevel(level)
     for noisy in ("azure", "httpx", "httpcore", "urllib3"):     # per-request transport logs bury the markers the alerts query
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, DropQueryString) for f in access.filters):
+        access.addFilter(DropQueryString())

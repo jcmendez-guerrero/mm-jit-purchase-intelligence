@@ -63,6 +63,7 @@ The gateway is `services/api-bff`.
 | `segment_history` | dto | v1 | agent-00 | api-bff, web | draft |
 | `series_export` | dto | v1 | inventory-service | forecast-service | draft |
 | `special_order` | dto | v1 | procurement-service | api-bff, web | frozen |
+| `stock_export` | dto | v1 | inventory-service | procurement-service | frozen |
 | `stocking_setting` | dto | v1 | procurement-service | - | frozen |
 | `supplier` | dto | v1 | procurement-service | - | frozen |
 | `supplier_cost` | dto | v1 | procurement-service | - | frozen |
@@ -89,8 +90,9 @@ The gateway is `services/api-bff`.
 | `GET /api/cost-writes` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/costs` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/criticality` | endpoint | v1 | agent-00 | web | draft |
-| `GET /api/customers/search` | endpoint | v1 | api-bff | web | draft |
-| `GET /api/customers/{ref}` | endpoint | v1 | api-bff | web | draft |
+| `GET /api/customers/search` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/customers/status` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/customers/{ref}` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/dashboard/charts` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/dashboard/drilldown` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/dashboard/export` | endpoint | v1 | agent-00 | web | draft |
@@ -100,8 +102,8 @@ The gateway is `services/api-bff`.
 | `GET /api/dashboard/skus/{sku}` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/dashboard/skus/{sku}/forecast-basis` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/data-quality/import-errors` | endpoint | v1 | agent-00 | web | draft |
-| `GET /api/forecast/products/{sku}/backtest` | endpoint | v1 | api-bff | web | draft |
-| `GET /api/forecast/products/{sku}/explanation` | endpoint | v1 | api-bff | web | draft |
+| `GET /api/forecast/products/{sku}/backtest` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/forecast/products/{sku}/explanation` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/imports` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/imports/jobs` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/imports/mappings` | endpoint | v1 | agent-00 | web | draft |
@@ -109,7 +111,7 @@ The gateway is `services/api-bff`.
 | `GET /api/imports/{dataset_id}/quarantine` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/inventory/skus/{sku}` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/lot-costs` | endpoint | v1 | agent-00 | web | draft |
-| `GET /api/me` | endpoint | v2 | agent-00 | web | draft |
+| `GET /api/me` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/policies/{scope}/{key}` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/policy-audit` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/policy-console` | endpoint | v1 | agent-00 | web | draft |
@@ -121,17 +123,18 @@ The gateway is `services/api-bff`.
 | `GET /api/proposals` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/proposals/{proposal_id}` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/proposals/{proposal_id}/export` | endpoint | v1 | agent-00 | web | draft |
-| `GET /api/quality/portfolio` | endpoint | v1 | api-bff | web | draft |
-| `GET /api/quality/portfolio/products` | endpoint | v1 | api-bff | web | draft |
-| `GET /api/quality/products/{sku}` | endpoint | v1 | api-bff | web | draft |
-| `GET /api/quality/products/{sku}/anomalies` | endpoint | v1 | api-bff | web | draft |
+| `GET /api/quality/portfolio` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/quality/portfolio/products` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/quality/products/{sku}` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/quality/products/{sku}/anomalies` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/scenarios` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/scenarios/{sid}` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/scenarios/{sid}/export` | endpoint | v1 | agent-00 | web | draft |
-| `GET /api/special-orders` | endpoint | v1 | api-bff | web | draft |
-| `GET /api/special-orders/attention` | endpoint | v1 | api-bff | web | draft |
-| `GET /api/special-orders/products` | endpoint | v1 | api-bff | web | draft |
-| `GET /api/special-orders/{order_id}` | endpoint | v1 | api-bff | web | draft |
+| `GET /api/special-orders` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/special-orders/attention` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/special-orders/products` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/special-orders/products/stock` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/special-orders/{order_id}` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/stocking/{sku}` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/suppliers` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/suppliers/review-items` | endpoint | v1 | agent-00 | web | draft |
@@ -141,26 +144,26 @@ The gateway is `services/api-bff`.
 | `GET /healthz` | endpoint | v1 | agent-00 | web | draft |
 | `GET /readyz` | endpoint | v1 | agent-00 | web | draft |
 | `GET /whoami` | endpoint | v1 | agent-00 | web | draft |
-| `PATCH /api/special-orders/{order_id}` | endpoint | v1 | api-bff | web | draft |
+| `PATCH /api/special-orders/{order_id}` | endpoint | v1 | agent-00 | web | draft |
 | `PATCH /api/suppliers/{supplier_id}` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/admin/alerts/{alert_id}/acknowledge` | endpoint | v1 | agent-00 | web | draft |
-| `POST /api/admin/customers/{ref}/erasure` | endpoint | v1 | api-bff | web | draft |
+| `POST /api/admin/customers/{ref}/erasure` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/admin/ops/queue/{kind}/{item_id}/retry` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/admin/rerun/forecast` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/admin/rerun/import/{job_id}` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/admin/rerun/mirror` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/admin/roles/mirror/retry` | endpoint | v1 | agent-00 | web | draft |
-| `POST /api/admin/special-orders/{order_id}/customer` | endpoint | v1 | api-bff | web | draft |
+| `POST /api/admin/special-orders/{order_id}/customer` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/auth/dev-login` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/auth/logout` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/cost-updates` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/cost-writes/{write_id}/approve` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/cost-writes/{write_id}/override` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/costs/import` | endpoint | v1 | agent-00 | web | draft |
-| `POST /api/customers` | endpoint | v1 | api-bff | web | draft |
+| `POST /api/customers` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/data-quality/import-errors/{error_id}/resolve` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/demand-rules/exclusions` | endpoint | v1 | agent-00 | web | draft |
-| `POST /api/forecast/backtests` | endpoint | v1 | api-bff | web | draft |
+| `POST /api/forecast/backtests` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/forecast/runs` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/imports` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/imports/mappings` | endpoint | v1 | agent-00 | web | draft |
@@ -179,14 +182,14 @@ The gateway is `services/api-bff`.
 | `POST /api/proposals/{proposal_id}/approve` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/proposals/{proposal_id}/orders/{supplier_id}/confirm` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/proposals/{proposal_id}/submit` | endpoint | v1 | agent-00 | web | draft |
-| `POST /api/quality/recompute` | endpoint | v1 | api-bff | web | draft |
+| `POST /api/quality/recompute` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/scenarios` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/scenarios/{sid}/promote` | endpoint | v1 | agent-00 | web | draft |
-| `POST /api/special-orders` | endpoint | v1 | api-bff | web | draft |
-| `POST /api/special-orders/{order_id}/cancel` | endpoint | v1 | api-bff | web | draft |
-| `POST /api/special-orders/{order_id}/lines/{line_id}/handed-over` | endpoint | v1 | api-bff | web | draft |
-| `POST /api/special-orders/{order_id}/lines/{line_id}/link` | endpoint | v1 | api-bff | web | draft |
-| `POST /api/special-orders/{order_id}/lines/{line_id}/received` | endpoint | v1 | api-bff | web | draft |
+| `POST /api/special-orders` | endpoint | v1 | agent-00 | web | draft |
+| `POST /api/special-orders/{order_id}/cancel` | endpoint | v1 | agent-00 | web | draft |
+| `POST /api/special-orders/{order_id}/lines/{line_id}/handed-over` | endpoint | v1 | agent-00 | web | draft |
+| `POST /api/special-orders/{order_id}/lines/{line_id}/link` | endpoint | v1 | agent-00 | web | draft |
+| `POST /api/special-orders/{order_id}/lines/{line_id}/received` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/suppliers` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/suppliers/review-items/{item_id}/resolve` | endpoint | v1 | agent-00 | web | draft |
 | `POST /api/suppliers/{supplier_id}/deactivate` | endpoint | v1 | agent-00 | web | draft |
@@ -205,7 +208,7 @@ The gateway is `services/api-bff`.
 | `PUT /api/product-suppliers/{sku}/{supplier_id}/terms` | endpoint | v1 | agent-00 | web | draft |
 | `PUT /api/products/{sku}/criticality` | endpoint | v1 | agent-00 | web | draft |
 | `PUT /api/proposals/{proposal_id}/lines/{line_id}` | endpoint | v1 | agent-00 | web | draft |
-| `PUT /api/quality/products/{sku}/anomalies/{day}` | endpoint | v1 | api-bff | web | draft |
+| `PUT /api/quality/products/{sku}/anomalies/{day}` | endpoint | v1 | agent-00 | web | draft |
 | `PUT /api/stocking/{sku}` | endpoint | v1 | agent-00 | web | draft |
 | `PUT /api/suppliers/{supplier_id}/links/{sku}` | endpoint | v1 | agent-00 | web | draft |
 | `PUT /api/suppliers/{supplier_id}/terms` | endpoint | v1 | agent-00 | web | draft |
@@ -230,6 +233,7 @@ The gateway is `services/api-bff`.
 | `GET /dashboard/freshness` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /dashboard/skus/{sku}` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /export/series` | service_endpoint | v1 | inventory-service | forecast-service | draft |
+| `GET /export/stock` | service_endpoint | v1 | inventory-service | procurement-service | frozen |
 | `GET /forecasts/eligibility` | service_endpoint | v1 | forecast-service | inventory-service | draft |
 | `GET /review` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /skus/{sku}` | service_endpoint | v1 | inventory-service | api-bff | draft |

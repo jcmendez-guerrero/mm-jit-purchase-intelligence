@@ -203,3 +203,30 @@ def test_readiness_ignores_the_gateway_key_in_dev(monkeypatch):
     monkeypatch.setenv("MMI_USER_ISSUER", "mmi-api-bff")
     monkeypatch.delenv("MMI_USER_ISSUER_PUBLIC_KEY", raising=False)
     assert TestClient(create_service_app("demo", validator=None)).get("/readyz").status_code == 200
+
+
+def test_the_real_access_log_never_holds_search_text(capfd):
+    """Feature 022, T066: a query string can be a customer's name, phone or e-mail; the uvicorn access log keeps the path only."""
+    import threading
+    import time
+
+    import httpx
+    import uvicorn
+    from mmi_common.service import create_service_app
+
+    config = uvicorn.Config(lambda: create_service_app("access-log-test"), factory=True, host="127.0.0.1", port=0)
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.02)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        httpx.get(f"http://127.0.0.1:{port}/customers/search", params={"q": "600000111"})
+    finally:
+        server.should_exit = True
+        thread.join(10)
+    captured = capfd.readouterr()
+    logged = captured.out + captured.err
+    assert "/customers/search" in logged and "600000111" not in logged

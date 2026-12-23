@@ -22,6 +22,8 @@ server {
   # API_BFF_URL / API_BFF_HOST are substituted at container start (nginx image templates).
   # Compose: http://api-bff:8000 and api-bff:8000. Azure: the internal https FQDN of api-bff.
   location /api/ {
+    # An upstream error line carries the whole request, query string included; the access log still shows the 502 or 504.
+    error_log /dev/stderr crit;
     proxy_pass ${API_BFF_URL};
     proxy_http_version 1.1;
     proxy_ssl_server_name on;

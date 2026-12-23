@@ -44,3 +44,11 @@ def test_erasure_and_blocked_view_are_admin_only_and_remind_about_siweb(role_sto
     assert r.json() == {"blocked_orders": 2, "siweb_contact": "handle_in_siweb"}
     assert call("POST", "/api/admin/special-orders/o1/customer", headers_for("u", ["viewer", "buyer"]), proc, json={"reason": "legal_claim"}).status_code == 403
     assert call("POST", "/api/admin/special-orders/o1/customer", headers_for("a", ["viewer", "admin"]), proc, json={"reason": "legal_claim"}).status_code == 200
+
+
+def test_a_siweb_outage_keeps_its_own_code_so_staff_know_the_order_can_go_on_without_a_customer(role_store):
+    proc = AsyncMock()
+    for body, expected in (({"detail": "customers_unavailable"}, (503, "customers_unavailable")), ({"detail": "other"}, (502, "downstream_unavailable"))):
+        proc.forward.side_effect = httpx.HTTPStatusError("503", request=httpx.Request("GET", "http://p"), response=httpx.Response(503, json=body))
+        r = call("GET", "/api/customers/search?q=ana", headers_for("u", SHOP), proc)
+        assert (r.status_code, r.json()["detail"]) == expected

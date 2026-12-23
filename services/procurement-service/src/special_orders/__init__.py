@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from db.tables import special_order_lines
+from db.tables import product_refs, proposals, special_order_allocations, special_order_lines
 from sqlalchemy import select
 from sqlalchemy.engine import Connection
 
@@ -37,13 +37,39 @@ class SpecialOrderError(Exception):
         self.code, self.status = code, status
 
 
-def open_special_qty(conn: Connection) -> dict[int, int]:
-    """Units asked for and not yet ordered from a supplier, per variant: what a proposal must add to the calculated need (research R3)."""
+def held_qty(conn: Connection, exclude: str | None = None, week: str | None = None, drafts: bool = True) -> dict[str, int]:
+    """Units per order line that a live proposal already buys and no supplier order covers yet: they are never proposed again (FR-012).
+
+    ``exclude`` leaves one proposal out. ``week`` leaves out that week's submitted proposal, which a new one for the week replaces.
+    """
+    out: dict[str, int] = defaultdict(int)
+    for r in conn.execute(select(special_order_allocations, proposals.c.status, proposals.c.week)
+                          .join(proposals, proposals.c.id == special_order_allocations.c.proposal_id)
+                          .where(special_order_allocations.c.inbound_order_id.is_(None), proposals.c.status != "superseded")).all():
+        if r.proposal_id == exclude or (r.status == "draft" and not drafts) or (r.status == "submitted" and r.week == week):
+            continue
+        out[r.line_id] += int(r.qty)
+    return out
+
+
+def open_special_qty(conn: Connection, week: str | None = None) -> dict[int, int]:
+    """Units a new proposal must add to the calculated need, per variant (research R3): asked for, not ordered from a supplier, and not already in
+    a proposal on its way to one. Units in another draft count, because storing the new proposal moves them. Inactive products are not proposed."""
     out: dict[int, int] = defaultdict(int)
-    rows = conn.execute(select(special_order_lines.c.variant_id, special_order_lines.c.qty, special_order_lines.c.ordered_qty).where(
+    held = held_qty(conn, week=week, drafts=False)
+    rows = conn.execute(select(special_order_lines, product_refs.c.status).outerjoin(product_refs, product_refs.c.variant_id == special_order_lines.c.variant_id).where(
         special_order_lines.c.variant_id.is_not(None), special_order_lines.c.state.in_((PENDING, IN_PROPOSAL)))).all()
     for r in rows:
-        out[int(r.variant_id)] += max(int(r.qty) - int(r.ordered_qty), 0)
+        if r.status != "discontinued":
+            out[int(r.variant_id)] += max(int(r.qty) - int(r.ordered_qty) - held.get(r.id, 0), 0)
+    return {k: v for k, v in out.items() if v > 0}
+
+
+def incoming_special(conn: Connection) -> dict[int, int]:
+    """Units on their way from a supplier for an order: they are not stock for the calculated need."""
+    out: dict[int, int] = defaultdict(int)
+    for r in conn.execute(select(special_order_lines).where(special_order_lines.c.variant_id.is_not(None), special_order_lines.c.state.not_in(FINAL))).all():
+        out[int(r.variant_id)] += max(int(r.ordered_qty) - int(r.received_qty), 0)
     return {k: v for k, v in out.items() if v > 0}
 
 

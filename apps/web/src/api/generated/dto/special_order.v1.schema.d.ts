@@ -29,6 +29,10 @@ export interface SpecialOrder {
        */
       sku?: string | null;
       /**
+       * Catalogue name of the linked product
+       */
+      product_name?: string | null;
+      /**
        * Short product name while the product is not linked to a SKU; not a note
        */
       description?: string | null;
@@ -37,7 +41,7 @@ export interface SpecialOrder {
       ordered_qty?: number;
       received_qty?: number;
       handed_over_qty?: number;
-      flags?: ("product_inactive" | "uncovered" | "customer_review")[];
+      flags?: ("product_inactive" | "uncovered" | "partly_ordered" | "customer_review")[];
     },
     ...{
       id: string;
@@ -46,6 +50,10 @@ export interface SpecialOrder {
        */
       sku?: string | null;
       /**
+       * Catalogue name of the linked product
+       */
+      product_name?: string | null;
+      /**
        * Short product name while the product is not linked to a SKU; not a note
        */
       description?: string | null;
@@ -54,7 +62,7 @@ export interface SpecialOrder {
       ordered_qty?: number;
       received_qty?: number;
       handed_over_qty?: number;
-      flags?: ("product_inactive" | "uncovered" | "customer_review")[];
+      flags?: ("product_inactive" | "uncovered" | "partly_ordered" | "customer_review")[];
     }[]
   ];
 }

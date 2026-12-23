@@ -72,3 +72,16 @@ def test_the_attention_list_is_for_buyers_and_admins(role_store):
     proc.forward.return_value = {"lines": []}
     assert call("GET", "/api/special-orders/attention", headers_for("u", ["shop"]), proc).status_code == 403
     assert call("GET", "/api/special-orders/attention", headers_for("u", ["viewer", "buyer"]), proc).json() == {"lines": []}
+
+
+def test_product_stock_and_customer_status_are_not_taken_for_ids(role_store):
+    proc = AsyncMock()
+    proc.forward.return_value = {"sku": "SYN-1", "stock": None}
+    shop = headers_for("shop-1", ["shop"])
+    assert call("GET", "/api/special-orders/products/stock?sku=SYN-1", shop, proc).status_code == 200
+    assert proc.forward.call_args.args == ("GET", "/special-orders/products/stock") and proc.forward.call_args.kwargs["params"] == {"sku": "SYN-1"}
+    proc.forward.return_value = {"enabled": False}
+    assert call("GET", "/api/customers/status", shop, proc).json() == {"enabled": False}
+    assert proc.forward.call_args.args == ("GET", "/customers/status")
+    for path in ("/api/special-orders/products/stock?sku=SYN-1", "/api/customers/status"):
+        assert call("GET", path, headers_for("v", ["viewer"]), proc).status_code == 403

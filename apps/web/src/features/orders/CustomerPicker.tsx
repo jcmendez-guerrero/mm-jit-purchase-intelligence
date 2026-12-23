@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, CustomerMatch, errorMessage } from "../../api/client";
 import { Button } from "../../ui/Button";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FormField } from "../../ui/FormField";
 
 export interface ChosenCustomer {
@@ -16,21 +17,44 @@ const matchLabel = (m: CustomerMatch) =>
 export const CustomerPicker: React.FC<{
   value: ChosenCustomer | null;
   onChange: (c: ChosenCustomer | null) => void;
-}> = ({ value, onChange }) => {
+  /** Prefix of the field ids, for a second picker on the same page. */
+  id?: string;
+  /** Only find a customer: no creation, and no "optional" wording. */
+  searchOnly?: boolean;
+}> = ({ value, onChange, id = "customer", searchOnly = false }) => {
   const { t } = useTranslation();
   const [q, setQ] = useState("");
   const [matches, setMatches] = useState<CustomerMatch[] | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
+  const [enabled, setEnabled] = useState<boolean | null>(null); // null: not known yet, nothing offered
+  const [reviewing, setReviewing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ name: "", phone: "", email: "" });
   const [duplicates, setDuplicates] = useState<CustomerMatch[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const fail = (err: unknown) => {
-    if (err instanceof ApiError && err.code === "customers_unavailable")
-      setUnavailable(true);
-    setError(errorMessage(err, t("common.error")));
+  useEffect(() => {
+    let alive = true;
+    api.getCustomersStatus().then(
+      (s) => alive && setEnabled(s.enabled),
+      () => alive && setEnabled(true), // unknown: let the person try, a failure is told then
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // A temporary failure keeps the controls and what was typed, so the person can try again.
+  const fail = (err: unknown) => setError(errorMessage(err, t("common.error")));
+  const type = (patch: Partial<typeof form>) => {
+    setForm({ ...form, ...patch });
+    setDuplicates(null); // other data: the answer about duplicates no longer applies
+  };
+  const review = () => {
+    setError(null);
+    if (!form.name.trim() || !(form.phone.trim() || form.email.trim()))
+      setError(t("orders.customer.need_contact"));
+    else setReviewing(true);
   };
   const search = async () => {
     setError(null);
@@ -42,10 +66,6 @@ export const CustomerPicker: React.FC<{
   };
   const create = async (confirmed: boolean) => {
     setError(null);
-    if (!form.name.trim() || !(form.phone.trim() || form.email.trim())) {
-      setError(t("orders.customer.need_contact"));
-      return;
-    }
     setBusy(true);
     try {
       const made = await api.createCustomer({
@@ -62,18 +82,12 @@ export const CustomerPicker: React.FC<{
       if (
         err instanceof ApiError &&
         err.code === "customer_probable_duplicate"
-      ) {
-        setDuplicates(
-          (
-            await api
-              .searchCustomers(form.phone.trim() || form.email.trim())
-              .catch(() => ({ matches: [] }))
-          ).matches,
-        );
-      }
+      )
+        setDuplicates(err.matches ?? []);
       fail(err); // what was typed stays, also after a stale second factor
     } finally {
       setBusy(false);
+      setReviewing(false);
     }
   };
   const pick = (m: CustomerMatch) => {
@@ -95,17 +109,20 @@ export const CustomerPicker: React.FC<{
   }
   return (
     <fieldset className="mmi-fieldset">
-      <legend>{t("orders.customer.title")}</legend>
-      <p>{t("orders.customer.none")}</p>
+      <legend>
+        {t(searchOnly ? "orders.col.customer" : "orders.customer.title")}
+      </legend>
+      {!searchOnly && <p>{t("orders.customer.none")}</p>}
+      {enabled === false && <p>{t("errors.customers_unavailable")}</p>}
       {error && (
         <p role="alert" className="mmi-error">
           {error}
         </p>
       )}
-      {!unavailable && (
+      {enabled && (
         <>
           <FormField
-            id="customer-q"
+            id={`${id}-q`}
             label={t("orders.customer.search")}
             hint={t("orders.customer.search_hint")}
             value={q}
@@ -121,7 +138,13 @@ export const CustomerPicker: React.FC<{
             {t("orders.customer.search_button")}
           </Button>
           {matches && matches.length === 0 && (
-            <p role="status">{t("orders.customer.no_match")}</p>
+            <p role="status">
+              {t(
+                searchOnly
+                  ? "orders.customer.no_match_search"
+                  : "orders.customer.no_match",
+              )}
+            </p>
           )}
           {matches && matches.length > 0 && (
             <ul aria-label={t("orders.customer.results")}>
@@ -134,32 +157,32 @@ export const CustomerPicker: React.FC<{
               ))}
             </ul>
           )}
-          {!creating ? (
+          {searchOnly ? null : !creating ? (
             <Button variant="quiet" small onClick={() => setCreating(true)}>
               {t("orders.customer.new")}
             </Button>
           ) : (
             <div>
               <FormField
-                id="customer-name"
+                id={`${id}-name`}
                 label={t("orders.customer.name")}
                 value={form.name}
-                onChange={(v) => setForm({ ...form, name: v })}
+                onChange={(v) => type({ name: v })}
                 maxLength={120}
               />
               <FormField
-                id="customer-phone"
+                id={`${id}-phone`}
                 label={t("orders.customer.phone")}
                 value={form.phone}
                 inputMode="numeric"
-                onChange={(v) => setForm({ ...form, phone: v })}
+                onChange={(v) => type({ phone: v })}
                 maxLength={30}
               />
               <FormField
-                id="customer-email"
+                id={`${id}-email`}
                 label={t("orders.customer.email")}
                 value={form.email}
-                onChange={(v) => setForm({ ...form, email: v })}
+                onChange={(v) => type({ email: v })}
                 maxLength={120}
               />
               <p role="note" className="mmi-hint">
@@ -176,9 +199,24 @@ export const CustomerPicker: React.FC<{
                   ))}
                 </ul>
               )}
-              <Button small loading={busy} onClick={() => create(false)}>
-                {t("orders.customer.create")}
-              </Button>
+              {!duplicates && (
+                <Button small loading={busy} onClick={review}>
+                  {t("orders.customer.create")}
+                </Button>
+              )}
+              <ConfirmDialog
+                open={reviewing}
+                title={t("orders.customer.confirm_title")}
+                objectLabel={[form.name, form.phone, form.email]
+                  .map((v) => v.trim())
+                  .filter(Boolean)
+                  .join(" · ")}
+                effect={t("orders.customer.confirm_effect")}
+                confirmLabel={t("orders.customer.create")}
+                busy={busy}
+                onCancel={() => setReviewing(false)}
+                onConfirm={() => create(false)}
+              />
               {duplicates && (
                 <Button
                   small

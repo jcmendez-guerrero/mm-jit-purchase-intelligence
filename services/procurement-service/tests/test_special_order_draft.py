@@ -37,8 +37,9 @@ def test_registering_raises_an_existing_line_and_bumps_the_version(api, engine):
     before = _line(engine, pid, 1)
     order = _order(c, ("SYN-1", 2))
     after = _line(engine, pid, 1)
-    assert after.qty >= before.qty + 2 and after.qty % 6 == 0 and after.special_order_qty == 2
-    assert after.explanation["special_orders"] == [{"order_id": order["id"], "qty": 2}]
+    assert before.explanation["need"] == 10 and before.qty == 12
+    assert after.qty == 12 and after.special_order_qty == 2           # 10 + 2 fill the same two packs of 6: rounded once, not twice
+    assert after.explanation["special_orders"] == [{"order_id": order["id"], "qty": 2, "registered_at": after.explanation["special_orders"][0]["registered_at"]}]
     p = c.get(f"/proposals/{pid}", headers=h("viewer")).json()
     assert p["version"] == 2 and p["last_edited_by"] == "user-shop"
     assert order["lines"][0]["state"] == "in_proposal"

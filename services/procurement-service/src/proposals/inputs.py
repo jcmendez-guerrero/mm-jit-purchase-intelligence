@@ -29,7 +29,7 @@ from policies.service import (
     supplier_weekly_budgets,
 )
 from policies.stocking import MONTHLY_CHECK_DAYS, last_order_dates, stocking_map
-from special_orders import open_special_qty, reserved_received
+from special_orders import incoming_special, open_special_qty, reserved_received
 from sqlalchemy import insert, select, update
 from sqlalchemy.engine import Connection
 from suppliers.service import add_review_item
@@ -88,7 +88,7 @@ def refresh_product_refs(conn: Connection, variants: list[dict[str, Any]]) -> in
     for v in variants:
         if v.get("product_id") is None:
             continue
-        values = {"product_id": int(v["product_id"]), "sku": v.get("sku"), "name": v.get("name")}
+        values = {"product_id": int(v["product_id"]), "sku": v.get("sku"), "name": v.get("name"), "status": v.get("status") or "active"}
         if conn.execute(select(product_refs.c.variant_id).where(product_refs.c.variant_id == v["variant_id"])).first() is None:
             conn.execute(insert(product_refs).values(variant_id=int(v["variant_id"]), **values))
         else:
@@ -139,7 +139,16 @@ class InputsProvider:
         stocking = stocking_map(conn)
         overrides = effective_overrides(conn)
         last_bought = last_order_dates(conn)
-        special, reserved = open_special_qty(conn), reserved_received(conn)      # feature 022
+        year, week, _ = today.isocalendar()
+        special, reserved = open_special_qty(conn, f"{year}-W{week:02d}"), reserved_received(conn)      # feature 022
+        for vid, units in incoming_special(conn).items():                        # units on their way for a customer do not cover the normal need
+            rest = []
+            for qty, eta in inbound.get(vid, []):
+                used = min(units, qty)
+                units -= used
+                if qty > used:
+                    rest.append((qty - used, eta))
+            inbound[vid] = rest
         policy_versions: dict[str, Any] = {}
         used_suppliers: set[str] = set()
         overrides_used: dict[str, dict[str, int]] = {}

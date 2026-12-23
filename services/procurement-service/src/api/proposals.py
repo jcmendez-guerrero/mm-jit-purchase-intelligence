@@ -217,7 +217,7 @@ def build_router(app: FastAPI) -> APIRouter:
         out = proposal_json(conn, get_proposal(conn, proposal_id))
         out["warnings"] = res.warnings
         if res.uncovered:
-            out["uncovered_special_orders"] = [{"order_id": u["order_id"], "qty": u["qty"]} for u in res.uncovered]
+            out["uncovered_special_orders"] = [{"order_id": u["order_id"], "qty": u["qty"], "registered_at": u["registered_at"]} for u in res.uncovered]
         return out
 
     @router.post("/proposals/{proposal_id}/submit")

@@ -133,6 +133,13 @@ def edit_line(conn: Connection, proposal_id: str, variant_id: int, expected_vers
     audit(conn, actor, "proposal.line_edited", "proposal", proposal_id,
           before={"variant_id": variant_id, "qty": line.qty, "supplier_id": line.supplier_id, "version": p.version},
           after={"variant_id": variant_id, "qty": new_qty, "supplier_id": new_supplier, "version": new_version, "status": status}, now=now)
+    if p.status == "submitted":                                        # feature 022: orders registered or changed since the submission
+        from special_orders.draft_sync import sync_draft
+
+        sync_draft(conn, proposal_id, now)
+        new_version = int(conn.execute(select(proposals.c.version).where(proposals.c.id == proposal_id)).scalar_one())
+        line = conn.execute(select(proposal_lines).where(proposal_lines.c.id == line.id)).one()
+        new_qty = int(line.qty)
     gone: list[dict[str, Any]] = []
     if int(line.special_order_qty or 0) > new_qty:
         from special_orders.states import uncovered  # released only at approval; the buyer is warned now (FR-011)

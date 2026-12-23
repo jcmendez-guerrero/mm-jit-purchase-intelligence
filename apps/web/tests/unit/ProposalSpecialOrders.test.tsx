@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, Proposal, ProposalLine } from "../../src/api/client";
 import { AttentionList } from "../../src/features/orders/AttentionList";
@@ -12,7 +13,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const ORDERS = [{ order_id: "aaaa1111-0000-4000-8000-000000000000", qty: 2 }, { order_id: "bbbb2222-0000-4000-8000-000000000000", qty: 1 }];
+const ORDERS = [{ order_id: "aaaa1111-0000-4000-8000-000000000000", qty: 2, registered_at: "2026-11-02T10:00:00Z" }, { order_id: "bbbb2222-0000-4000-8000-000000000000", qty: 1, registered_at: "2026-11-03T10:00:00Z" }];
 const line = (): ProposalLine => ({
   id: "l1", sku: "SYN-001", product_name: "Producto Sintético", supplier_id: "s1", supplier_name: "Proveedor A", qty: 12, special_order_qty: 3,
   unit_cost_with_recargo: "10.0000", line_total: "120.0000", risk: "low", confidence: "high", manual_override: false, topup: false, constraints_applied: [],
@@ -32,9 +33,10 @@ const proposal = (over: Partial<Proposal> = {}): Proposal => ({
 
 describe("special orders in the purchase proposal (feature 022, US4)", () => {
   it("lists the orders and quantities behind a line", () => {
-    render(<ProposalLineExplanation line={line()} />);
+    render(<MemoryRouter><ProposalLineExplanation line={line()} canOpenOrders /></MemoryRouter>);
     const list = screen.getByRole("list", { name: "Pedidos de clientes en esta línea" });
-    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Pedido aaaa1111: 2 uds.", "Pedido bbbb2222: 1 uds."]);
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Pedido del 02/11/2026 · SYN-001: 2 uds.", "Pedido del 03/11/2026 · SYN-001: 1 uds."]);
+    expect(within(list).getAllByRole("link")[0]!.getAttribute("href")).toBe(`/pedidos?pedido=${ORDERS[0]!.order_id}`);
   });
 
   it("warns which orders a reduction leaves uncovered", async () => {
@@ -44,17 +46,19 @@ describe("special orders in the purchase proposal (feature 022, US4)", () => {
     render(<ProposalsScreen userRoles={["viewer", "buyer"]} />);
     fireEvent.change(await screen.findByLabelText("Cantidad para Producto Sintético"), { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar cantidad" }));
-    expect((await screen.findByText(/ya no cubre estos pedidos/)).textContent).toContain("Pedido bbbb2222: 1 uds.");
+    expect((await screen.findByText(/ya no cubre todos los pedidos/)).textContent).toContain("Pedido del 03/11/2026 · SYN-001: 1 uds.");
   });
 
   it("shows the attention list with its reasons and opens an order", async () => {
     vi.spyOn(api, "getOrderAttention").mockResolvedValue({ lines: [
       { order_id: "o1", line_id: "x1", sku: null, qty: 1, reason: "pending_link" },
-      { order_id: "o2", line_id: "x2", sku: "SYN-003", qty: 3, reason: "no_supplier_or_cost" },
+      { order_id: "o2", line_id: "x2", sku: "SYN-003", product_name: "Champú sintético", qty: 3, reason: "no_supplier_or_cost" },
+      { order_id: "o3", line_id: "x3", sku: "SYN-004", qty: 2, reason: "no_customer" },
     ] });
     const open = vi.fn();
     render(<AttentionList onOpen={open} />);
-    fireEvent.click(await screen.findByRole("button", { name: /SYN-003 · 3 uds\. · Sin proveedor o sin coste/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /SYN-003 · Champú sintético · 3 uds\. · Sin proveedor o sin coste/ }));
+    expect(screen.getByText(/estas unidades no tienen cliente/)).toBeTruthy();
     expect(screen.getByText(/Sin SKU: hay que vincular el producto/)).toBeTruthy();
     expect(open).toHaveBeenCalledWith("o2");
   });

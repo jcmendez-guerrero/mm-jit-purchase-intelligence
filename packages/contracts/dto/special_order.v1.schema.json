@@ -91,6 +91,13 @@
             ],
             "description": "Shown to users; the Siweb variant id never leaves the services"
           },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Catalogue name of the linked product"
+          },
           "description": {
             "type": [
               "string",
@@ -132,6 +139,7 @@
               "enum": [
                 "product_inactive",
                 "uncovered",
+                "partly_ordered",
                 "customer_review"
               ]
             },

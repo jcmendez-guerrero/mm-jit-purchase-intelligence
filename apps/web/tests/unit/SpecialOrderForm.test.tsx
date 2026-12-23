@@ -116,6 +116,34 @@ describe("SpecialOrderForm", () => {
     expect(typeof create.mock.calls[0]![1]).toBe("string");
   });
 
+  it("shows the stock before saving, and says when the order waits for the next proposal (T071, T085)", async () => {
+    vi.spyOn(api, "searchOrderProducts").mockResolvedValue({
+      products: [{ sku: "SYN-1", name: "Pienso sintético" }],
+    });
+    vi.spyOn(api, "getOrderProductStock").mockResolvedValue({
+      sku: "SYN-1",
+      stock: { available: 7, as_of: "2026-11-08" },
+    });
+    const create = vi.spyOn(api, "createSpecialOrder").mockResolvedValue({
+      ...ORDER,
+      lines: [{ ...ORDER.lines[0]!, state: "pending" }],
+    });
+    render(<SpecialOrderForm />);
+    fireEvent.change(screen.getByLabelText("Buscar producto"), {
+      target: { value: "pien" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Elegir SYN-1/ }));
+    expect(
+      await screen.findByText(/disponibles 7 a 08\/11\/2026/),
+    ).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Registrar pedido" }));
+    expect(
+      await screen.findByText(/Entrará en la siguiente propuesta/),
+    ).toBeTruthy();
+  });
+
   it("warns against customer or health data for a product not in the catalogue and refuses a bad quantity", async () => {
     const create = vi.spyOn(api, "createSpecialOrder");
     render(<SpecialOrderForm />);

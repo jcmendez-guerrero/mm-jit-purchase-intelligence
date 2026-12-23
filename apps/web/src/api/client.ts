@@ -695,6 +695,8 @@ export class ApiError extends Error {
     public readonly currentVersion?: number,
     /** Columns the loader found missing in an export file (local load only). */
     public readonly missing?: string[],
+    /** Customers that may be the same person (customer_probable_duplicate), masked by the gateway. */
+    public readonly matches?: CustomerMatch[],
   ) {
     super(code);
     this.name = "ApiError";
@@ -1054,7 +1056,7 @@ export interface ProposalExplanation {
   policy_applied?: Record<string, { source: string; revision: number } | string>;
   /** Feature 022: units asked for by customer special orders, and the orders they come from (no customer data). */
   special_qty?: number;
-  special_orders?: Array<{ order_id: string; qty: number }>;
+  special_orders?: CoveredOrder[];
   terms?: {
     supplier_version: number | null;
     override_version: number | null;
@@ -1122,7 +1124,7 @@ export interface Proposal extends Omit<ProposalSummary, "updated_at"> {
   approval: { approver: string; decision: string; version: number; valid: boolean } | null;
   warnings?: string[];
   /** Feature 022 (FR-011): after a line edit, the special orders the line no longer covers, newest first. */
-  uncovered_special_orders?: Array<{ order_id: string; qty: number }>;
+  uncovered_special_orders?: CoveredOrder[];
   /** Needed variants the plan could not source (FR-014): shown to the buyer, never dropped silently. */
   review_notes?: Array<{ code: string; sku: string | null; product_name: string | null }>;
   flags?: ProposalFlags | null;
@@ -1231,7 +1233,8 @@ export class ApiClient {
       const current = (err as { current_version?: unknown }).current_version;
       const missing = (err as { missing?: unknown }).missing;
       throw new ApiError(response.status, code, typeof current === "number" ? current : undefined,
-        Array.isArray(missing) ? missing.filter((m): m is string => typeof m === "string") : undefined);
+        Array.isArray(missing) ? missing.filter((m): m is string => typeof m === "string") : undefined,
+        Array.isArray((err as { matches?: unknown }).matches) ? (err as { matches: CustomerMatch[] }).matches : undefined);
     }
 
     if (response.status === 204) {
@@ -1741,6 +1744,10 @@ export class ApiClient {
     return this.request(`/special-orders/products?${new URLSearchParams({ q })}`);
   }
 
+  async getOrderProductStock(sku: string): Promise<{ sku: string; stock: StockFigure | null }> {
+    return this.request(`/special-orders/products/stock?${new URLSearchParams({ sku })}`);
+  }
+
   async getSpecialOrders(filters: { state?: string; q?: string; page?: number } = {}): Promise<{ orders: SpecialOrderSummary[]; total: number; page: number }> {
     const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString();
     return this.request(`/special-orders${q ? `?${q}` : ""}`);
@@ -1763,12 +1770,25 @@ export class ApiClient {
     return this.request(`/customers/search?${new URLSearchParams({ q })}`);
   }
 
+  async getCustomersStatus(): Promise<{ enabled: boolean }> {
+    return this.request("/customers/status");
+  }
+
+  /** Read from Siweb for this moment only: never keep the answer. */
+  async getCustomerContact(ref: number): Promise<{ customer_ref: number; name: string; phone: string | null; email: string | null }> {
+    return this.request(`/customers/${ref}`);
+  }
+
+  async getBlockedCustomer(orderId: string, reason: "legal_claim" | "authority_request"): Promise<{ customer_ref: number | null; customer_name: string | null }> {
+    return this.request(`/admin/special-orders/${encodeURIComponent(orderId)}/customer`, { method: "POST", body: JSON.stringify({ reason }) });
+  }
+
   async createCustomer(body: { name: string; phone?: string; email?: string; confirm_no_duplicate?: boolean }): Promise<{ customer_ref: number; name: string }> {
     return this.request("/customers", { method: "POST", body: JSON.stringify(body) });
   }
 
-  async linkOrderCustomer(id: string, version: number, customerRef: number): Promise<SpecialOrder> {
-    return this.request<SpecialOrder>(`/special-orders/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ version, customer_ref: customerRef }) });
+  async editSpecialOrder(id: string, body: { version: number; customer_ref?: number; quantities?: Record<string, number>; date_needed?: string }): Promise<SpecialOrder> {
+    return this.request<SpecialOrder>(`/special-orders/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) });
   }
 
   async eraseCustomer(ref: number): Promise<{ blocked_orders: number }> {
@@ -1911,9 +1931,14 @@ export const api = new ApiClient();
 
 /** Feature 022: a customer special order as the gateway returns it (special_order.v1); SKUs only, never Siweb ids. */
 export type SpecialOrderLineState = "pending_link" | "pending" | "in_proposal" | "ordered" | "received" | "handed_over" | "cancelled";
+export interface StockFigure {
+  available: number;
+  as_of: string | null;
+}
 export interface SpecialOrderLine {
   id: string;
   sku: string | null;
+  product_name?: string | null;
   description: string | null;
   qty: number;
   state: SpecialOrderLineState;
@@ -1921,7 +1946,7 @@ export interface SpecialOrderLine {
   received_qty: number;
   handed_over_qty: number;
   flags: string[];
-  stock?: { available: number; as_of: string | null } | null;
+  stock?: StockFigure | null;
 }
 export interface SpecialOrder {
   id: string;
@@ -1935,13 +1960,20 @@ export interface SpecialOrder {
   closed_at?: string | null;
   lines: SpecialOrderLine[];
 }
+/** Feature 022: units of a proposal line that belong to one customer order. */
+export interface CoveredOrder {
+  order_id: string;
+  qty: number;
+  registered_at?: string;
+}
 /** Feature 022 (FR-010): an open special-order line the buyer must act on. */
 export interface AttentionLine {
   order_id: string;
   line_id: string;
   sku: string | null;
+  product_name?: string | null;
   qty: number;
-  reason: "pending_link" | "no_supplier_or_cost" | "uncovered";
+  reason: "pending_link" | "no_supplier_or_cost" | "product_inactive" | "uncovered" | "no_customer";
 }
 /** customer_match.v1: a Siweb customer found by name, phone or e-mail; phone and e-mail are masked. */
 export interface CustomerMatch {

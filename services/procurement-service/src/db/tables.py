@@ -136,6 +136,7 @@ product_refs = Table(
     Column("vat_source", String(20)),
     Column("sku", String(60)),                               # catalogue attributes for exports only; never a key
     Column("name", String(200)),
+    Column("status", String(12), nullable=False, default="active", server_default="active"),   # active / discontinued, as inventory-service reports it
 )
 audit_events = Table(
     "audit_events", metadata,

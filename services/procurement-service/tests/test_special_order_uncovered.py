@@ -20,7 +20,7 @@ def test_a_reduction_names_the_newest_orders_and_approval_releases_them(api, eng
     r = c.patch(f"/proposals/{pid}/lines/{line.id}", json={"qty": 6}, headers=h("buyer", **{"If-Match": str(version)}))
     assert r.status_code == 200, r.text
     assert "uncovered_special_orders" in r.json()["warnings"]
-    assert r.json()["uncovered_special_orders"] == [{"order_id": new["id"], "qty": 2}]
+    assert [(u["order_id"], u["qty"]) for u in r.json()["uncovered_special_orders"]] == [(new["id"], 2)]
     approve_flow(c, pid)
     with engine.connect() as conn:
         alloc = {a.line_id: a.qty for a in conn.execute(select(special_order_allocations)).all()}

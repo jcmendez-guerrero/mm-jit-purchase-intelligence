@@ -10,9 +10,17 @@ from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from special_orders import SpecialOrderError, customers, reserved_received
-from special_orders.orders import NewLine, create_order, edit_order, get_order, order_json
+from special_orders.orders import NewLine, create_order, edit_order, get_order, order_json, resolve_sku
 from special_orders.retention import admin_view, erase_customer
-from special_orders.states import attention, cancel, hand_over, link_line, list_orders, mark_received
+from special_orders.states import (
+    attention,
+    cancel,
+    flag_missing_customer,
+    hand_over,
+    link_line,
+    list_orders,
+    mark_received,
+)
 from sqlalchemy import func, select
 from sqlalchemy.engine import Connection, Engine
 
@@ -130,6 +138,15 @@ def build_router(app: FastAPI) -> APIRouter:
                             .order_by(product_refs.c.sku).limit(20)).all()
         return {"products": [{"sku": r.sku, "name": r.name} for r in rows]}
 
+    @router.get("/special-orders/products/stock")
+    def product_stock(sku: str = Query(min_length=1, max_length=60), conn: Connection = Depends(conn_dep), _p: Any = Depends(order_role)) -> dict[str, Any]:
+        """FR-005: the stock of the chosen product and its date, before the order is saved. Null when it cannot be read now."""
+        try:
+            vid = resolve_sku(conn, sku)
+        except SpecialOrderError as exc:
+            raise fail(exc) from exc
+        return {"sku": sku.strip(), "stock": _stock(app, conn, {vid}).get(vid)}
+
     @router.get("/special-orders")
     def listing(state: str | None = Query(default=None, pattern="^(pending_link|pending|in_proposal|ordered|received|handed_over|cancelled)$"),
                 q: str | None = Query(default=None, max_length=60), page: int = Query(default=1, ge=1, le=10_000),
@@ -189,11 +206,18 @@ def build_router(app: FastAPI) -> APIRouter:
         except SpecialOrderError as exc:
             raise fail(exc) from exc
 
+    @router.get("/customers/status")
+    def customer_status(_p: Any = Depends(order_role)) -> dict[str, bool]:
+        return {"enabled": contacts() is not None}                  # the screen offers customers only when they can be used
+
     @router.get("/customers/{ref}")
-    def customer_detail(ref: int, _p: Any = Depends(order_role)) -> dict[str, Any]:
+    def customer_detail(ref: int, engine: Engine = Depends(get_engine), principal: Any = Depends(order_role)) -> dict[str, Any]:
         try:
             return customers.detail(contacts(), ref)                # phone and e-mail for this answer only; never stored
         except SpecialOrderError as exc:
+            if exc.code == "unknown_customer":
+                with engine.begin() as conn:                        # its own transaction: the refusal below must not undo it
+                    flag_missing_customer(conn, ref, principal.subject)
             raise fail(exc) from exc
 
     @router.post("/customers", status_code=201)

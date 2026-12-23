@@ -1,6 +1,6 @@
 {
   "matrix_version": 1,
-  "generated_at": "2026-12-22T08:26:57Z",
+  "generated_at": "2026-12-23T12:27:57Z",
   "schema_ownership": {
     "siweb-connector": "integration",
     "inventory-service": "inventory",
@@ -47,6 +47,18 @@
       "schema_path": "dto/cost_write.v1.schema.json",
       "owner": "procurement-service",
       "consumers": [],
+      "status": "frozen"
+    },
+    {
+      "name": "customer_match",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/customer_match.v1.schema.json",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
       "status": "frozen"
     },
     {
@@ -454,6 +466,29 @@
       "status": "draft"
     },
     {
+      "name": "special_order",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/special_order.v1.schema.json",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "frozen"
+    },
+    {
+      "name": "stock_export",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/stock_export.v1.schema.json",
+      "owner": "inventory-service",
+      "consumers": [
+        "procurement-service"
+      ],
+      "status": "frozen"
+    },
+    {
       "name": "stocking_setting",
       "kind": "dto",
       "version": 1,
@@ -499,15 +534,6 @@
       "status": "frozen"
     },
     {
-      "name": "variant",
-      "kind": "dto",
-      "version": 1,
-      "schema_path": "dto/variant.v1.schema.json",
-      "owner": "agent-00",
-      "consumers": [],
-      "status": "frozen"
-    },
-    {
       "name": "user_token",
       "kind": "dto",
       "version": 1,
@@ -520,6 +546,15 @@
         "procurement-service"
       ],
       "status": "draft"
+    },
+    {
+      "name": "variant",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/variant.v1.schema.json",
+      "owner": "agent-00",
+      "consumers": [],
+      "status": "frozen"
     },
     {
       "name": "envelope",
@@ -675,37 +710,17 @@
       "status": "frozen"
     },
     {
-      "name": "POST /api/admin/rerun/forecast",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "agent-00",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "POST /api/admin/rerun/import/{job_id}",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "agent-00",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "POST /api/admin/rerun/mirror",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "agent-00",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
       "name": "GET /api/admin/alerts",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/admin/alerts/{alert_id}/acknowledge",
       "kind": "endpoint",
       "version": 1,
       "owner": "agent-00",
@@ -745,37 +760,17 @@
       "status": "draft"
     },
     {
+      "name": "POST /api/admin/customers/{ref}/erasure",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
       "name": "GET /api/admin/ops/queue",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "agent-00",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/admin/ops/settings",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "agent-00",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/admin/ops/summary",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "agent-00",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "POST /api/admin/alerts/{alert_id}/acknowledge",
       "kind": "endpoint",
       "version": 1,
       "owner": "agent-00",
@@ -795,7 +790,57 @@
       "status": "draft"
     },
     {
+      "name": "GET /api/admin/ops/settings",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
       "name": "PUT /api/admin/ops/settings",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/admin/ops/summary",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/admin/rerun/forecast",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/admin/rerun/import/{job_id}",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/admin/rerun/mirror",
       "kind": "endpoint",
       "version": 1,
       "owner": "agent-00",
@@ -836,6 +881,16 @@
     },
     {
       "name": "PUT /api/admin/roles/{user_id}",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/admin/special-orders/{order_id}/customer",
       "kind": "endpoint",
       "version": 1,
       "owner": "agent-00",
@@ -1005,6 +1060,46 @@
       "status": "draft"
     },
     {
+      "name": "POST /api/customers",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/customers/search",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/customers/status",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/customers/{ref}",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
       "name": "GET /api/dashboard/charts",
       "kind": "endpoint",
       "version": 1,
@@ -1126,6 +1221,36 @@
     },
     {
       "name": "PUT /api/demand-rules/rules/{rule}",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/forecast/backtests",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/forecast/products/{sku}/backtest",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/forecast/products/{sku}/explanation",
       "kind": "endpoint",
       "version": 1,
       "owner": "agent-00",
@@ -1307,7 +1432,7 @@
     {
       "name": "GET /api/me",
       "kind": "endpoint",
-      "version": 2,
+      "version": 1,
       "owner": "agent-00",
       "consumers": [
         "web"
@@ -1345,16 +1470,6 @@
       "status": "draft"
     },
     {
-      "name": "POST /api/policies/{scope}/{key}/preview",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "agent-00",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
       "name": "DELETE /api/policies/{scope}/{key}",
       "kind": "endpoint",
       "version": 1,
@@ -1365,7 +1480,7 @@
       "status": "draft"
     },
     {
-      "name": "GET /api/products/{sku}/segment-history",
+      "name": "POST /api/policies/{scope}/{key}/preview",
       "kind": "endpoint",
       "version": 1,
       "owner": "agent-00",
@@ -1376,16 +1491,6 @@
     },
     {
       "name": "GET /api/policy-audit",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "agent-00",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/products/{sku}/effective-policy",
       "kind": "endpoint",
       "version": 1,
       "owner": "agent-00",
@@ -1495,6 +1600,26 @@
       "status": "draft"
     },
     {
+      "name": "GET /api/products/{sku}/effective-policy",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/products/{sku}/segment-history",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
       "name": "GET /api/proposals",
       "kind": "endpoint",
       "version": 1,
@@ -1565,6 +1690,66 @@
       "status": "draft"
     },
     {
+      "name": "GET /api/quality/portfolio",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/quality/portfolio/products",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/quality/products/{sku}",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/quality/products/{sku}/anomalies",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "PUT /api/quality/products/{sku}/anomalies/{day}",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/quality/recompute",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
       "name": "GET /api/scenarios",
       "kind": "endpoint",
       "version": 1,
@@ -1606,6 +1791,116 @@
     },
     {
       "name": "POST /api/scenarios/{sid}/promote",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/special-orders",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/special-orders",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/special-orders/attention",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/special-orders/products",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/special-orders/products/stock",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/special-orders/{order_id}",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "PATCH /api/special-orders/{order_id}",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/special-orders/{order_id}/cancel",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/special-orders/{order_id}/lines/{line_id}/handed-over",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/special-orders/{order_id}/lines/{line_id}/link",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "POST /api/special-orders/{order_id}/lines/{line_id}/received",
       "kind": "endpoint",
       "version": 1,
       "owner": "agent-00",
@@ -1825,16 +2120,6 @@
       "status": "draft"
     },
     {
-      "name": "GET /api/quality/products/{sku}",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
       "name": "GET /dashboard/skus/{sku}",
       "kind": "service_endpoint",
       "version": 1,
@@ -1842,16 +2127,6 @@
       "owner": "inventory-service",
       "consumers": [
         "api-bff"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/quality/products/{sku}/anomalies",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
       ],
       "status": "draft"
     },
@@ -1867,16 +2142,6 @@
       "status": "draft"
     },
     {
-      "name": "PUT /api/quality/products/{sku}/anomalies/{day}",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
       "name": "GET /dashboard/freshness",
       "kind": "service_endpoint",
       "version": 1,
@@ -1884,16 +2149,6 @@
       "owner": "inventory-service",
       "consumers": [
         "api-bff"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "POST /api/quality/recompute",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
       ],
       "status": "draft"
     },
@@ -1909,16 +2164,6 @@
       "status": "draft"
     },
     {
-      "name": "GET /api/forecast/products/{sku}/explanation",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
       "name": "GET /dashboard/export",
       "kind": "service_endpoint",
       "version": 1,
@@ -1929,52 +2174,12 @@
       "status": "draft"
     },
     {
-      "name": "POST /api/forecast/backtests",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
       "name": "GET /skus/{sku}/variant",
       "kind": "service_endpoint",
       "version": 1,
       "owner": "inventory-service",
       "consumers": [
         "api-bff"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/forecast/products/{sku}/backtest",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/quality/portfolio",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/quality/portfolio/products",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
       ],
       "status": "draft"
     },
@@ -2022,178 +2227,15 @@
       "status": "draft"
     },
     {
-      "name": "customer_match",
-      "kind": "dto",
+      "name": "GET /export/stock",
+      "kind": "service_endpoint",
       "version": 1,
-      "schema_path": "dto/customer_match.v1.schema.json",
-      "owner": "procurement-service",
+      "response": "stock_export.v1",
+      "owner": "inventory-service",
       "consumers": [
-        "api-bff",
-        "web"
+        "procurement-service"
       ],
       "status": "frozen"
-    },
-    {
-      "name": "special_order",
-      "kind": "dto",
-      "version": 1,
-      "schema_path": "dto/special_order.v1.schema.json",
-      "owner": "procurement-service",
-      "consumers": [
-        "api-bff",
-        "web"
-      ],
-      "status": "frozen"
-    },
-    {
-      "name": "POST /api/admin/customers/{ref}/erasure",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "POST /api/admin/special-orders/{order_id}/customer",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "POST /api/customers",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/customers/search",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/customers/{ref}",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/special-orders",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "POST /api/special-orders",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/special-orders/attention",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/special-orders/products",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "GET /api/special-orders/{order_id}",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "PATCH /api/special-orders/{order_id}",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "POST /api/special-orders/{order_id}/cancel",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "POST /api/special-orders/{order_id}/lines/{line_id}/handed-over",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "POST /api/special-orders/{order_id}/lines/{line_id}/link",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
-      "name": "POST /api/special-orders/{order_id}/lines/{line_id}/received",
-      "kind": "endpoint",
-      "version": 1,
-      "owner": "api-bff",
-      "consumers": [
-        "web"
-      ],
-      "status": "draft"
     }
   ]
 }

@@ -4,10 +4,11 @@ import type { ProposalLine } from "../../api/client";
 import { formatCurrencyEUR, formatDate, formatNumber } from "../../i18n/formatters";
 import { Button } from "../../ui/Button";
 import { ExplanationPanel } from "../quality/ExplanationPanel";
+import { OrderLink } from "./OrderLink";
 import { specialSplit } from "./proposalModel";
 
 /** Structured, Spanish-rendered reasoning for one line: quantity, supplier choice, saved terms and ERP conflicts. */
-export const ProposalLineExplanation: React.FC<{ line: ProposalLine }> = ({ line }) => {
+export const ProposalLineExplanation: React.FC<{ line: ProposalLine; canOpenOrders?: boolean }> = ({ line, canOpenOrders = false }) => {
   const { t } = useTranslation();
   const [detail, setDetail] = useState(false);
   const e = line.explanation;
@@ -37,7 +38,7 @@ export const ProposalLineExplanation: React.FC<{ line: ProposalLine }> = ({ line
       {split && (e.special_orders ?? []).length > 0 && (
         <ul aria-label={t("proposals.why.special_orders")}>
           {(e.special_orders ?? []).map((o) => (
-            <li key={o.order_id}>{t("proposals.why.special_order", { order: o.order_id.slice(0, 8), qty: o.qty })}</li>
+            <li key={o.order_id}><OrderLink order={o} sku={line.sku} canOpen={canOpenOrders} /></li>
           ))}
         </ul>
       )}

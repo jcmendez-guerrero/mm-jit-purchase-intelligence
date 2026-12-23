@@ -237,7 +237,8 @@ def store(conn: Connection, draft: Draft, created_by: str, week: str, budget: De
             return str(p.id)
     if any(p.status in ("approved", "exported") for p in existing):
         raise ProposalConflictError("this week already has an approved proposal")
-    pid = str(uuid.uuid5(NAMESPACE, f"{week}:{draft.inputs_hash}"))
+    again = len(conn.execute(select(proposals.c.id).where(proposals.c.week == week, proposals.c.inputs_hash == draft.inputs_hash)).all())
+    pid = str(uuid.uuid5(NAMESPACE, f"{week}:{draft.inputs_hash}" + (f":{again}" if again else "")))      # the same inputs return after a replaced proposal (an order added, then cancelled)
     for p in existing:
         conn.execute(update(proposals).where(proposals.c.id == p.id).values(status="superseded", updated_at=now))
         audit(conn, created_by, "proposal.superseded", "proposal", str(p.id), before={"status": p.status}, after={"by": pid}, now=now)
@@ -262,9 +263,8 @@ def store(conn: Connection, draft: Draft, created_by: str, week: str, budget: De
         conn.execute(insert(supplier_order_groups).values(
             proposal_id=pid, supplier_id=g.supplier_id, subtotal=g.subtotal, delivery_charge=g.delivery_charge, total_cost=g.total, expected_delivery_date=g.expected_delivery,
             minimum_status=g.minimum_status, free_delivery=g.free_delivery, shortfall_options=list(g.options), discount=g.discount))
-    if any(ln.special_qty for ln in draft.lines):
-        from special_orders.draft_sync import allocate_on_store
+    from special_orders.draft_sync import allocate_on_store
 
-        allocate_on_store(conn, pid, now, created_by)       # feature 022: which orders each line covers (no customer data)
+    allocate_on_store(conn, pid, now, created_by)           # feature 022: which orders each line covers (no customer data)
     audit(conn, created_by, "proposal.generated", "proposal", pid, after={"week": week, "lines": len(draft.lines), "inputs_hash": draft.inputs_hash}, now=now)
     return pid

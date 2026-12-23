@@ -104,6 +104,8 @@ async def downstream_status(_: Request, exc: httpx.HTTPStatusError) -> JSONRespo
         if status == 412 and isinstance(current, int) and not isinstance(current, bool):
             body["current_version"] = current              # a stale editor learns which version is in force
         return JSONResponse(body, status_code=status)
+    if status == 503 and exc.response.headers.get("content-type", "").startswith("application/json") and exc.response.text.replace(" ", "") == '{"detail":"customers_unavailable"}':
+        return JSONResponse({"detail": "customers_unavailable"}, status_code=503)      # feature 022: only the customer lookup is out; the order can be saved without one
     return JSONResponse({"detail": "downstream_unavailable"}, status_code=502)
 
 

@@ -63,6 +63,12 @@ async def products(q: str = Query(min_length=2, max_length=60), session: Session
     return await proc.forward("GET", "/special-orders/products", params={"q": q}, user_id=session.user_id, roles=session.roles)
 
 
+@router.get("/products/stock")
+async def product_stock(sku: str = Query(min_length=1, max_length=60), session: SessionData = Depends(require_roles(*ORDER_ROLES)),
+                        proc: ProcurementClient = Depends(get_procurement_client)) -> Any:
+    return await proc.forward("GET", "/special-orders/products/stock", params={"sku": sku}, user_id=session.user_id, roles=session.roles)
+
+
 @router.get("/{order_id}")
 async def read(order_id: str, session: SessionData = Depends(require_roles(*ORDER_ROLES)), proc: ProcurementClient = Depends(get_procurement_client)) -> Any:
     return await proc.forward("GET", f"/special-orders/{order_id}", user_id=session.user_id, roles=session.roles)
@@ -81,6 +87,11 @@ customers_router = APIRouter()
 async def customer_search(q: str = Query(min_length=2, max_length=80), session: SessionData = Depends(require_roles(*ORDER_ROLES)),
                           proc: ProcurementClient = Depends(get_procurement_client)) -> Any:
     return await proc.forward("GET", "/customers/search", params={"q": q}, user_id=session.user_id, roles=session.roles)
+
+
+@customers_router.get("/customers/status")
+async def customer_status(session: SessionData = Depends(require_roles(*ORDER_ROLES)), proc: ProcurementClient = Depends(get_procurement_client)) -> Any:
+    return await proc.forward("GET", "/customers/status", user_id=session.user_id, roles=session.roles)
 
 
 @customers_router.get("/customers/{ref}")

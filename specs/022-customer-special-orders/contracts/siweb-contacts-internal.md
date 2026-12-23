@@ -12,6 +12,6 @@ Rules enforced in the writer, before any request is built:
 
 1. Host allowlist and the contact path allowlist in `src/contacts/allowlist.py`; the cost allowlist is not touched.
 2. Creation: exactly one contact, name plus at least one of phone or e-mail, `mfa_auth_time` within 5 minutes, and a duplicate lookup within the last 5 minutes. Never an update, merge or delete; never a supplier.
-3. After a timeout or unclear answer, the writer searches again before any retry and returns the existing contact if it is found.
-4. Responses carry only the fields listed; nothing else from Siweb is passed on. Request and response bodies are never logged.
-5. Audit (writer hash chain): actor reference, time, operation, outcome and resulting `customer_ref`; never the name, phone or e-mail.
+3. After a timeout or unclear answer, the writer searches again before any retry and returns the existing contact only when the name matches as well as the phone or e-mail: a shared phone is not the same person.
+4. Responses carry only the fields listed; nothing else from Siweb is passed on. Request and response bodies are never logged, and access logs drop the query string, which carries the search text.
+5. Audit (writer hash chain): actor reference, time, operation, outcome (created, refused or failed, with its code) and resulting `customer_ref`; never the name, phone or e-mail.

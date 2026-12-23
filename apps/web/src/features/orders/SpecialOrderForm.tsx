@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorMessage, SpecialOrder } from "../../api/client";
-import { formatDate } from "../../i18n/formatters";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { FormField } from "../../ui/FormField";
@@ -11,6 +10,8 @@ import {
   DraftLine,
   emptyLine,
   lineError,
+  registeredKey,
+  stockText,
   toRequest,
 } from "./ordersModel";
 
@@ -45,6 +46,18 @@ export const SpecialOrderForm: React.FC<{
       setError(errorMessage(err, t("common.error")));
     }
   };
+  const pick = async (i: number, p: { sku: string; name: string | null }) => {
+    setLines((ls) =>
+      ls.map((l, j) =>
+        j === i ? { sku: p.sku, name: p.name, description: "", qty: l.qty } : l,
+      ),
+    );
+    const stock = await api.getOrderProductStock(p.sku).then(
+      (r) => r.stock,
+      () => null,
+    ); // no figure never blocks the order
+    setLines((ls) => ls.map((l) => (l.sku === p.sku ? { ...l, stock } : l)));
+  };
   const submit = async () => {
     setError(null);
     const req = toRequest(lines, dateNeeded);
@@ -62,11 +75,10 @@ export const SpecialOrderForm: React.FC<{
       let order = await api.createSpecialOrder(req, key);
       if (customer) {
         try {
-          order = await api.linkOrderCustomer(
-            order.id,
-            order.version,
-            customer.customer_ref,
-          );
+          order = await api.editSpecialOrder(order.id, {
+            version: order.version,
+            customer_ref: customer.customer_ref,
+          });
         } catch (err) {
           setError(
             `${t("orders.customer.link_failed")} ${errorMessage(err, "")}`.trim(),
@@ -100,7 +112,8 @@ export const SpecialOrderForm: React.FC<{
           <legend>{t("orders.line", { n: i + 1 })}</legend>
           {l.sku ? (
             <p>
-              {t("orders.chosen", { sku: l.sku, name: l.name ?? "" })}{" "}
+              {t("orders.chosen", { sku: l.sku, name: l.name ?? "" })}
+              {l.stock !== undefined ? ` · ${stockText(t, l.stock)}` : ""}{" "}
               <Button
                 variant="quiet"
                 small
@@ -134,13 +147,7 @@ export const SpecialOrderForm: React.FC<{
                       <Button
                         variant="quiet"
                         small
-                        onClick={() =>
-                          setLine(i, {
-                            sku: p.sku,
-                            name: p.name,
-                            description: "",
-                          })
-                        }
+                        onClick={() => pick(i, p)}
                       >
                         {t("orders.pick", { sku: p.sku, name: p.name ?? "" })}
                       </Button>
@@ -206,16 +213,13 @@ export const SpecialOrderForm: React.FC<{
       </Button>
       {done && (
         <div role="status">
-          <p>{t("orders.registered")}</p>
+          <p>{t(registeredKey(done))}</p>
           <ul>
             {done.lines.map((l) => (
               <li key={l.id}>
                 {l.sku ?? l.description} · {t(`orders.state.${l.state}`)}
-                {l.stock
-                  ? ` · ${t("orders.stock", { available: l.stock.available, date: l.stock.as_of ? formatDate(new Date(`${l.stock.as_of}T12:00:00`)) : "—" })}`
-                  : ""}
-                {l.sku && l.stock === null
-                  ? ` · ${t("orders.stock_unknown")}`
+                {l.sku && l.stock !== undefined
+                  ? ` · ${stockText(t, l.stock)}`
                   : ""}
               </li>
             ))}

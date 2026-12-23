@@ -786,6 +786,11 @@
       "kind": "request",
       "meaning": "Siweb customer lookup and creation are not available (disabled or not reachable) (feature 022)"
     },
+    "unknown_customer": {
+      "http": 404,
+      "kind": "request",
+      "meaning": "Siweb no longer has this customer; the order asks for a new link (feature 022)"
+    },
     "customer_probable_duplicate": {
       "http": 409,
       "kind": "request",

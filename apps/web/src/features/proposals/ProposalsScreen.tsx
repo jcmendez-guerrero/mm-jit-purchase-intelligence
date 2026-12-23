@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, Proposal, errorMessage } from "../../api/client";
+import { api, ApiError, CoveredOrder, Proposal, errorMessage } from "../../api/client";
 import { formatCurrencyEUR, formatDate } from "../../i18n/formatters";
 import { BudgetNotice } from "./BudgetNotice";
 import { VersionsUsed } from "./VersionsUsed";
+import { canRegister } from "../orders/ordersModel";
+import { OrderLink } from "./OrderLink";
 import { ProposalLineExplanation } from "./ProposalLineExplanation";
 import { canApprove, canEditLines, canExport, canSubmit, groupLinesBySupplier, pageLineGroups, parseQty } from "./proposalModel";
 import { renderScreenState, ScreenState } from "../../ui/ScreenState";
@@ -35,7 +37,7 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
   const load = screen.retry;
   const [current, setCurrent] = useState<Proposal | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [uncovered, setUncovered] = useState<Array<{ order_id: string; qty: number }>>([]);
+  const [uncovered, setUncovered] = useState<{ sku: string | null | undefined; orders: CoveredOrder[] }>({ sku: null, orders: [] });
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<"submit" | "approve" | null>(null);
@@ -87,7 +89,7 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
       const qty = parseQty(drafts[lineId] ?? "");
       if (qty === null) return Promise.reject(new ApiError(422, "invalid_quantity"));
       return api.editProposalLine(p.id, lineId, qty, p.version).then((res) => {
-        setUncovered(res.uncovered_special_orders ?? []);
+        setUncovered({ sku: p.lines.find((l) => l.id === lineId)?.sku, orders: res.uncovered_special_orders ?? [] });
         return res;
       });
     });
@@ -130,9 +132,15 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
         <h2 id="proposals-title">{t("proposals.title")}</h2>
         <p className="mmi-muted">{t("proposals.subtitle")}</p>
         {error && <ScreenState state="error" errorHint={error} onRetry={() => void load()} />}
-        {uncovered.length > 0 && (
+        {uncovered.orders.length > 0 && (
           <p role="alert" className="mmi-warning">
-            {t("proposals.uncovered_orders", { orders: uncovered.map((u) => t("proposals.why.special_order", { order: u.order_id.slice(0, 8), qty: u.qty })).join("; ") })}
+            {t("proposals.uncovered_orders")}{" "}
+            {uncovered.orders.map((u, i) => (
+              <React.Fragment key={u.order_id}>
+                {i > 0 && "; "}
+                <OrderLink order={u} sku={uncovered.sku} canOpen={canRegister(userRoles)} />
+              </React.Fragment>
+            ))}
           </p>
         )}
         {!error && list.length === 0 && <EmptyState title={t("proposals.empty")} hint="" />}
@@ -293,7 +301,7 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
                       {open === l.id && (
                         <tr>
                           <td colSpan={6}>
-                            <ProposalLineExplanation line={l} />
+                            <ProposalLineExplanation line={l} canOpenOrders={canRegister(userRoles)} />
                           </td>
                         </tr>
                       )}

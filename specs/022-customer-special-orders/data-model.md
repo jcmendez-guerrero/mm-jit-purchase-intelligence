@@ -33,7 +33,7 @@ Rules: `customer_ref` and `customer_name` are both set or both null. With `custo
 | qty | int | at least 1; editable until the line is ordered |
 | state | string(14) | see transitions |
 | ordered_qty, received_qty, handed_over_qty | int | default 0; each never above `qty` |
-| flags | json | `product_inactive`, `uncovered`, `customer_review` |
+| flags | json | stored: `uncovered`, `partly_ordered`; computed on read: `product_inactive` (from `product_refs.status`), `customer_review` (from `customer_state` `needs_review`) |
 | state_changed_by, state_changed_at | string(120), timestamptz | |
 
 Exactly one of `variant_id` and `description` is set.
@@ -74,11 +74,11 @@ A unit is allocated to at most one non-superseded proposal; once `inbound_order_
 | `proposals` | add `edited_by json not null default []`: every user who edited the proposal; approval excludes them all (research R4) |
 | `user_roles` (mirror) | accepts the role value `shop` |
 
-`ProposalInputs` and `VariantInput` gain `special_qty` (hashed); the explanation JSON of a line gains `special_orders: [{order_id, qty}]` with no customer data.
+`ProposalInputs` and `VariantInput` gain `special_qty` (hashed); the explanation JSON of a line gains `special_orders: [{order_id, qty, registered_at}]` with no customer data, and `special_base`, the calculated quantity before the special units. `product_refs` gains `status` (`active` or `discontinued`), copied from inventory-service when a proposal is generated.
 
 ## Audit entries (`audit_events`)
 
-`entity = special_order`. Actions: `created`, `edited`, `line_linked`, `state_changed`, `cancelled`, `customer_linked`, `customer_created`, `customer_blocked`, `customer_viewed` (with reason), `customer_deleted` (retention, with count). `before` and `after` may hold `customer_ref`, never the name, phone or e-mail.
+`entity = special_order`. Actions: `created`, `edited`, `received`, `uncovered_released`, `customer_missing`, `line_linked`, `state_changed`, `cancelled`, `customer_linked`, `customer_created`, `customer_blocked`, `customer_viewed` (with reason), `customer_deleted` (retention, with count). `before` and `after` may hold `customer_ref`, never the name, phone or e-mail.
 
 ## Relationships
 

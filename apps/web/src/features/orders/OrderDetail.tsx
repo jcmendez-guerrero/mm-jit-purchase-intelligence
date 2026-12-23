@@ -1,24 +1,25 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, errorMessage, SpecialOrder } from "../../api/client";
-import { formatDate } from "../../i18n/formatters";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-
-const day = (iso: string) =>
-  formatDate(new Date(iso.length === 10 ? `${iso}T12:00:00` : iso));
+import { BlockedCustomer, CustomerContact } from "./OrderCustomer";
+import { OrderEdit } from "./OrderEdit";
+import { customerText, day } from "./ordersModel";
 
 /** One order with its lines and the steps left: receive by hand, hand over, cancel (feature 022, US3). */
 export const OrderDetail: React.FC<{
   order: SpecialOrder;
   canLink: boolean;
+  isAdmin?: boolean;
   onChanged: (o: SpecialOrder) => void;
   onClose: () => void;
-}> = ({ order, canLink, onChanged, onClose }) => {
+}> = ({ order, canLink, isAdmin = false, onChanged, onClose }) => {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false); // somebody else changed the order: offer to reload it
   const [confirm, setConfirm] = useState<
     null | { kind: "hand"; line: string } | { kind: "cancel"; ordered: boolean }
   >(null);
@@ -27,6 +28,7 @@ export const OrderDetail: React.FC<{
   const act = async (fn: () => Promise<SpecialOrder>) => {
     setBusy(true);
     setError(null);
+    setStale(false);
     try {
       onChanged(await fn());
       setConfirm(null);
@@ -36,7 +38,13 @@ export const OrderDetail: React.FC<{
         err.code === "special_order_already_ordered"
       )
         setConfirm({ kind: "cancel", ordered: true });
-      else setError(errorMessage(err, t("common.error")));
+      else {
+        setConfirm(null);
+        setStale(
+          err instanceof ApiError && err.code === "special_order_conflict",
+        );
+        setError(errorMessage(err, t("common.error")));
+      }
     } finally {
       setBusy(false);
     }
@@ -50,19 +58,36 @@ export const OrderDetail: React.FC<{
           {error}
         </p>
       )}
+      {stale && (
+        <Button
+          variant="secondary"
+          onClick={() => act(() => api.getSpecialOrder(order.id))}
+        >
+          {t("orders.detail.reload")}
+        </Button>
+      )}
       <p>
         {order.customer_name
           ? t("orders.detail.customer", { name: order.customer_name })
-          : t(
-              order.customer_state === "blocked" ||
-                order.customer_state === "deleted"
-                ? "orders.detail.blocked"
-                : "orders.detail.no_customer",
-            )}
+          : customerText(t, order)}
         {order.date_needed
           ? ` · ${t("orders.detail.needed", { date: day(order.date_needed) })}`
           : ""}
       </p>
+      {order.customer_state === "needs_review" && (
+        <p role="note" className="mmi-warning">
+          {t("orders.detail.review")}
+        </p>
+      )}
+      {order.customer_state === "active" && order.customer_ref && (
+        <CustomerContact
+          customerRef={order.customer_ref}
+          onMissing={() => act(() => api.getSpecialOrder(order.id))}
+        />
+      )}
+      {order.customer_state === "blocked" && isAdmin && (
+        <BlockedCustomer orderId={order.id} />
+      )}
       <div className="mmi-table-wrapper">
         <table className="mmi-table" aria-label={t("orders.detail.lines")}>
           <thead>
@@ -78,14 +103,21 @@ export const OrderDetail: React.FC<{
             {order.lines.map((l) => (
               <tr key={l.id}>
                 <td>{l.sku ?? t("common.no_sku")}</td>
-                <td>{l.description ?? ""}</td>
+                <td>{l.product_name ?? l.description ?? ""}</td>
                 <td>
                   {l.qty}
                   {l.received_qty
                     ? ` (${t("orders.detail.received_qty", { n: l.received_qty })})`
                     : ""}
                 </td>
-                <td>{t(`orders.state.${l.state}`)}</td>
+                <td>
+                  {[
+                    t(`orders.state.${l.state}`),
+                    ...l.flags
+                      .filter((f) => f !== "customer_review") // told once above, for the whole order
+                      .map((f) => t(`orders.flag.${f}`)),
+                  ].join(" · ")}
+                </td>
                 <td>
                   {l.state === "received" && (
                     <Button
@@ -154,6 +186,7 @@ export const OrderDetail: React.FC<{
           </tbody>
         </table>
       </div>
+      {open && <OrderEdit order={order} busy={busy} onSave={act} />}
       {open && (
         <Button
           variant="danger"

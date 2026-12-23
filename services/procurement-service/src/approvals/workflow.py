@@ -95,6 +95,10 @@ def decide(conn: Connection, proposal_id: str, principal: Principal, expected_ve
         from special_orders.states import release_uncovered
 
         release_uncovered(conn, proposal_id, principal.subject, now)
+    else:
+        from special_orders.draft_sync import sync_draft
+
+        sync_draft(conn, proposal_id, now)
     audit(conn, principal.subject, f"proposal.{decision}", "proposal", proposal_id, before={"status": "submitted"},
           after={"status": status, "version": p.version, "mfa_auth_time": principal.auth_time.isoformat()}, now=now)
 

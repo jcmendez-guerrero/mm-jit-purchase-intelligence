@@ -161,5 +161,6 @@ Codes are snake_case identifiers (the repo convention enforced by `mmi_common.er
 | special_order_already_ordered | 409 | Some lines are already ordered from the supplier; confirm to cancel them anyway (feature 022) |
 | special_order_invalid_line | 422 | A special-order line needs a SKU or a short product name, and a whole quantity of at least 1 (feature 022) |
 | customers_unavailable | 503 | Siweb customer lookup and creation are not available (disabled or not reachable) (feature 022) |
+| unknown_customer | 404 | Siweb no longer has this customer; the order asks for a new link (feature 022) |
 | customer_probable_duplicate | 409 | A Siweb customer with the same phone or e-mail already exists; confirm before creating another (feature 022) |
 | customer_blocked | 403 | The customer data of this order is blocked and can only be opened by an administrator with a reason (feature 022) |
