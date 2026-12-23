@@ -71,42 +71,82 @@ def create_app(data: Dataset | None = None, config: MockConfig | None = None) ->
     def warehouses():
         return {"success": True, "data": st().data.warehouses}
 
+    # Documented shapes (feature 022, contracts/erp-read-shapes.md). The dataset keeps its simple internal form; these
+    # helpers present it the way the ERP answers. Extra fields (status, vat_rate, pack_size...) stay, as on the real API.
+    def product_row(p: dict[str, Any]) -> dict[str, Any]:
+        return {"product_type": "service" if p.get("is_service") else "product", "unit_of_measure": None, "brand": None, "category": None, **p}
+
+    def products_by_id() -> dict[int, dict[str, Any]]:
+        return {p["id"]: product_row(p) for p in st().data.products}
+
+    def tracks_stock(v: dict[str, Any], prods: dict[int, dict[str, Any]]) -> bool:
+        return not v.get("is_infinite_stock") and prods.get(v["product_id"], {}).get("product_type") != "service"
+
+    def levels(v: dict[str, Any], prods: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+        if not tracks_stock(v, prods):
+            return []
+        out = []
+        for lot in st().data.lots:
+            if lot["variant_id"] == v["id"]:
+                reserved, allocated = lot.get("reserved") or 0, lot.get("allocated") or 0
+                out.append({"warehouse_id": lot["warehouse_id"], "on_hand": lot["quantity"], "batch_number": lot["batch_number"],
+                            "expiry_date": lot["expiry_date"], "reserved": reserved, "allocated": allocated,
+                            "available": lot["quantity"] - reserved - allocated})
+        return out
+
+    def variant_row(v: dict[str, Any], prods: dict[int, dict[str, Any]]) -> dict[str, Any]:
+        lv = levels(v, prods)
+        p = prods.get(v["product_id"], {})
+        on_hand, reserved, allocated = (sum(x[k] for x in lv) for k in ("on_hand", "reserved", "allocated"))
+        return {**v, "is_infinite_stock": bool(v.get("is_infinite_stock")), "product_name": p.get("name"), "category": v.get("category") or p.get("category"),
+                "total_on_hand": on_hand, "total_reserved": reserved, "total_allocated": allocated, "total_available": on_hand - reserved - allocated}
+
+    def find_variant(vid: int) -> dict[str, Any] | None:
+        return next((v for v in st().data.variants if v["id"] == vid), None)
+
     @app.get("/api/public/inventory/products")
     def products(page: int = 1, limit: int = 50):
         if (bad := check_limit(limit)):
             return bad
-        return inv_page([p for p in st().data.products if p["status"] == "active"], page, limit)
+        return inv_page([product_row(p) for p in st().data.products if p["status"] == "active"], page, limit)
 
     @app.get("/api/public/inventory/products/{pid}")
     def product(pid: int):
         p = next((p for p in st().data.products if p["id"] == pid), None)
-        return {"success": True, "data": p} if p else JSONResponse({"success": False}, status_code=404)
+        return {"success": True, "data": product_row(p)} if p else JSONResponse({"success": False}, status_code=404)
 
     @app.get("/api/public/inventory/variants")
     def variants(page: int = 1, limit: int = 50):
         if (bad := check_limit(limit)):
             return bad
-        totals: dict[int, int] = {}
-        for lot in st().data.lots:
-            totals[lot["variant_id"]] = totals.get(lot["variant_id"], 0) + lot["quantity"]
-        rows = [{**v, "stock_total": totals.get(v["id"], 0)} for v in st().data.variants]
-        return inv_page(rows, page, limit)
+        prods = products_by_id()
+        return inv_page([variant_row(v, prods) for v in st().data.variants], page, limit)
 
     @app.get("/api/public/inventory/variants/{vid}")
     def variant(vid: int):
-        v = next((v for v in st().data.variants if v["id"] == vid), None)
-        return {"success": True, "data": v} if v else JSONResponse({"success": False}, status_code=404)
+        v = find_variant(vid)
+        override = st().config.detail_overrides.get(vid, {})
+        if v is None or override is None:
+            return JSONResponse({"success": False}, status_code=404)
+        prods = products_by_id()
+        rate = prods.get(v["product_id"], {}).get("vat_rate")
+        return {"success": True, "data": {**variant_row(v, prods), "stock_levels": levels(v, prods), "price_tax_rate": rate, "cost_tax_rate": rate, **override}}
 
     @app.get("/api/public/inventory/variants/{vid}/stock")
     def variant_stock(vid: int):
-        return {"success": True, "data": [lot for lot in st().data.lots if lot["variant_id"] == vid]}
+        v = find_variant(vid)
+        if v is None:
+            return JSONResponse({"success": False}, status_code=404)
+        row = variant_row(v, products_by_id())
+        return {"success": True, "data": {k: row[k] for k in ("id", "total_on_hand", "total_reserved", "total_allocated", "total_available", "is_infinite_stock")}}
 
     @app.get("/api/public/inventory/variants/{vid}/lots")
     def variant_lots(vid: int):
-        return {"success": True, "data": [lot for lot in st().data.lots if lot["variant_id"] == vid]}
+        return {"success": True, "data": [{"warehouse_id": lot["warehouse_id"], "batch_number": lot["batch_number"], "expiry_date": lot["expiry_date"]}
+                                          for lot in st().data.lots if lot["variant_id"] == vid]}
 
     def movement_rows(variant_id: int | None, warehouse_id: int | None, reason: str | None, reference_type: str | None,
-                      reference_id: int | None, date_from: str | None, date_to: str | None) -> list[dict[str, Any]]:
+                      reference_id: str | None, date_from: str | None, date_to: str | None) -> list[dict[str, Any]]:
         rows = st().movements
         out = []
         for m in reversed(rows):  # newest first
@@ -143,7 +183,7 @@ def create_app(data: Dataset | None = None, config: MockConfig | None = None) ->
 
     @app.get("/api/public/inventory/movements")
     def movements(page: int = 1, limit: int = 50, variant_id: int | None = None, warehouse_id: int | None = None,
-                  reason: str | None = None, reference_type: str | None = None, reference_id: int | None = None,
+                  reason: str | None = None, reference_type: str | None = None, reference_id: str | None = None,
                   date_from: str | None = None, date_to: str | None = None):
         return serve_movements(page, limit, variant_id=variant_id, warehouse_id=warehouse_id, reason=reason,
                                reference_type=reference_type, reference_id=reference_id, date_from=date_from, date_to=date_to)

@@ -260,3 +260,51 @@ def test_t085_the_retention_commands_run_as_the_service_roles_and_remove_only_ol
     for service, role in (("inventory-service", "inventory_svc"), ("forecast-service", "forecasting_svc")):    # a second pass removes nothing and adds no audit row
         assert _retention(service, role, pg_port).returncode == 0
     assert sql(pg_port, "inventory_svc", "select count(*) from audit_events where action = 'quality.retention_purged'").scalar() == 1
+
+
+def test_feature_022_reference_id_becomes_text_and_back_with_existing_rows(pg_port):
+    """T080: inventory 0012 keeps numeric references as text; its downgrade keeps numbers and empties text identifiers."""
+    import sqlalchemy as sa
+
+    role, eng = "inventory_svc", sa.create_engine(url("inventory_svc", pg_port))
+    row = ("insert into inventory.stock_movements (external_id, created_at_raw, variant_id, warehouse_id, quantity, reason, has_note, quarantined, "
+           "reference_id) values (:id, '2026-12-01T10:00:00', 1, 1, -1, 'sale_shipment', false, false, :ref)")
+    alembic("inventory-service", role, pg_port, "downgrade", "0011")
+    try:
+        with eng.begin() as c:
+            c.execute(sa.text(row), {"id": 9_000_001, "ref": 22})
+        alembic("inventory-service", role, pg_port, "upgrade", "0012")
+        with eng.begin() as c:
+            assert c.execute(sa.text("select reference_id from inventory.stock_movements where external_id = 9000001")).scalar() == "22"
+            c.execute(sa.text(row), {"id": 9_000_002, "ref": "TCK-000022"})
+        alembic("inventory-service", role, pg_port, "downgrade", "0011")
+        with eng.connect() as c:
+            refs = dict(c.execute(sa.text("select external_id, reference_id from inventory.stock_movements where external_id >= 9000001")).all())
+        assert refs == {9_000_001: 22, 9_000_002: None}
+    finally:
+        with eng.begin() as c:
+            c.execute(sa.text("delete from inventory.stock_movements where external_id >= 9000001"))
+        alembic("inventory-service", role, pg_port, "upgrade", "head")
+        eng.dispose()
+
+
+def test_feature_022_procurement_downgrade_drops_only_rates_taken_from_the_erp(pg_port):
+    """T080: procurement 0015 down clears ERP-sourced VAT rates and keeps the buyer's."""
+    import sqlalchemy as sa
+
+    role, eng = "procurement_svc", sa.create_engine(url("procurement_svc", pg_port))
+    alembic("procurement-service", role, pg_port, "upgrade", "head")
+    try:
+        with eng.begin() as c:
+            c.execute(sa.text("insert into procurement.product_refs (variant_id, product_id, vat_rate, vat_source, erp_vat_rate) values "
+                              "(9000001, 1, 21, 'erp', 21), (9000002, 1, 10, 'buyer', 21)"))
+        alembic("procurement-service", role, pg_port, "downgrade", "0014")
+        with eng.connect() as c:
+            rates = {v: (r, s) for v, r, s in c.execute(sa.text("select variant_id, vat_rate, vat_source from procurement.product_refs "
+                                                                   "where variant_id >= 9000001")).all()}
+        assert rates == {9_000_001: (None, None), 9_000_002: (10, "buyer")}
+    finally:
+        with eng.begin() as c:
+            c.execute(sa.text("delete from procurement.product_refs where variant_id >= 9000001"))
+        alembic("procurement-service", role, pg_port, "upgrade", "head")
+        eng.dispose()

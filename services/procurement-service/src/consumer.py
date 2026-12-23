@@ -2,7 +2,8 @@
 
 * siweb.cost.write_completed.v1  -> record the writer's outcome on the cost write request
 * forecast.completed.v1          -> remember the latest run (freshness) for the proposal screen and alerts
-* siweb.sync.completed.v1        -> kind "supplier_costs": ingest ERP supplier rows; every other kind is acknowledged
+* siweb.sync.completed.v1        -> kind "supplier_costs": ingest ERP supplier rows; kind "lots": the ERP tax rate of each variant
+                                    (feature 022); every other kind is acknowledged (a movement's unit cost never becomes a supplier cost)
 * inventory.snapshot.created.v1  -> acknowledged (stock is read on demand when a proposal is generated)
 """
 
@@ -14,6 +15,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Protocol
 
+from costs.directory import apply_erp_vat
 from costs.lot_lookup import LotsSource
 from costs.median_suggestion import request_median_write
 from costs.pvp import PvpSource
@@ -43,7 +45,8 @@ def supplier_rows_from_payload(doc: dict[str, Any]) -> list[dict[str, Any]]:
         cents = r.get("purchase_cost_cents")
         rows.append({"product_id": int(r["product_id"]), "contact_id": int(r["contact_id"]), "supplier_name": r.get("supplier_name"),
                      "purchase_cost": None if cents is None else Decimal(str(cents)) / 100, "currency": r.get("currency") or "EUR",
-                     "lead_time_days": r.get("lead_time_days"), "min_order_qty": r.get("min_order_qty")})
+                     "lead_time_days": r.get("lead_time_days"), "min_order_qty": r.get("min_order_qty"),
+                     "supplier_reference": r.get("supplier_reference"), "is_preferred": r.get("is_preferred")})
     return rows
 
 
@@ -67,9 +70,12 @@ class ProcurementConsumer:
 
         def sync(conn: Connection, env: dict[str, Any], payload: bytes) -> None:
             doc = json.loads(payload)
+            if doc.get("kind") == "lots" and doc.get("variant_details"):
+                apply_erp_vat(conn, doc["variant_details"], load_rules(conn), load_table(conn), self.now or datetime.now(UTC))
             if doc.get("kind") != "supplier_costs":
                 return
-            import_supplier_rows(conn, supplier_rows_from_payload(doc), load_rules(conn), load_table(conn), self.now)
+            import_supplier_rows(conn, supplier_rows_from_payload(doc), load_rules(conn), load_table(conn), self.now,
+                                 products_read=[int(p) for p in doc.get("products_read") or ()])
 
         def ack(conn: Connection, env: dict[str, Any], payload: bytes) -> None:
             return None

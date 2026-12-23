@@ -90,7 +90,7 @@ def data_origin(conn: Connection) -> tuple[str, int]:
     """Where the products came from: ``("local_load", 0)`` when every product is a local load, otherwise ``("erp_sync", n)`` with ``n`` local products left out.
     A figure is never made of both (FR-018): with both kinds present the dashboard shows the ERP ones and counts the local ones."""
     base = variants.c.external_id
-    counts = [conn.execute(select(func.count()).select_from(variants).where(cond, variants.c.is_service.is_(False))).scalar_one() for cond in (base < LOCAL_ID_BASE, base >= LOCAL_ID_BASE)]
+    counts = [conn.execute(select(func.count()).select_from(variants).where(cond, variants.c.is_service.is_(False), variants.c.is_infinite_stock.is_(False))).scalar_one() for cond in (base < LOCAL_ID_BASE, base >= LOCAL_ID_BASE)]
     erp, local = counts
     return ("local_load", 0) if local and not erp else ("erp_sync", int(local))
 
@@ -119,7 +119,7 @@ def variant_scope(conn: Connection, f: Filters, local: bool = False) -> set[int]
 
 
 def _variant_scope(conn: Connection, f: Filters, local: bool = False) -> set[int]:
-    ids = {r.external_id for r in conn.execute(select(variants.c.external_id).where(variants.c.is_service.is_(False))).all()}
+    ids = {r.external_id for r in conn.execute(select(variants.c.external_id).where(variants.c.is_service.is_(False), variants.c.is_infinite_stock.is_(False))).all()}   # services and unlimited stock: no stock to measure
     if local:
         ids = {i for i in ids if i >= LOCAL_ID_BASE}                        # the local-export view of the portfolio (feature 018): only locally loaded products, never ERP ones
     elif data_origin(conn)[0] == "erp_sync":

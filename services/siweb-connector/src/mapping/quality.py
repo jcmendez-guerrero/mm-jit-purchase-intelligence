@@ -13,6 +13,11 @@ from typing import Any
 from mapping.normalise import NormalisedMovement, normalise_movement
 
 SALE_REASON = "sale_shipment"
+DOCUMENTED_REASONS = frozenset({   # feature 022: the 15 reasons the ERP documents; any other goes to review, out of demand
+    "purchase_receipt", "sale_shipment", "adjustment_positive", "adjustment_negative", "transfer_out", "transfer_in",
+    "production_consumption", "production_output", "return_customer", "return_supplier", "damage", "theft", "expiry",
+    "count_adjustment", "initial_stock",
+})
 
 
 @dataclass(frozen=True)
@@ -38,6 +43,8 @@ def check_movement(raw: dict[str, Any]) -> MovementResult:
     except (KeyError, ValueError, TypeError) as exc:
         code = "malformed_expiry" if "expiry" in str(exc) else "malformed_record"
         return MovementResult(None, [Issue("movement", ext, code, type(exc).__name__, True)])
+    if mv.reason not in DOCUMENTED_REASONS:
+        issues.append(Issue("movement", ext, "unknown_reason", "reason outside the documented list", True))
     if mv.timestamp_ambiguous:
         issues.append(Issue("movement", ext, "ambiguous_timestamp", "local time in a DST overlap or gap", True))
     if raw.get("warehouse_id") is None:

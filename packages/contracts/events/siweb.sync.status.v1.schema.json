@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/events/siweb.sync.status.v1",
+  "title": "SiwebSyncStatus",
+  "allOf": [
+    {
+      "$ref": "envelope.v1.schema.json"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "siweb.sync.status.v1"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_at", "part", "parts", "kinds", "issues"],
+      "description": "Published by siweb-connector at the end of every job run, also a failed or blocked one (feature 022). No names, prices, free text or tax identifiers. A run with more than 500 issues publishes several parts with the same run_at and kinds.",
+      "properties": {
+        "run_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "part": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "parts": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kinds": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "state",
+              "reason",
+              "last_success_at",
+              "cycle_started_at",
+              "processed",
+              "expected",
+              "stored",
+              "known",
+              "in_review",
+              "first_load_done"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "warehouses",
+                  "products",
+                  "variants",
+                  "movements",
+                  "lots",
+                  "supplier_costs"
+                ]
+              },
+              "state": {
+                "enum": ["committed", "partial", "failed", "blocked", "never"]
+              },
+              "reason": {
+                "oneOf": [
+                  {
+                    "enum": [
+                      "contract_drift",
+                      "token_rejected",
+                      "check_required",
+                      "budget",
+                      "few_rows",
+                      "error"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "last_success_at": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cycle_started_at": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "processed": {
+                "type": ["integer", "null"],
+                "minimum": 0
+              },
+              "expected": {
+                "type": ["integer", "null"],
+                "minimum": 0
+              },
+              "stored": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "known": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "in_review": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "first_load_done": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "issues": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "entity", "external_id", "code"],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "warehouses",
+                  "products",
+                  "variants",
+                  "movements",
+                  "lots",
+                  "supplier_costs"
+                ]
+              },
+              "entity": {
+                "enum": ["warehouse", "product", "variant", "supplier_link"]
+              },
+              "external_id": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^(-|[0-9]+)$"
+              },
+              "variant_id": {
+                "type": ["integer", "null"]
+              },
+              "code": {
+                "enum": [
+                  "missing_stock",
+                  "unusable_stock_detail",
+                  "stock_mismatch",
+                  "negative_stock",
+                  "malformed_record",
+                  "malformed_expiry",
+                  "detail_not_found"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

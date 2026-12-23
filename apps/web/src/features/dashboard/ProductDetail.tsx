@@ -79,6 +79,7 @@ export const ProductDetail: React.FC<Props> = ({ sku: skuKey, onClose }) => {
       {!d && !error && <ScreenState state="loading" skeletonLines={4} />}
       {d && (
         <>
+          {d.variant.is_infinite_stock && <p>{t("dashboard.sku.stock_unlimited")}</p>}
           {d.stock && <p>{t("dashboard.detail.stock", { on_hand: d.stock.on_hand, available: d.stock.available, reserved: d.stock.reserved })}</p>}
           {d.segment && (
             <>

@@ -13,7 +13,7 @@ from db.tables import external_mappings, sync_checkpoints
 from sqlalchemy import insert, select
 from sqlalchemy.engine import Engine
 
-LOCAL_HOSTS = {"siweb-mock", "localhost", "127.0.0.1", "::1"}
+LOCAL_HOSTS = {"siweb-mock", "localhost", "127.0.0.1", "::1", "mock.test"}   # mock.test: the tests' mock (.test is reserved, RFC 6761)
 LOCAL_MOVEMENT_ID_FLOOR = 1_000_000_000
 ENTITY = "local_data"
 
@@ -39,7 +39,10 @@ def local_data_present(engine: Engine) -> bool:
         return high is not None
 
 
+def is_local_mock(base_url: str) -> bool:
+    return (urlsplit(base_url).hostname or "").lower() in LOCAL_HOSTS
+
+
 def assert_no_local_data(engine: Engine, base_url: str) -> None:
-    host = (urlsplit(base_url).hostname or "").lower()
-    if host not in LOCAL_HOSTS and local_data_present(engine):
+    if not is_local_mock(base_url) and local_data_present(engine):
         raise LocalDataPresentError

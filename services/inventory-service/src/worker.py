@@ -8,17 +8,16 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from pathlib import Path
 
 from db.tables import outbox
 from demand.pipeline import Pipeline
-from demand.publisher import SUBSCRIPTIONS, LocalBlobWriter
+from demand.publisher import SUBSCRIPTIONS
+from mmi_common.blobs import blobs_from_env
 from mmi_common.busfactory import bus_from_env
 from mmi_common.logging import configure_logging
 from mmi_common.outbox import relay_once
 from mmi_common.time import get_correlation_id, set_correlation_id
 from mmi_common.workerloop import run as run_loop
-from projections.blob import LocalBlobReader
 from projections.consumer import consume_once
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
@@ -37,8 +36,8 @@ def main() -> int:
     configure_logging()
     try:
         engine = create_engine(os.environ["MMI_DATABASE_URL"])
-        writer = LocalBlobWriter(Path(os.environ.get("MMI_BLOB_ROOT", "/tmp/mmi-inventory")))  # noqa: S108 - local default only
-        result = run_once(engine, bus_from_env(), LocalBlobReader(), writer)
+        store = blobs_from_env(default_root="/tmp/mmi-inventory")  # noqa: S108 - local default only
+        result = run_once(engine, bus_from_env(), store, store)
     except Exception:
         log.exception("WORKER_FAILED")
         return 1

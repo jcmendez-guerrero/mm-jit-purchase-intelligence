@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/receipts_export.v1",
+  "title": "ReceiptsExport",
+  "description": "GET /receipts (inventory-service, service-to-service): supplier receipts for order reconciliation. `reference` is the ERP document number, else its source-document identifier, always as text (feature 022: identifiers can be non-numeric).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["receipts"],
+  "properties": {
+    "receipts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "movement_id",
+          "variant_id",
+          "qty",
+          "reference",
+          "batch_number"
+        ],
+        "properties": {
+          "movement_id": {
+            "type": "integer"
+          },
+          "variant_id": {
+            "type": "integer"
+          },
+          "qty": {
+            "type": "integer"
+          },
+          "reference": {
+            "type": ["string", "null"],
+            "maxLength": 60
+          },
+          "batch_number": {
+            "type": ["string", "null"]
+          }
+        }
+      }
+    }
+  }
+}

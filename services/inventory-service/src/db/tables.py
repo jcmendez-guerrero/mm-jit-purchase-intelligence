@@ -41,9 +41,12 @@ products = Table(
     Column("name", String(200), nullable=False),
     Column("status", String(12), nullable=False, default="active"),  # active / discontinued
     Column("missed_syncs", Integer, nullable=False, default=0),
-    Column("vat_rate", Numeric(5, 2)),                               # buyer-maintained unless Siweb provides it
+    Column("vat_rate", Numeric(5, 2)),                               # ERP rate only (feature 022): set when all variants agree, never a buyer value
     Column("clinical_critical", Boolean, nullable=False, default=False),
-    Column("family", String(120)),                                    # ERP product family as synchronised: a dashboard filter option only
+    Column("family", String(120)),                                    # ERP category (product or variant) as synchronised: a dashboard filter option only
+    Column("product_type", String(40)),                               # as sent by the ERP; "service" marks its variants as services
+    Column("unit_of_measure", String(20)),                            # an absent value keeps the stored one
+    Column("brand", String(120)),                                     # an absent value keeps the stored one
 )
 variants = Table(
     "variants", metadata,
@@ -57,6 +60,8 @@ variants = Table(
     Column("price", Numeric(18, 6)),  # selling price in EUR, used only to rank value (ABC)
     Column("price_confirmed_at", DateTime(timezone=True)),  # last successful sync that carried this price (stale after 7 days)
     Column("is_service", Boolean, nullable=False, server_default=false()),  # MMI 004: services are shown but never enter stock, demand, forecasts or risks
+    Column("erp_vat_rate", Numeric(5, 2)),                           # feature 022: last rate the ERP sent for this variant
+    Column("is_infinite_stock", Boolean, nullable=False, server_default=false()),  # feature 022: no snapshot; out of stock export, risks and coverage
 )
 stock_snapshots = Table(
     "stock_snapshots", metadata,
@@ -66,6 +71,7 @@ stock_snapshots = Table(
     Column("on_hand", Integer, nullable=False),
     Column("available", Integer, nullable=False),
     Column("reserved", Integer, nullable=False),
+    Column("allocated", Integer),                                     # from total_allocated; null when the ERP sends none, never 0
     UniqueConstraint("variant_id", "warehouse_id", "snapshot_date", name="uq_snapshot"),
 )
 stock_lots = Table(
@@ -88,7 +94,7 @@ stock_movements = Table(
     Column("movement_type", String(10)),
     Column("reason", String(40), nullable=False),
     Column("reference_type", String(40)),
-    Column("reference_id", BigInteger),
+    Column("reference_id", String(60)),                               # text in the ERP (feature 022), stored unchanged
     Column("reference_number", String(60)),
     Column("batch_number", String(60)),
     Column("expiry_date", Date),
@@ -96,6 +102,34 @@ stock_movements = Table(
     Column("has_note", Boolean, nullable=False, default=False),
     Column("quarantined", Boolean, nullable=False, default=False),
     Column("quarantine_codes", String(120)),
+)
+sync_status = Table(                                                   # feature 022: one row per kind, replaced by each status event
+    "sync_status", metadata,
+    Column("kind", String(20), primary_key=True),
+    Column("state", String(12), nullable=False),
+    Column("reason", String(40)),
+    Column("last_run_at", DateTime(timezone=True), nullable=False),
+    Column("last_success_at", DateTime(timezone=True)),
+    Column("cycle_started_at", DateTime(timezone=True)),
+    Column("processed", Integer),
+    Column("expected", Integer),
+    Column("stored", Integer, nullable=False, default=0),
+    Column("known", Integer, nullable=False, default=0),
+    Column("in_review", Integer, nullable=False, default=0),
+    Column("first_load_done", Boolean, nullable=False, default=False),
+)
+sync_issues = Table(                                                   # feature 022: data problems that are not movements
+    "sync_issues", metadata,
+    Column("kind", String(20), primary_key=True),
+    Column("entity", String(20), primary_key=True),
+    Column("external_id", String(40), primary_key=True),               # "-" for records without an identifier
+    Column("code", String(40), primary_key=True),
+    Column("variant_id", Integer),
+    Column("first_seen_at", DateTime(timezone=True), nullable=False),
+    Column("last_seen_at", DateTime(timezone=True), nullable=False),
+    Column("confirmed_at", DateTime(timezone=True)),                   # null: not listed or counted (stock_mismatch before its second difference)
+    Column("resolved_at", DateTime(timezone=True)),
+    Index("ix_sync_issues_open", "resolved_at", "confirmed_at"),
 )
 outbox = outbox_table(metadata)
 inbox = inbox_table(metadata)

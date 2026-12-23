@@ -134,6 +134,18 @@ def test_erp_import_records_links_without_a_cost_and_detects_jumps(conn):
     assert conn.execute(select(erp_supplier_links.c.has_cost).where(erp_supplier_links.c.product_id == 1)).scalar_one() is True
 
 
+def test_the_terms_of_a_link_without_a_cost_are_kept_for_when_the_cost_arrives(conn):
+    """Feature 022 (T094): lead time and minimum are stored on the link; an absent value keeps the stored one."""
+    base = {"product_id": 1, "contact_id": 9, "supplier_name": "P", "purchase_cost": None}
+    import_supplier_rows(conn, [{**base, "lead_time_days": 4, "min_order_qty": 6}], R, RecargoTable(), NOW)
+    import_supplier_rows(conn, [base], R, RecargoTable(), NOW)
+    link = conn.execute(select(erp_supplier_links)).one()
+    assert (link.lead_time_days, link.min_order_qty) == (4, 6)
+    import_supplier_rows(conn, [{**base, "purchase_cost": D("10")}], R, RecargoTable(), NOW)
+    cost = conn.execute(select(supplier_costs)).one()
+    assert (cost.lead_time_days, cost.min_order_qty) == (4, 6)
+
+
 def test_audit_chain_detects_tampering_removal_and_reordering(conn):
     sid = add_supplier(conn)
     c = add_version(conn, new(sid, "10"), R, NOW)

@@ -22,7 +22,12 @@ from referencing import Registry, Resource
 from .time import utc_now
 
 DEFAULT_MAX_AGE = timedelta(hours=24)
-MAX_AGE_OVERRIDES = {"procurement.cost.write_requested.v1": timedelta(hours=1)}
+DATA_EVENT_MAX_AGE = timedelta(days=6)   # feature 022: below the payloads' 30 days; a stopped worker loses nothing for 6 days
+MAX_AGE_OVERRIDES = {
+    "procurement.cost.write_requested.v1": timedelta(hours=1),
+    **dict.fromkeys(["siweb.sync.completed.v1", "siweb.sync.status.v1", "inventory.snapshot.created.v1",
+                     "inventory.demand.updated.v1", "forecast.completed.v1"], DATA_EVENT_MAX_AGE),
+}
 POISON_SUFFIX = "-poison"
 _PACKAGED = Path(__file__).resolve().parent / "schemas" / "events"      # installed wheel
 SCHEMA_DIR = _PACKAGED if _PACKAGED.is_dir() else Path(__file__).resolve().parents[2] / "events"   # repository checkout
@@ -77,9 +82,12 @@ def validate_envelope(envelope: dict[str, Any], now: datetime | None = None) -> 
     if errors:
         raise MessageRejected(f"schema validation failed: {errors[0].message}")
     occurred = datetime.fromisoformat(envelope["occurred_at"].replace("Z", "+00:00"))
-    max_age = MAX_AGE_OVERRIDES.get(type_, DEFAULT_MAX_AGE)
-    if (now or utc_now()) - occurred > max_age:
+    if (now or utc_now()) - occurred > max_age_for(type_):
         raise MessageRejected("message older than the freshness window")
+
+
+def max_age_for(type_: str) -> timedelta:
+    return MAX_AGE_OVERRIDES.get(type_, DEFAULT_MAX_AGE)
 
 
 def verify_payload(envelope: dict[str, Any], payload: bytes) -> None:
@@ -187,7 +195,7 @@ class StorageQueueBus(MessageBus):
         return client
 
     def send(self, queue: str, envelope: dict[str, Any]) -> None:
-        self._client(queue).send_message(json.dumps(envelope))
+        self._client(queue).send_message(json.dumps(envelope), time_to_live=-1)   # never expire silently; the age check decides
 
     def receive(self, queue: str, max_messages: int = 1) -> list[Received]:
         out = []
@@ -213,5 +221,5 @@ class StorageQueueBus(MessageBus):
 
     def poison(self, queue: str, receipt: str) -> None:
         msg = self._pending.pop(receipt)
-        self._client(queue + POISON_SUFFIX).send_message(msg.content)
+        self._client(queue + POISON_SUFFIX).send_message(msg.content, time_to_live=-1)
         self._client(queue).delete_message(msg.id, msg.pop_receipt)

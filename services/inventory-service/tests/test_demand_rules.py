@@ -96,10 +96,10 @@ def test_the_censoring_rule_replaces_a_fixed_constant(client, engine):
 
 def test_a_rule_change_announces_demand_updated_so_the_forecast_is_recomputed(client, engine, tmp_path):
     from db.tables import outbox
-    from demand.publisher import LocalBlobWriter
+    from mmi_common.blobs import FileBlobs
 
     seed(engine)
-    client.app.state.blob_writer = LocalBlobWriter(tmp_path)
+    client.app.state.blob_writer = FileBlobs(tmp_path)
     client.post("/demand-rules/exclusions", json=BODY, headers=auth("buyer"))
     with engine.connect() as c:
         assert [e.type for e in c.execute(select(outbox)).all()] == ["inventory.demand.updated.v1"]

@@ -17,7 +17,8 @@
 2. Analizar la causa raíz:
    - **Checksum inválido**: El payload en Blob Storage no coincide con el sha256 del sobre del evento (posible corrupción o escritura concurrente).
    - **Esquema inválido**: El mensaje no cumple el esquema JSON de la versión del evento.
-   - **Mensaje caducado**: La marca temporal `occurred_at` excede la ventana de frescura máxima (24 horas, o 1 hora en escrituras de coste).
+   - **Mensaje caducado**: La marca temporal `occurred_at` excede la ventana de frescura máxima: 6 días para los eventos de datos (`siweb.sync.completed`, `siweb.sync.status`, `inventory.snapshot.created`, `inventory.demand.updated`, `forecast.completed`), 1 hora para las escrituras de coste y 24 horas para el resto. Los mensajes ya no caducan solos en la cola: decide esta comprobación.
+   - **Payload no disponible**: El blob del sobre ya no existe (los payloads se borran a los 30 días). Un fallo de red o de permisos al leerlo no envía el mensaje a la cola de veneno: se reintenta (`PAYLOAD_READ_RETRY`).
    - **Exceso de reintentos**: El worker falló repetidamente al procesar el mensaje debido a un error transitorio o bug de código.
 
 ## Procedimiento de mitigación
@@ -28,6 +29,22 @@
    - Reinsertarlo en la cola principal mediante `az storage message put`.
    - Eliminar el mensaje de la cola de veneno.
 3. Si el mensaje es corrupto o no recuperable: Documentar el incidente en el registro de incidencias y eliminar el mensaje tras guardar una copia para análisis forense.
+
+## Evento de datos caducado: volver a recoger (feature 022)
+
+No reinsertar un evento de datos caducado: sus datos pueden ser más antiguos que los que ya se han aplicado. En su lugar, volver a recoger:
+
+1. Almacenes, productos, variantes, existencias y proveedores: no hace falta nada. Cada noche o cada ciclo se leen de nuevo y se anuncian otra vez.
+2. Movimientos: los movimientos se anuncian una sola vez. Si se perdió un evento de movimientos, retrasar la posición hasta antes del primer movimiento perdido para que la noche siguiente se lean otra vez (los que ya estén guardados no se duplican):
+
+   ```sql
+   -- <id> y <fecha_utc> del último movimiento que sí se aplicó (inventory.stock_movements)
+   UPDATE integration.sync_checkpoints
+      SET last_movement_id = <id>, last_created_at = '<fecha_utc>', backfill_cursor = NULL
+    WHERE kind = 'movements';
+   ```
+
+3. Eliminar el mensaje de la cola de veneno.
 
 ## Visibilidad en la consola (feature 010)
 

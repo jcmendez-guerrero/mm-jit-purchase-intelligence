@@ -163,3 +163,8 @@ def test_an_erp_purchase_number_pins_the_receipt_to_its_order_otherwise_oldest_f
     reconcile_receipts(conn, [Receipt(2, 1, 5, None)], NOW)                                                          # no reference: FIFO -> oldest order
     got = {r.order_id: r.received_qty for r in conn.execute(select(inbound_order_lines)).all()}
     assert got[orders[11]] == 5
+    # feature 022 (T052): the ERP sends document identifiers as text; numeric text still pins, other text falls back to FIFO
+    reconcile_receipts(conn, [Receipt(3, 1, 2, "22")], NOW)
+    reconcile_receipts(conn, [Receipt(4, 1, 1, "TCK-000022")], NOW)
+    got = {r.order_id: r.received_qty for r in conn.execute(select(inbound_order_lines)).all()}
+    assert got[orders[22]] == 6 and got[orders[11]] == 6

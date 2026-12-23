@@ -7,7 +7,6 @@ import, so tests and tools can import this module freely). Without configuration
 import logging
 import os
 from decimal import Decimal
-from pathlib import Path
 
 from api.costs import build_router, get_engine
 from api.internal_export_costs import build_router as build_export_costs_router
@@ -36,12 +35,12 @@ if enabled_internal_export_costs():          # local export loader only (MMI_LOC
 def configure() -> None:
     if not os.environ.get("MMI_DATABASE_URL"):
         return
-    from proposals.blob_store import FileWriter
+    from mmi_common.blobs import blobs_from_env
     from proposals.inputs import HttpJsonSource, InputsProvider
     from users.directory import DbUserDirectory
 
     app.state.user_directory = DbUserDirectory(get_engine())
-    app.state.blob_writer = FileWriter(Path(os.environ.get("MMI_BLOB_ROOT", "/tmp/mmi-procurement")))  # noqa: S108 - local default only
+    app.state.blob_writer = blobs_from_env(default_root="/tmp/mmi-procurement")  # noqa: S108 - local default only
     if os.environ.get("MMI_INVENTORY_URL"):
         from costs.lot_lookup import HttpLotsSource
 

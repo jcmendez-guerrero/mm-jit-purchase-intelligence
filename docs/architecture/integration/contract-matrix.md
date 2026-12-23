@@ -22,6 +22,7 @@ The gateway is `services/api-bff`.
 | `anomaly_flag` | dto | v1 | inventory-service | api-bff, web | draft |
 | `budget_cap` | dto | v1 | procurement-service | - | frozen |
 | `conditions_block` | dto | v1 | siweb-cost-writer | - | frozen |
+| `cost_list` | dto | v1 | procurement-service | api-bff | draft |
 | `cost_write` | dto | v1 | procurement-service | - | frozen |
 | `dashboard_charts` | dto | v1 | inventory-service | api-bff, web | draft |
 | `dashboard_drilldown` | dto | v1 | inventory-service | api-bff | draft |
@@ -52,6 +53,7 @@ The gateway is `services/api-bff`.
 | `proposal_detail` | dto | v1 | procurement-service | web | frozen |
 | `proposal_line` | dto | v1 | procurement-service | - | frozen |
 | `quality_summary` | dto | v1 | inventory-service | api-bff, web | draft |
+| `receipts_export` | dto | v1 | inventory-service | procurement-service | draft |
 | `scenario` | dto | v1 | procurement-service | api-bff, web | frozen |
 | `scenario_result` | dto | v1 | procurement-service | api-bff, web | frozen |
 | `scenario_sensitivity` | dto | v1 | procurement-service | - | frozen |
@@ -61,11 +63,13 @@ The gateway is `services/api-bff`.
 | `seed_validation_result` | dto | v1 | forecast-service | - | frozen |
 | `segment_history` | dto | v1 | agent-00 | api-bff, web | draft |
 | `series_export` | dto | v1 | inventory-service | forecast-service | draft |
+| `stock_export` | dto | v1 | inventory-service | procurement-service | draft |
 | `stocking_setting` | dto | v1 | procurement-service | - | frozen |
 | `supplier` | dto | v1 | procurement-service | - | frozen |
 | `supplier_cost` | dto | v1 | procurement-service | - | frozen |
 | `supplier_link` | dto | v1 | procurement-service | - | frozen |
 | `supplier_terms` | dto | v1 | procurement-service | - | frozen |
+| `sync_issues_page` | dto | v1 | inventory-service | api-bff, web | draft |
 | `user_token` | dto | v1 | agent-00 | api-bff, forecast-service, inventory-service, procurement-service | draft |
 | `variant` | dto | v1 | agent-00 | - | frozen |
 | `DELETE /api/policies/{scope}/{key}` | endpoint | v1 | agent-00 | web | draft |
@@ -96,6 +100,7 @@ The gateway is `services/api-bff`.
 | `GET /api/dashboard/skus/{sku}` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/dashboard/skus/{sku}/forecast-basis` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/data-quality/import-errors` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/data-quality/sync-issues` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/forecast/products/{sku}/backtest` | endpoint | v1 | api-bff | web | draft |
 | `GET /api/forecast/products/{sku}/explanation` | endpoint | v1 | api-bff | web | draft |
 | `GET /api/imports` | endpoint | v1 | agent-00 | web | draft |
@@ -207,13 +212,19 @@ The gateway is `services/api-bff`.
 | `procurement.terms.changed` | event | v1 | procurement-service | - | frozen |
 | `siweb.cost.write_completed` | event | v1 | siweb-cost-writer | procurement-service | frozen |
 | `siweb.sync.completed` | event | v1 | siweb-connector | inventory-service, procurement-service | frozen |
+| `siweb.sync.status` | event | v1 | siweb-connector | inventory-service | draft |
+| `GET /costs` | service_endpoint | v1 | procurement-service | api-bff | draft |
 | `GET /dashboard/charts` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /dashboard/drilldown` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /dashboard/export` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /dashboard/freshness` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /dashboard/skus/{sku}` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /export/series` | service_endpoint | v1 | inventory-service | forecast-service | draft |
+| `GET /export/stock` | service_endpoint | v1 | inventory-service | procurement-service | draft |
 | `GET /forecasts/eligibility` | service_endpoint | v1 | forecast-service | inventory-service | draft |
+| `GET /receipts` | service_endpoint | v1 | inventory-service | procurement-service | draft |
 | `GET /review` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /skus/{sku}` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /skus/{sku}/variant` | service_endpoint | v1 | inventory-service | api-bff | draft |
+| `GET /status/sources` | service_endpoint | v1 | inventory-service | api-bff | draft |
+| `GET /sync-issues` | service_endpoint | v1 | inventory-service | api-bff | draft |

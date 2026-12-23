@@ -1,7 +1,6 @@
 """Job wiring: configuration, token handling and the writer's separation from the reader."""
 
 import job
-import pytest
 from sqlalchemy import create_engine
 
 
@@ -31,8 +30,3 @@ def test_plain_http_is_refused_unless_explicitly_enabled_for_the_local_mock(monk
 def test_the_job_fails_visibly_without_configuration(monkeypatch):
     monkeypatch.delenv("MMI_DATABASE_URL", raising=False)
     assert job.main() == 1
-
-
-def test_blob_names_cannot_escape_the_store(tmp_path):
-    with pytest.raises(ValueError):
-        job.FileBlobs(tmp_path).put("../outside.json", b"x")

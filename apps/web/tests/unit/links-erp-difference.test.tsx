@@ -61,4 +61,14 @@ describe("links against the ERP cost", () => {
     });
     expect(links).toHaveBeenCalledTimes(1);
   });
+
+  it("lists an ERP link without a cost as missing and offers nothing to remove", async () => {
+    vi.spyOn(api, "getSupplierLinks").mockResolvedValue([
+      link({ cost: null, cost_source: "siweb_product_supplier", verified_at: null, erp_link: "link_without_cost", created_by: null, min_qty: 6, erp_cost: null, cost_difference: null }),
+    ]);
+    render(<LinksPanel supplier={sup()} canManage />);
+    expect(await screen.findByText("Sin coste")).toBeTruthy();
+    expect(screen.getByText("Enlazado sin coste")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Quitar" })).toBeNull();
+  });
 });

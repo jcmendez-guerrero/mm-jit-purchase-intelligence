@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from sqlalchemy import Table
 from sqlalchemy.engine import Connection, Engine
 
+from .blobs import BlobNotFoundError
 from .bus import MessageBus, MessageRejected, validate_envelope, verify_payload
 from .outbox import register_once
 
@@ -53,10 +54,15 @@ def consume_queue(engine: Engine, bus: MessageBus, blobs: BlobReader, queue: str
                 raise MessageRejected(f"no handler for {env['type']}")
             payload = blobs.get(env["payload_ref"]["uri"])
             verify_payload(env, payload)
-        except (MessageRejected, ValueError, OSError, KeyError) as exc:
+        except (MessageRejected, BlobNotFoundError, ValueError, KeyError) as exc:
             log.error("POISON_MESSAGE %s", type(exc).__name__)
             bus.poison(queue, msg.receipt)
             stats.rejected += 1
+            continue
+        except Exception:
+            log.warning("PAYLOAD_READ_RETRY %s", env.get("type"))   # network, permission or throttling: retried, not poisoned
+            bus.abandon(queue, msg.receipt)
+            stats.failed += 1
             continue
         try:
             with engine.begin() as conn:

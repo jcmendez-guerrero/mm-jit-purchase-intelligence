@@ -5,7 +5,9 @@
 Configuration comes from the environment (see infra/compose.yaml): MMI_SIWEB_BASE_URL, MMI_DATABASE_URL,
 MMI_BLOB_ROOT (local) or MMI_BLOB_ACCOUNT_URL + MMI_BLOB_CONTAINER (Azure), MMI_SIWEB_REQUESTS_PER_HOUR,
 and the token via MMI_KEYVAULT_URL/MMI_SIWEB_SECRET_NAME or MMI_SIWEB_TOKEN for local runs.
-Exit code 0 = committed or partial (resumes next window), 1 = failed (alerts fire from the run row).
+Exit code 0 = committed or partial (resumes next window), 1 = any kind failed (alerts fire from the run row).
+Feature 022: kinds run in the FR-019 order, a kind already complete tonight is skipped, one failing kind does not stop
+the others (a rejected token does), and ``SYNC_FAILED reason=`` is always a fixed code, never exception text.
 """
 
 from __future__ import annotations
@@ -13,7 +15,8 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from datetime import UTC, datetime
+import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -21,14 +24,17 @@ import httpx
 from allowlist.allowlist import Allowlist
 from client.reader import AuthExpiredError, ReaderClient
 from client.token import provider_from_env
-from db.tables import outbox
-from mixing_guard import LocalDataPresentError, assert_no_local_data
+from contract.check import accept, blocked_kinds, run_check
+from db.tables import outbox, sync_runs
+from mixing_guard import LocalDataPresentError, assert_no_local_data, is_local_mock
+from mmi_common.blobs import RAW_CONTAINER
 from mmi_common.busfactory import bus_from_env
 from mmi_common.logging import configure_logging
 from mmi_common.outbox import relay_once
-from outbox.publisher import SUBSCRIPTIONS
-from ratelimit.bucket import NightWindow, TokenBucket
-from sqlalchemy import create_engine
+from mmi_common.time import get_correlation_id, set_correlation_id
+from outbox.publisher import SUBSCRIPTIONS, publish_status
+from ratelimit.bucket import NightWindow, SlidingAllowance
+from sqlalchemy import create_engine, select
 from storage.blob import AzureBlobStore, BlobStore, LocalBlobStore
 from storage.purge import purge_expired
 from sync.per_item import PerItemSync
@@ -42,7 +48,9 @@ KINDS = ("warehouses", "products", "variants", "movements", "lots", "supplier_co
 def build_store() -> BlobStore:
     if root := os.environ.get("MMI_BLOB_ROOT"):
         return LocalBlobStore(Path(root))
-    return AzureBlobStore(os.environ["MMI_BLOB_ACCOUNT_URL"], os.environ.get("MMI_BLOB_CONTAINER", "raw"))
+    if (conn := os.environ.get("MMI_BLOB_CONNECTION")) and os.environ.get("MMI_ENV", "dev") == "dev":     # Azurite only
+        return AzureBlobStore.from_connection_string(conn, os.environ.get("MMI_BLOB_CONTAINER", RAW_CONTAINER))
+    return AzureBlobStore(os.environ["MMI_BLOB_ACCOUNT_URL"], os.environ.get("MMI_BLOB_CONTAINER", RAW_CONTAINER))
 
 
 def relay_events(engine, bus=None) -> int:  # type: ignore[no-untyped-def]
@@ -56,24 +64,70 @@ def relay_events(engine, bus=None) -> int:  # type: ignore[no-untyped-def]
         return relay_once(conn, outbox, bus, SUBSCRIPTIONS)
 
 
-def run(kinds: list[str], enforce_window: bool = True, bus=None) -> int:  # type: ignore[no-untyped-def]
-    base = os.environ["MMI_SIWEB_BASE_URL"].rstrip("/")
+def night_start(now: datetime, window: NightWindow = NightWindow()) -> datetime:
+    """Start (UTC) of the current or last night window, so "complete tonight" means since then."""
+    from zoneinfo import ZoneInfo
+    local = now.astimezone(ZoneInfo(window.tz))
+    start = local.replace(hour=window.start.hour, minute=window.start.minute, second=0, microsecond=0)
+    return (start if start <= local else start - timedelta(days=1)).astimezone(UTC)
+
+
+def done_tonight(engine, now: datetime) -> set[str]:  # type: ignore[no-untyped-def]
+    since = night_start(now)
+    with engine.connect() as conn:
+        rows = conn.execute(select(sync_runs.c.kind, sync_runs.c.finished_at).where(sync_runs.c.status == "committed")).all()
+    return {r.kind for r in rows if r.finished_at is not None and (r.finished_at if r.finished_at.tzinfo else r.finished_at.replace(tzinfo=UTC)) >= since}
+
+
+def build_reader(base: str, engine, wait_for_budget: bool) -> tuple[ReaderClient, Allowlist]:  # type: ignore[no-untyped-def]
     host = urlsplit(base)
-    if enforce_window and not NightWindow().is_open(datetime.now(UTC)) and not os.environ.get("MMI_IGNORE_NIGHT_WINDOW"):
-        log.info("outside the night window; nothing to do")
-        return 0
     allowlist = Allowlist(host.hostname or "", allow_http=host.scheme == "http" and bool(os.environ.get("MMI_ALLOW_HTTP")))
     reader = ReaderClient(
-        http=httpx.Client(timeout=30), base_url=base, allowlist=allowlist,
-        bucket=TokenBucket(per_hour=int(os.environ.get("MMI_SIWEB_REQUESTS_PER_HOUR", "500"))), tokens=provider_from_env())
+        http=httpx.Client(timeout=30), base_url=base, allowlist=allowlist, wait_for_budget=wait_for_budget,
+        bucket=SlidingAllowance(int(os.environ.get("MMI_SIWEB_REQUESTS_PER_HOUR", "500")), engine), tokens=provider_from_env())
+    return reader, allowlist
+
+
+def check(argv: list[str]) -> int:
+    """``python -m job check`` (any hour, at most 44 requests) or ``python -m job check --accept <kind>``."""
+    engine = create_engine(os.environ["MMI_DATABASE_URL"])
+    if argv[:1] == ["--accept"] and len(argv) == 2:
+        return accept(engine, argv[1])
+    if argv:
+        print("usage: python -m job check [--accept <kind>]", file=sys.stderr)
+        return 2
+    reader, _ = build_reader(os.environ["MMI_SIWEB_BASE_URL"].rstrip("/"), engine, wait_for_budget=False)
+    return run_check(reader, engine)
+
+
+def run(kinds: list[str], enforce_window: bool = True, bus=None, now: datetime | None = None) -> int:  # type: ignore[no-untyped-def]
+    base = os.environ["MMI_SIWEB_BASE_URL"].rstrip("/")
+    window_applies = now is not None or enforce_window
+    now = now or datetime.now(UTC)
+    if window_applies and not NightWindow().is_open(now) and not os.environ.get("MMI_IGNORE_NIGHT_WINDOW"):
+        log.info("outside the night window; nothing to do")
+        return 0
     engine, store = create_engine(os.environ["MMI_DATABASE_URL"]), build_store()
+    reader, allowlist = build_reader(base, engine, wait_for_budget=True)
     try:
         assert_no_local_data(engine, base)            # MMI 004: locally loaded data and the real ERP are never mixed
     except LocalDataPresentError as exc:
         log.error("SYNC_FAILED reason=%s", exc.code)
         return 1
     code = 0
-    for kind in kinds:
+    issues: list[dict] = []
+    reasons: dict[str, str] = {}
+    skip = done_tonight(engine, now) if window_applies else set()
+    blocked = set() if is_local_mock(base) else blocked_kinds(engine, kinds)   # feature 022: the real ERP needs a passing check
+    for kind in sorted(set(kinds), key=KINDS.index):        # FR-019: catalogue and totals, movements, stock detail, suppliers
+        if kind in skip and kind != "purge":
+            log.info("SYNC_SKIPPED kind=%s complete tonight", kind)
+            continue
+        if kind in blocked:
+            log.error("SYNC_BLOCKED kind=%s", kind)
+            log.error("SYNC_FAILED kind=%s reason=check_required", kind)
+            reasons[kind], code = "check_required", 1
+            continue
         try:
             if kind == "purge":      # retention: delete raw payloads past expires_at (no ERP request is made)
                 n = purge_expired(engine, store, datetime.now(UTC))
@@ -85,20 +139,31 @@ def run(kinds: list[str], enforce_window: bool = True, bus=None) -> int:  # type
                 result = PerItemSync(reader, engine, store, kind).run()
             else:
                 result = SnapshotSync(reader, engine, store, kind).run()
+            issues += result.issues
             log.info("sync %s: %s fetched=%s stored=%s errors=%s reconciled=%s requests=%s", kind, result.status,
                      result.fetched, result.stored, result.errors, result.reconciled, result.requests_used)
-            if result.status == "committed":
+            if result.status == "failed":
+                reasons[kind], code = result.reason or "error", 1
+                log.error("SYNC_FAILED kind=%s reason=%s", kind, reasons[kind])
+                if result.reason == "token_rejected":
+                    break                                      # as below: nothing else is asked for
+            elif result.reason:
+                log.warning("SYNC_PARTIAL kind=%s reason=%s", kind, result.reason)
+                reasons[kind] = result.reason
+            elif result.status == "committed":
                 log.info("SYNC_OK kind=%s", kind)
             elif result.status == "partial":
                 log.warning("QUOTA_DENIED kind=%s requests=%s", kind, result.requests_used)
         except AuthExpiredError:
             log.error("SYNC_FAILED kind=%s reason=token_rejected", kind)
-            relay_events(engine, bus)
-            return 1
+            reasons[kind], code = "token_rejected", 1
+            break                                          # a rejected token stops everything at once
         except Exception as exc:
-            log.error("SYNC_FAILED kind=%s reason=%s", kind, exc)
-            relay_events(engine, bus)
-            return 1
+            # the exception text can hold ERP data: only its type and a fixed code are logged
+            log.error("SYNC_FAILED kind=%s reason=error type=%s", kind, type(exc).__name__)
+            reasons[kind], code = "error", 1                # the other kinds still run
+    with engine.begin() as conn:                           # feature 022: every run, also a failed one, reports the state of all kinds
+        publish_status(conn, store, str(uuid.uuid4()), datetime.now(UTC), reasons, issues, get_correlation_id() or set_correlation_id())
     relay_events(engine, bus)
     if allowlist.refusals:
         log.error("ALLOWLIST_REFUSED count=%s", len(allowlist.refusals))
@@ -109,8 +174,10 @@ def run(kinds: list[str], enforce_window: bool = True, bus=None) -> int:  # type
 def main(argv: list[str]) -> int:
     configure_logging()
     arg = argv[1] if len(argv) > 1 else "all"
+    if arg == "check":
+        return check(argv[2:])
     if arg != "all" and arg not in KINDS:
-        print(f"usage: python -m job [{'|'.join(KINDS)}|all]", file=sys.stderr)
+        print(f"usage: python -m job [{'|'.join(KINDS)}|all|check [--accept <kind>]]", file=sys.stderr)
         return 2
     return run(list(KINDS) if arg == "all" else [arg])
 

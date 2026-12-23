@@ -127,13 +127,19 @@ erp_supplier_links = Table(
     Column("supplier_id", String(36), primary_key=True),
     Column("has_cost", Boolean, nullable=False),
     Column("last_seen_at", DateTime(timezone=True), nullable=False),
+    Column("supplier_reference", String(80)),                          # feature 022: the supplier's own code for the product
+    Column("is_preferred", Boolean, nullable=False, server_default=false()),   # informative; proposals do not use it
+    Column("lead_time_days", Integer),                                # last terms the ERP sent, kept also while the link has no cost
+    Column("min_order_qty", Integer),
+    Column("removed_at", DateTime(timezone=True)),                    # the ERP no longer lists it; costs kept, counts as no link for writes
 )
 product_refs = Table(
     "product_refs", metadata,
     Column("variant_id", Integer, primary_key=True, autoincrement=False),
     Column("product_id", Integer, nullable=False),
-    Column("vat_rate", Numeric(5, 2)),                       # buyer-maintained until Siweb provides it (V5)
-    Column("vat_source", String(20)),
+    Column("vat_rate", Numeric(5, 2)),                       # effective rate: the buyer's, else the ERP's when all variants agree
+    Column("vat_source", String(20)),                        # buyer / erp; an erp value never replaces a buyer value
+    Column("erp_vat_rate", Numeric(5, 2)),                   # last rate the ERP sent for this variant (feature 022)
     Column("sku", String(60)),                               # catalogue attributes for exports only; never a key
     Column("name", String(200)),
 )

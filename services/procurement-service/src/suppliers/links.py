@@ -18,14 +18,14 @@ from costs.directory import SqlProductDirectory
 from costs.recargo import RecargoTable, UnknownVatError, gross_from_net, net_from_gross
 from costs.rules import CostRules
 from costs.store import CostError, NewCost, add_version, current
-from db.tables import erp_supplier_links, product_refs, supplier_costs, supplier_review_items, suppliers
+from db.tables import erp_supplier_links, product_refs, supplier_costs, suppliers
 from fx.rates import convert, latest_rate, rate_state
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import Connection, Row
 
 from suppliers.dedupe import name_key
 from suppliers.export_costs import get_export_cost
-from suppliers.service import SupplierError, add_review_item, get_supplier
+from suppliers.service import SupplierError, get_supplier, review_once
 
 LINK_SOURCES = ("manual", "inventory_export")
 
@@ -73,7 +73,8 @@ def _erp_state(conn: Connection, supplier: Row[Any], product_id: int) -> tuple[s
     if supplier.external_contact_id is None or supplier.erp_link_state == "unverified":
         return "no_link", "pending_link"                       # nothing is sent to the ERP; the buyer creates the link there
     link = conn.execute(select(erp_supplier_links.c.has_cost).where(erp_supplier_links.c.product_id == product_id,
-                                                                    erp_supplier_links.c.supplier_id == supplier.id)).first()
+                                                                    erp_supplier_links.c.supplier_id == supplier.id,
+                                                                    erp_supplier_links.c.removed_at.is_(None))).first()        # removed counts as no link
     if link is None:
         return "no_link", "pending_link"
     if not link.has_cost:
@@ -138,6 +139,19 @@ def remove_link(conn: Connection, supplier_id: str, sku: str, actor: str, *, now
     audit(conn, actor, "supplier.link_removed", "supplier_link", f"{supplier_id}:{ref.sku}"[:60], before={"version": int(cost.version)}, now=now)
 
 
+def links_without_cost(conn: Connection, *, supplier_id: str | None = None, product_id: int | None = None) -> list[Row[Any]]:
+    """ERP links in force that have no cost there and no current cost here (feature 022): shown with the cost missing, never left out."""
+    x = erp_supplier_links.c
+    has_current = select(supplier_costs.c.id).where(supplier_costs.c.product_id == x.product_id, supplier_costs.c.supplier_id == x.supplier_id,
+                                                    supplier_costs.c.superseded_by.is_(None)).exists()
+    q = select(erp_supplier_links).where(x.has_cost.is_(False), x.removed_at.is_(None), ~has_current).order_by(x.product_id, x.supplier_id)
+    if supplier_id is not None:
+        q = q.where(x.supplier_id == supplier_id)
+    if product_id is not None:
+        q = q.where(x.product_id == product_id)
+    return list(conn.execute(q).all())
+
+
 def list_links(conn: Connection, supplier_id: str, today: date | None = None) -> list[dict[str, Any]]:
     try:
         supplier = get_supplier(conn, supplier_id)
@@ -154,6 +168,11 @@ def list_links(conn: Connection, supplier_id: str, today: date | None = None) ->
                     "includes_recargo": bool(c.entered_includes_recargo), "pack_size": c.pack_size, "min_qty": c.min_order_qty,
                     "verified_at": (c.verified_at if c.verified_at.tzinfo else c.verified_at.replace(tzinfo=UTC)).isoformat(), "erp_link": erp,
                     "created_by": c.created_by, **_erp_comparison(conn, c), **_fx_view(conn, c, today)})
+    for x in links_without_cost(conn, supplier_id=supplier_id):
+        ref = conn.execute(select(product_refs).where(product_refs.c.product_id == x.product_id).order_by(product_refs.c.variant_id).limit(1)).first()
+        out.append({"sku": None if ref is None else ref.sku, "name": None if ref is None else ref.name, "product_id": int(x.product_id), "cost": None,
+                    "currency": supplier.currency, "cost_source": _ERP_COST_SOURCE, "includes_recargo": True, "pack_size": None, "min_qty": x.min_order_qty,
+                    "verified_at": None, "erp_link": _erp_state(conn, supplier, int(x.product_id))[0], "created_by": None})
     return out
 
 
@@ -192,10 +211,7 @@ def _erp_comparison(conn: Connection, current_cost: Row[Any]) -> dict[str, Any]:
 
 
 def _review_once(conn: Connection, kind: str, supplier_id: str | None, detail: str, now: datetime) -> None:
-    exists = conn.execute(select(supplier_review_items.c.id).where(supplier_review_items.c.kind == kind, supplier_review_items.c.detail == detail,
-                                                                   supplier_review_items.c.status == "open")).first()
-    if exists is None:
-        add_review_item(conn, kind, supplier_id, detail, now)
+    review_once(conn, kind, supplier_id, detail, now, per_supplier=False)       # these kinds are unique per product, whatever the supplier
 
 
 def auto_link(conn: Connection, rows: list[dict[str, str]], actor: str, rules: CostRules, table: RecargoTable, *, now: datetime | None = None,

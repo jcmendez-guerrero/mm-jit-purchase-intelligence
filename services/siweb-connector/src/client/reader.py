@@ -14,7 +14,7 @@ from urllib.parse import urljoin
 
 import httpx
 from allowlist.allowlist import API_PREFIX, Allowlist
-from ratelimit.bucket import TokenBucket
+from ratelimit.bucket import MAX_WAIT_SECONDS, SlidingAllowance
 
 from client.token import TokenProvider
 
@@ -36,12 +36,16 @@ class SiwebError(Exception):
         self.status, self.path = status, path
 
 
+class ShapeError(SiwebError):
+    """A list answer without its list (``data`` absent or not a list): the ERP changed; never read as an empty list."""
+
+
 @dataclass
 class ReaderClient:
     http: httpx.Client
     base_url: str  # scheme://host, no path
     allowlist: Allowlist
-    bucket: TokenBucket
+    bucket: SlidingAllowance
     tokens: TokenProvider
     sleep: Callable[[float], None] = time.sleep
     max_retries: int = 4
@@ -57,7 +61,10 @@ class ReaderClient:
         attempt = 0
         while True:
             self._take_budget()
-            resp = self._send(url, params)
+            try:
+                resp = self._send(url, params)
+            except httpx.TransportError:
+                raise SiwebError(0, path) from None                   # no answer: timeout or connection error
             if resp.is_redirect:
                 self.allowlist.check("GET", urljoin(url, resp.headers.get("location", "")))
                 raise SiwebError(resp.status_code, path)  # allowed targets are not expected; fail visibly
@@ -75,7 +82,11 @@ class ReaderClient:
                 continue
             if resp.status_code >= 400:
                 raise SiwebError(resp.status_code, path)
-            return resp.json()  # type: ignore[no-any-return]
+            try:
+                body = resp.json()
+            except ValueError:
+                raise SiwebError(resp.status_code, path) from None    # not JSON; its text is never kept or logged
+            return body if isinstance(body, dict) else {}             # callers find no ``data`` in it
 
     def _send(self, url: str, params: dict[str, Any] | None) -> httpx.Response:
         self.requests_made += 1
@@ -87,10 +98,13 @@ class ReaderClient:
         return resp
 
     def _take_budget(self) -> None:
+        waited = 0.0
         while not self.bucket.try_acquire():
-            if not self.wait_for_budget:
-                raise BudgetExhaustedError("hourly request budget spent")
-            self.sleep(self.bucket.seconds_until_available())
+            pause = self.bucket.seconds_until_available()
+            if not self.wait_for_budget or waited + pause > MAX_WAIT_SECONDS:
+                raise BudgetExhaustedError("hourly request budget spent")   # the run saves its position; the next hourly run resumes
+            self.sleep(pause)
+            waited += pause
 
     def _delay(self, resp: httpx.Response, attempt: int) -> float:
         retry_after = resp.headers.get("retry-after")  # the real API documents none (V3); honour it if present
@@ -106,7 +120,9 @@ class ReaderClient:
         page = start_page
         while True:
             body = self.get(path, {**(params or {}), "page": page, "limit": limit})
-            rows = body.get("data") or []
+            rows = body.get("data")
+            if not isinstance(rows, list):
+                raise ShapeError(200, path)
             yield page, body, rows
             if not rows or page >= total_pages(body, limit):
                 return
@@ -132,4 +148,4 @@ def siweb_total(body: dict[str, Any]) -> int | None:
     return None
 
 
-__all__ = ["API_PREFIX", "AuthExpiredError", "BudgetExhaustedError", "ReaderClient", "SiwebError", "siweb_total", "total_pages"]
+__all__ = ["API_PREFIX", "AuthExpiredError", "BudgetExhaustedError", "ReaderClient", "ShapeError", "SiwebError", "siweb_total", "total_pages"]

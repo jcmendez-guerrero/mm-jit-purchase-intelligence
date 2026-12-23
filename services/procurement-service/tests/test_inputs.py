@@ -216,3 +216,13 @@ def test_the_production_app_wires_its_dependencies_only_when_configured(monkeypa
     main.configure()
     assert main.app.state.inputs_provider.budget == D("1234.50") and main.app.state.user_directory is not None
     assert "token" not in repr(main.app.state.inputs_provider.stock).lower() or "***" in repr(main.app.state.inputs_provider.stock)
+
+
+def test_a_variant_left_out_of_the_stock_export_gets_no_proposal_line(conn):
+    """Feature 022 (T038): inventory leaves out unlimited and never-measured variants instead of reporting 0."""
+    sa = add_supplier(conn, 1, "A")
+    cost(conn, sa, 10, "1.00")
+    cost(conn, sa, 11, "1.00")
+    inp = InputsProvider(Src(stock({**sv(1, 10, on_hand=0), "as_of": "2026-11-07"})), Src(fc(v1=ELIGIBLE, v2=ELIGIBLE)), budget=D("500")).build(conn, TODAY)
+    assert [v.variant_id for v in inp.variants] == [1]
+    assert {line.variant_id for line in generate(inp, 10).lines} <= {1}

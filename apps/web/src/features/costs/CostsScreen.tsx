@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { api, ApiError, CostRecord, CostWriteRecord, SupplierSummary, errorMessage } from "../../api/client";
 import { formatCurrencyEUR, formatDate, formatPercent } from "../../i18n/formatters";
 import { FormField } from "../../ui/FormField";
@@ -24,6 +25,16 @@ interface Props {
 
 /** The screen-level load: registered costs and the cost writes waiting for review. */
 const loadCosts = (): Promise<[CostRecord[], CostWriteRecord[]]> => Promise.all([api.getCosts(), api.getCostWrites()]);
+
+/** Reference, preferred mark and removal from the ERP link (feature 022); plain text so the table stays sortable. */
+const erpLink = (c: CostRecord, t: TFunction): string =>
+  [
+    c.supplier_reference ? t("costs.erp_link.reference", { reference: c.supplier_reference }) : null,
+    c.is_preferred ? t("costs.erp_link.preferred") : null,
+    c.link_removed_at ? t("costs.erp_link.removed", { date: formatDate(c.link_removed_at) }) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ") || "—";
 
 export const CostsScreen: React.FC<Props> = ({ userRoles, userId }) => {
   const { t } = useTranslation();
@@ -203,13 +214,14 @@ export const CostsScreen: React.FC<Props> = ({ userRoles, userId }) => {
           <DataTable
             ariaLabel={t("costs.registered")}
             rows={costs}
-            rowKey={(c) => c.id}
+            rowKey={(c) => c.id ?? `${c.product_id}:${c.supplier_id}`}
             columns={[
               { id: "product", header: t("common.product"), cell: (c) => `#${c.product_id}`, sortValue: (c) => c.product_id },
               { id: "supplier", header: t("common.supplier"), cell: (c) => c.supplier_id, sortValue: (c) => c.supplier_id },
-              { id: "cost", header: t("common.cost"), cell: (c) => formatCurrencyEUR(c.cost_with_recargo), sortValue: (c) => Number(c.cost_with_recargo), align: "end" },
+              { id: "cost", header: t("common.cost"), cell: (c) => (c.cost_with_recargo === null ? t("costs.missing") : formatCurrencyEUR(c.cost_with_recargo)), sortValue: (c) => (c.cost_with_recargo === null ? null : Number(c.cost_with_recargo)), align: "end" },
               { id: "source", header: t("costs.source"), cell: (c) => c.source, sortValue: (c) => c.source },
-              { id: "verified", header: t("costs.verified_at"), cell: (c) => formatDate(c.verified_at), sortValue: (c) => c.verified_at },
+              { id: "verified", header: t("costs.verified_at"), cell: (c) => (c.verified_at ? formatDate(c.verified_at) : "—"), sortValue: (c) => c.verified_at },
+              { id: "erp_link", header: t("costs.erp_link.title"), cell: (c) => erpLink(c, t), sortValue: (c) => c.supplier_reference ?? "" },
             ]}
           />
         )}

@@ -21,6 +21,7 @@ from db.tables import (
     stock_history,
     stock_movements,
     stock_snapshots,
+    variants,
 )
 from mmi_common.time import utc_now
 from projections.rules import Exclusions, censoring_resolver
@@ -85,7 +86,10 @@ def rebuild(conn: Connection, provider: DemandProvider | None = None, through_da
     current: dict[int, int] = {}
     earlier: dict[int, dict[date, int]] = defaultdict(dict)
     if latest is not None:
+        unlimited = set(conn.execute(select(variants.c.external_id).where(variants.c.is_infinite_stock.is_(True))).scalars())
         for r in conn.execute(select(stock_snapshots).where(stock_snapshots.c.warehouse_id == ALL_WAREHOUSES)).all():
+            if r.variant_id in unlimited:                      # feature 022: no stock history, so no stock-out censoring
+                continue
             if r.snapshot_date == latest:
                 current[r.variant_id] = r.on_hand
             else:  # a snapshot taken on day S describes the close of S-1

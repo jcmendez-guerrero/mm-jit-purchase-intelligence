@@ -61,8 +61,8 @@ param bffSigningPubPrevSecretName string = ''
 param images object
 
 // --- Schedules (UTC) ------------------------------------------------------------------------------------------------
-@description('Siweb sync, inside the 01:00-06:00 Europe/Madrid window.')
-param connectorCron string = '0 1 * * *'
+@description('Siweb sync: hourly runs covering 01:00-06:00 Europe/Madrid in winter and summer; a run outside the window exits without a request, and each run continues where the last one paused (ADR-026).')
+param connectorCron string = '0 23,0-4 * * *'
 @description('Queue workers run one short pass and exit, so they scale to zero between runs.')
 param workerCron string = '*/10 * * * *'
 param forecastCron string = '30 5 * * *'
@@ -173,6 +173,7 @@ module storage 'modules/storage.bicep' = {
     rawWriterPrincipalIds: [idConnector.properties.principalId]
     rawReaderPrincipalIds: [idInventory.properties.principalId, idProcurement.properties.principalId]
     seedPrincipalIds: [idForecast.properties.principalId]
+    eventPrincipalIds: concat([idInventory.properties.principalId, idForecast.properties.principalId, idProcurement.properties.principalId], deployCostWriter ? [idCostWriter.properties.principalId] : [])
   }
 }
 
@@ -239,16 +240,20 @@ var commonEnv = [
 var inventoryEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_BLOB_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
   { name: 'MMI_BLOB_CONTAINER', value: 'raw-payloads' }
+  { name: 'MMI_EVENT_CONTAINER', value: 'event-payloads' }
   { name: 'MMI_FORECAST_URL', value: forecastUrl }
 ])
 var forecastEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_INVENTORY_URL', value: inventoryUrl }
   { name: 'MMI_SEED_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
   { name: 'MMI_SEED_CONTAINER', value: 'seed-quarantine' }
+  { name: 'MMI_BLOB_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
+  { name: 'MMI_EVENT_CONTAINER', value: 'event-payloads' }
 ])
 var procurementEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_BLOB_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
   { name: 'MMI_BLOB_CONTAINER', value: 'raw-payloads' }
+  { name: 'MMI_EVENT_CONTAINER', value: 'event-payloads' }
   { name: 'MMI_INVENTORY_URL', value: inventoryUrl }
   { name: 'MMI_FORECAST_URL', value: forecastUrl }
 ])
@@ -272,6 +277,8 @@ var connectorEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_SIWEB_SECRET_NAME', value: siwebReaderSecretName }
   { name: 'MMI_BLOB_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
   { name: 'MMI_BLOB_CONTAINER', value: 'raw-payloads' }
+  // the shared hour of the ERP token: the cost writer keeps 50 requests when it is deployed (ADR-005)
+  { name: 'MMI_SIWEB_REQUESTS_PER_HOUR', value: deployCostWriter ? '450' : '500' }
 ])
 
 var bffSecrets = concat(

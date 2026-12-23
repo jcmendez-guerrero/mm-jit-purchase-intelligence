@@ -32,3 +32,44 @@ def test_reports_latest_days_counts_and_quarantine(client, engine):
 def test_is_admin_only(client):
     assert client.get("/status/sources").status_code == 401
     assert client.get("/status/sources", headers=auth("viewer")).status_code == 403
+
+
+# --- feature 022 (T075): the collection state of the six kinds ---------------------------------------------------------
+
+from projections.status import apply_status  # noqa: E402
+
+KINDS = ["warehouses", "products", "variants", "movements", "lots", "supplier_costs"]
+
+
+def kind(name, state="committed", reason=None, success="2026-12-20T02:00:00+00:00", first=True):
+    return {"kind": name, "state": state, "reason": reason, "last_success_at": success, "cycle_started_at": None,
+            "processed": 10, "expected": 20, "stored": 9, "known": 0, "in_review": 1, "first_load_done": first}
+
+
+def event(run_at, kinds):
+    return {"run_at": run_at, "part": 1, "parts": 1, "kinds": kinds, "issues": []}
+
+
+def test_sync_lists_the_six_kinds_with_blocked_ones_and_the_new_reasons(client, engine):
+    assert client.get("/status/sources", headers=auth("admin")).json()["sync"] == []
+    kinds = [kind(k) for k in KINDS]
+    kinds[0] = kind("warehouses", "blocked", "check_required", success=None, first=False)
+    kinds[3] = kind("movements", "partial", "few_rows")
+    kinds[4] = kind("lots", "failed", "contract_drift")
+    with engine.begin() as c:
+        apply_status(c, event("2026-12-20T03:00:00+00:00", kinds))
+    rows = {r["kind"]: r for r in client.get("/status/sources", headers=auth("admin")).json()["sync"]}
+    assert set(rows) == set(KINDS)
+    assert (rows["warehouses"]["state"], rows["warehouses"]["reason"]) == ("blocked", "check_required")
+    assert rows["movements"]["reason"] == "few_rows" and rows["lots"]["reason"] == "contract_drift"
+    assert set(rows["products"]) == {"kind", "state", "reason", "last_run_at", "last_success_at", "processed", "expected", "stored",
+                                     "known", "in_review", "first_load_done"}
+    assert rows["products"]["last_run_at"] == "2026-12-20T03:00:00+00:00" and rows["products"]["processed"] == 10
+
+
+def test_a_failure_keeps_the_last_success_and_the_first_load_never_returns_to_false(client, engine):
+    with engine.begin() as c:
+        apply_status(c, event("2026-12-20T03:00:00+00:00", [kind("variants")]))
+        apply_status(c, event("2026-12-21T03:00:00+00:00", [kind("variants", "failed", "token_rejected", success=None, first=False)]))
+    row = client.get("/status/sources", headers=auth("admin")).json()["sync"][0]
+    assert row["state"] == "failed" and row["last_success_at"] == "2026-12-20T02:00:00+00:00" and row["first_load_done"] is True

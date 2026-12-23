@@ -11,11 +11,11 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from pathlib import Path
 
+from mmi_common.blobs import blobs_from_env
 from mmi_common.logging import configure_logging
 from runs.runner import run_forecast
-from runs.sources import InventoryHttpSource, LocalBlobWriter
+from runs.sources import InventoryHttpSource
 from sqlalchemy import create_engine
 
 log = logging.getLogger("forecast-service.job")
@@ -26,7 +26,7 @@ def main() -> int:
     try:
         engine = create_engine(os.environ["MMI_DATABASE_URL"])
         source = InventoryHttpSource(os.environ["MMI_INVENTORY_URL"], os.environ["MMI_INVENTORY_TOKEN"])
-        writer = LocalBlobWriter(Path(os.environ.get("MMI_BLOB_ROOT", "/tmp/mmi-forecast")))  # noqa: S108 - local default only
+        writer = blobs_from_env(default_root="/tmp/mmi-forecast")  # noqa: S108 - local default only
         result = run_forecast(engine, source, writer)
     except Exception:
         log.exception("FORECAST_FAILED")

@@ -79,6 +79,46 @@ def test_job_logs_the_markers_the_alerts_query(monkeypatch, tmp_path, caplog):
     text = caplog.text
     assert "SYNC_OK kind=warehouses" in text and "QUOTA_DENIED kind=variants" in text
     monkeypatch.setenv("MMI_SIWEB_TOKEN", "wrong")
+    monkeypatch.setenv("MMI_SIWEB_REQUESTS_PER_HOUR", "100")      # the hour is shared by runs (feature 022): the first spent its 2
     with caplog.at_level(logging.INFO, logger="siweb-connector.job"):
         job.run(["warehouses"], enforce_window=False)
     assert "SYNC_FAILED" in caplog.text
+
+
+def test_stored_payloads_hold_only_the_fields_of_the_shapes_table(make_reader, engine, store):
+    """Feature 022 (T024): no supplier_cif, notes, description or attributes; nothing outside contracts/erp-read-shapes.md."""
+    import json
+
+    from contract.shapes import OPTIONAL, REQUIRED
+    from db.tables import raw_payload_index
+    from sync.per_item import PerItemSync
+    from sync.runner import MovementSync
+
+    reader, app = make_reader()
+    app.state.mock.data.products[0].update(description="Texto libre sintetico", attributes={"color": "x"})
+    app.state.mock.suppliers[1] = [{"contact_id": 9, "supplier_name": "Proveedor Sintetico", "supplier_cif": "A00000000", "purchase_cost_cents": 1000}]
+    for kind in ("products", "variants"):
+        SnapshotSync(reader, engine, store, kind).run()
+    PerItemSync(reader, engine, store, "supplier_costs", max_items=3).run()
+    MovementSync(reader, engine, store).run()
+    with engine.connect() as c:
+        docs = [json.loads(store.get(r.blob_uri)) for r in c.execute(select(raw_payload_index)).all()]
+    extra = {"supplier_costs": {"product_id"}, "movements": {"has_note"}}
+    for d in docs:
+        allowed = REQUIRED[d["kind"]].keys() | OPTIONAL[d["kind"]].keys() | extra.get(d["kind"], set())
+        assert all(set(r) <= allowed for r in d["records"]), (d["kind"], {k for r in d["records"] for k in r} - allowed)
+    blob = json.dumps(docs)
+    assert not any(w in blob for w in ('"supplier_cif"', '"notes"', '"description"', '"attributes"', "A00000000", "Texto libre"))
+
+
+def test_a_malformed_list_row_is_kept_out_and_recorded_with_its_identifier_only(make_reader, engine, store):
+    from db.tables import import_errors
+
+    reader, app = make_reader()
+    app.state.mock.data.products[0]["product_type"] = None
+    res = SnapshotSync(reader, engine, store, "products").run()
+    pid = app.state.mock.data.products[0]["id"]
+    assert res.status == "committed" and res.reconciled and pid not in res.record_ids
+    assert res.issues == [{"kind": "products", "entity": "product", "external_id": str(pid), "code": "malformed_record"}]
+    with engine.connect() as c:
+        assert [(r.external_id, r.error_code) for r in c.execute(select(import_errors)).all()] == [(str(pid), "malformed_record")]

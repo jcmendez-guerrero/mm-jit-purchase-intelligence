@@ -1,4 +1,4 @@
-// Blob (raw payloads) and Storage Queues (messaging). Public access off, TLS 1.2, retention lifecycle.
+// Blob (raw payloads, event payloads, seed files) and Storage Queues (messaging). Public access off, TLS 1.2, retention lifecycle.
 // Raw payloads are immutable (time-based retention, WORM) until their retention ends, then deleted (FR-008). Only the
 // connector can write them; inventory-service and procurement-service can only read them.
 
@@ -20,6 +20,12 @@ param seedContainerName string = 'seed-quarantine'
 param seedRetentionDays int = 30
 @description('Principal ids that may read and write seed files: forecast-service only.')
 param seedPrincipalIds array = []
+@description('Private container for service event payloads (ADR-026): inventory, forecast, procurement and, when deployed, the cost writer read and write it.')
+param eventContainerName string = 'event-payloads'
+@description('Event payloads are deleted after this many days; data events are accepted for 6 days, so nothing unread expires.')
+param eventRetentionDays int = 30
+@description('Principal ids that may read and write event payloads.')
+param eventPrincipalIds array = []
 
 var blobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'   // Storage Blob Data Contributor
 var blobDataReader = '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1'        // Storage Blob Data Reader
@@ -66,6 +72,18 @@ resource seed 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05
 resource seedAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for id in seedPrincipalIds: {
   scope: seed
   name: guid(seed.id, id, blobDataContributor)
+  properties: { principalId: id, principalType: 'ServicePrincipal', roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobDataContributor) }
+}]
+
+resource events 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blob
+  name: eventContainerName
+  properties: { publicAccess: 'None' }
+}
+
+resource eventAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for id in eventPrincipalIds: {
+  scope: events
+  name: guid(events.id, id, blobDataContributor)
   properties: { principalId: id, principalType: 'ServicePrincipal', roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobDataContributor) }
 }]
 
@@ -118,6 +136,15 @@ resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05
           definition: {
             filters: { blobTypes: ['blockBlob'], prefixMatch: ['${seedContainerName}/'] }
             actions: { baseBlob: { delete: { daysAfterModificationGreaterThan: seedRetentionDays } } }
+          }
+        }
+        {
+          name: 'expire-event-payloads'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: { blobTypes: ['blockBlob'], prefixMatch: ['${eventContainerName}/'] }
+            actions: { baseBlob: { delete: { daysAfterModificationGreaterThan: eventRetentionDays } } }
           }
         }
       ]

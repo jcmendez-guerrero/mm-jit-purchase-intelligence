@@ -59,4 +59,8 @@ export interface DashboardSku {
     estimated: boolean;
     unit_cost: string | null;
   };
+  /**
+   * Feature 022: the ERP marks this variant as unlimited stock. Stock, coverage and risk figures are then null; absent means false.
+   */
+  is_infinite_stock?: boolean;
 }

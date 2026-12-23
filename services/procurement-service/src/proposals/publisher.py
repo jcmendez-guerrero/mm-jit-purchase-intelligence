@@ -6,7 +6,7 @@ import json
 from typing import Any, Protocol
 
 from db.tables import outbox
-from mmi_common.bus import new_envelope
+from mmi_common.bus import new_envelope, sha256_hex
 from mmi_common.outbox import enqueue
 from sqlalchemy.engine import Connection
 
@@ -25,7 +25,7 @@ class BlobWriter(Protocol):
 
 def publish(conn: Connection, writer: BlobWriter, type_: str, resource_id: str, payload: dict[str, Any], correlation_id: str) -> dict[str, Any]:
     data = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
-    uri = writer.put(f"events/{type_}/{resource_id}.json", data)
+    uri = writer.put(f"events/{type_}/{resource_id}-{sha256_hex(data)[:16]}.json", data)   # a second event for one resource must not overwrite an unread payload
     env = new_envelope(type_, resource_id, data, uri, correlation_id)
     enqueue(conn, outbox, env)
     return env

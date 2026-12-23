@@ -37,9 +37,9 @@ var rules = [
   }
   {
     key: 'quota-denied'
-    description: 'The connector hit its hourly request budget (shared Siweb limit). Expected during backfill, not in steady state.'
+    description: 'A connector run made no ERP request at all because the shared hourly budget stayed spent (another user of the token, or a wrong limit). A run that pauses after doing work is planned and does not alert.'
     severity: 3
-    query: '${logTable} | where ContainerJobName_s == "${connectorJobName}" | where Log_s has "QUOTA_DENIED"'
+    query: '${logTable} | where ContainerJobName_s == "${connectorJobName}" | where Log_s has "QUOTA_DENIED" | extend used = toint(extract(@"requests=([0-9]+)", 1, Log_s)) | where used == 0'
     evaluationFrequency: 'PT1H'
     windowSize: 'PT1H'
   }

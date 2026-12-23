@@ -53,15 +53,15 @@ def _movement_ids(movements: list[Movement]) -> list[int]:
     return ids
 
 
-def _reference(m: Movement) -> tuple[str | None, int | None, str | None]:
+def _reference(m: Movement) -> tuple[str | None, str | None, str | None]:
     if not m.reference:
         return None, None, None
     if m.reason == "sale_shipment":
         digits = TRAILING_DIGITS.search(m.reference)
-        return "ticket", int(digits.group(1)) if digits else None, m.reference
+        return "ticket", digits.group(1) if digits else None, m.reference
     if m.reason == "purchase_receipt":
         digits = PURCHASE_NUMBER.search(m.reference) or TRAILING_DIGITS.search(m.reference)
-        return "purchase", int(digits.group(1)) if digits else None, m.reference
+        return "purchase", digits.group(1) if digits else None, m.reference
     return None, None, m.reference
 
 
@@ -88,10 +88,11 @@ def build_dataset(inventory: InventoryParse, movements: MovementParse | None, sk
         ids[key] = ident
         service = item.kind == "service"
         products.append({"id": ident, "name": item.name, "status": "active" if item.status == "active" else "inactive", "vat_rate": _vat(item),
-                         "is_service": service})
+                         "is_service": service, "product_type": "service" if service else "product", "unit_of_measure": item.uom,
+                         "brand": None, "category": item.category})
         variants.append({"id": ident, "product_id": ident, "sku": item.sku, "name": item.name, "pack_size": 1, "uom": item.uom,
                          "reorder_point": item.reorder_point, "price_cents": int(item.pvp_gross * 100), "category": item.category,
-                         "is_service": service})
+                         "is_service": service, "is_infinite_stock": False})
         suppliers[ident] = []
 
     expiry: dict[tuple[str, str], str] = {}
@@ -106,9 +107,11 @@ def build_dataset(inventory: InventoryParse, movements: MovementParse | None, sk
         for batch, qty in item.lots:
             if qty > 0:
                 batched += qty
-                lots.append({"variant_id": ids[key], "warehouse_id": None, "batch_number": batch, "expiry_date": expiry.get((key, batch)), "quantity": qty})
+                lots.append({"variant_id": ids[key], "warehouse_id": None, "batch_number": batch, "expiry_date": expiry.get((key, batch)), "quantity": qty,
+                             "reserved": None, "allocated": None})
         if item.total - batched > 0:
-            lots.append({"variant_id": ids[key], "warehouse_id": None, "batch_number": None, "expiry_date": None, "quantity": item.total - batched})
+            lots.append({"variant_id": ids[key], "warehouse_id": None, "batch_number": None, "expiry_date": None, "quantity": item.total - batched,
+                         "reserved": None, "allocated": None})
 
     movement_ids = _movement_ids(moves)
     out_moves: list[dict[str, Any]] = []

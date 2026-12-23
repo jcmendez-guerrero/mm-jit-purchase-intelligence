@@ -11,6 +11,9 @@ interface Props {
 }
 
 /** Possible duplicates and proposal lines to reassign. A merge is always an explicit choice here, never automatic. */
+/** Kinds whose item names the product (feature 022): the detail holds its SKU. */
+const DETAIL_KINDS = new Set(["vat_differs", "vat_conflict", "link_removed"]);
+
 export const SupplierReview: React.FC<Props> = ({ suppliers, onChanged }) => {
   const { t } = useTranslation();
   const [items, setItems] = useState<SupplierReviewItem[]>([]);
@@ -51,7 +54,7 @@ export const SupplierReview: React.FC<Props> = ({ suppliers, onChanged }) => {
           <li key={item.id}>
             <strong>{t(`suppliers.review.kind.${item.kind}`, { defaultValue: item.kind })}</strong> — {name(item.supplier_id)}
             {item.kind === "payment_terms_unparsed" && <span className="mmi-muted"> {t("suppliers.review.terms_hint")}</span>}
-            {item.kind.startsWith("fx_rate_") && <span className="mmi-muted"> ({item.detail})</span>}
+            {(item.kind.startsWith("fx_rate_") || DETAIL_KINDS.has(item.kind)) && <span className="mmi-muted"> ({item.detail})</span>}
             <div className="mmi-actions">
               {item.kind === "possible_duplicate" && (
                 <>

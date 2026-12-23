@@ -109,6 +109,13 @@ def test_synthetic_exports_reconcile_end_to_end():
                 break
             time.sleep(10)
         assert seen["stock_snapshots"]["rows"] > 0 and seen["movements"]["rows"] > 0
+        # feature 022 (T081): the loader still works with the converted mock; the collection state lists what it read
+        states = {k["kind"]: k["state"] for k in seen.get("sync", [])}
+        assert states.get("movements") == "committed" and states.get("variants") == "committed", states
+        # the refusal to mix local and ERP data is unchanged: a host that is not the mock is refused before any request
+        refused = compose("exec", "-T", "-e", "MMI_SIWEB_BASE_URL=https://erp.example", "-e", "MMI_IGNORE_NIGHT_WINDOW=1",
+                          "siweb-connector", "sh", "-c", "cd /app/services/siweb-connector && python -m job warehouses", check=False)
+        assert refused.returncode == 1 and "reason=local_data_present" in refused.stdout + refused.stderr
         before = seen["movements"]["rows"]
         second = load_cli()
         assert second.returncode == 0, second.stdout + second.stderr

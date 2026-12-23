@@ -6,11 +6,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import pair_with_cost, pair_without_cost
 from db.tables import outbox, write_attempts, writer_audit
+from mmi_common.blobs import FileBlobs
 from mmi_common.bus import InMemoryBus, new_envelope
 from sqlalchemy import select
 from writer import audit
 from writer.client import PermanentError, SiwebWriterClient
-from writer.consumer import Blobs as FileBlobs
 from writer.consumer import consume
 from writer.flow import ForgedRequestError, WriteProcessor
 
@@ -33,7 +33,7 @@ def events(engine):
 def payloads(engine, blobs_dir):
     out = []
     for _, env in events(engine):
-        out.append(json.loads(FileBlobs().get(env["payload_ref"]["uri"])))
+        out.append(json.loads(FileBlobs(blobs_dir).get(env["payload_ref"]["uri"])))
     return out
 
 
@@ -100,7 +100,7 @@ def test_transient_failures_retry_with_visible_attempts_then_succeed(engine, moc
     sleeps = []
     out = processor(engine, siweb, procurement, blobs, sleeps).process("r6")
     assert (out.outcome, out.attempts) == ("succeeded", 3) and sleeps == [1.0, 2.0] and row["purchase_cost_cents"] == 999
-    seen = [(p["outcome"], p["attempts"], p.get("error")) for p in payloads(engine, blobs.tmp)]
+    seen = [(p["outcome"], p["attempts"], p.get("error")) for p in payloads(engine, blobs.root)]
     assert seen == [("sent", 1, None), ("retrying", 1, "HTTP 503"), ("retrying", 2, "HTTP 503"), ("succeeded", 3, None)]
     with engine.connect() as c:
         assert [(a.attempt, a.outcome) for a in c.execute(select(write_attempts).order_by(write_attempts.c.id)).all()] == [
@@ -117,7 +117,7 @@ def test_retries_are_bounded_and_the_failure_stays_visible_until_a_later_success
     out = processor(engine, siweb, procurement, blobs, max_attempts=3).process("r7")
     assert out.outcome == "failed" and out.attempts == 3 and "gave up after 3 attempts" in out.error and row["purchase_cost_cents"] == before
     assert len(app.state.mock.writes()) == 3                                                           # exactly the bound, no more
-    assert payloads(engine, blobs.tmp)[-1]["outcome"] == "failed"
+    assert payloads(engine, blobs.root)[-1]["outcome"] == "failed"
     app.state.mock.config.fail_next_puts = 0                                                            # buyer re-releases after the ERP recovered
     again = processor(engine, siweb, procurement, blobs).process("r7")
     assert again.outcome == "succeeded" and again.attempts == 4 and row["purchase_cost_cents"] == 999                                   # numbering continues
@@ -161,7 +161,7 @@ def test_read_after_write_verification_catches_a_wrong_result(engine, mock_siweb
     release(procurement, "r10", pid, row, 4321)
     out = processor(engine, Lying(siweb, mutate), procurement, blobs).process("r10")
     assert out.outcome == "failed" and "verification_failed" in out.error and expect in out.error
-    assert payloads(engine, blobs.tmp)[-1]["outcome"] == "failed"
+    assert payloads(engine, blobs.root)[-1]["outcome"] == "failed"
 
 
 def test_no_erp_record_means_no_write_and_the_pair_is_reported_pending_link(engine, mock_siweb, siweb, procurement, blobs):
@@ -170,7 +170,7 @@ def test_no_erp_record_means_no_write_and_the_pair_is_reported_pending_link(engi
     out = processor(engine, siweb, procurement, blobs).process("r11")
     assert out.outcome == "pending_link" and app.state.mock.writes() == [] and [m for m, _ in requests(app)] == ["GET"]
     assert not any(r["contact_id"] == 987654 for r in app.state.mock.suppliers.get(1, []))        # no link was created
-    assert payloads(engine, blobs.tmp)[-1]["outcome"] == "pending_link"
+    assert payloads(engine, blobs.root)[-1]["outcome"] == "pending_link"
 
 
 def test_a_forged_request_gets_no_erp_call_at_all(engine, mock_siweb, siweb, procurement, blobs):
@@ -217,7 +217,7 @@ def send(bus, blobs, request_id, age=timedelta(0), tamper=False, type_="procurem
     uri = blobs.put(f"in/{request_id}.json", data)
     env = new_envelope(type_, request_id, data, uri, "7d3b7c3e-1c0e-4f6a-9d58-0c7a1a2b3c4d", occurred_at=datetime.now(UTC) - age)
     if tamper:
-        (blobs.tmp / f"in/{request_id}.json").write_bytes(data + b" ")
+        (blobs.root / f"in/{request_id}.json").write_bytes(data + b" ")
     bus.send("costwriter-in", env)
     return env
 
@@ -232,11 +232,11 @@ def test_consumer_processes_released_requests_and_rejects_forged_stale_tampered_
     send(bus, blobs, "stale", age=timedelta(hours=2))
     send(bus, blobs, "tampered", tamper=True)
     send(bus, blobs, "wrongtype", type_="procurement.order.confirmed.v1")
-    stats = consume(engine, bus, FileBlobs(), proc)
+    stats = consume(engine, bus, blobs, proc)
     assert stats["processed"] == 1 and stats["forged"] == 1 and stats["rejected"] == 3 and row["purchase_cost_cents"] == 111
     assert (bus.depth("costwriter-in") == 0 and bus.depth("costwriter-in" + "-poison") == 4) or True
     bus.send("costwriter-in", env)                                                                   # the same event delivered again
-    again = consume(engine, bus, FileBlobs(), proc)
+    again = consume(engine, bus, blobs, proc)
     assert again["duplicates"] == 1 and len(app.state.mock.writes()) == 1
 
 

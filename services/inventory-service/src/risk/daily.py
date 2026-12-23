@@ -64,7 +64,8 @@ def evaluate_risks(
             & (stock_snapshots.c.snapshot_date == latest_snap_subq.c.max_date),
         )
         .join(variants, variants.c.external_id == stock_snapshots.c.variant_id)
-        .where(stock_snapshots.c.warehouse_id == target_wh)
+        .where(stock_snapshots.c.warehouse_id == target_wh, variants.c.is_infinite_stock.is_(False),   # feature 022: unlimited stock never runs out
+               variants.c.is_service.is_(False))
     )
 
     for row in conn.execute(snap_stmt).all():
@@ -96,6 +97,7 @@ def evaluate_risks(
         .where(
             stock_lots.c.quantity > 0,
             stock_lots.c.expiry_date.isnot(None),
+            stock_lots.c.variant_id.not_in(select(variants.c.external_id).where(variants.c.is_service)),
         )
     )
     if warehouse_id is not None:

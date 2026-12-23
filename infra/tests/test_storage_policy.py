@@ -56,3 +56,28 @@ def test_the_seed_container_is_reachable_by_the_forecast_identity_only_and_its_e
     assert access and "scope: seed" in access.group(0) and "blobDataContributor" in access.group(0) and "seedPrincipalIds" in access.group(0)
     assert "output blobEndpoint" in STORAGE
     assert "MMI_SEED_ACCOUNT_URL" in (ROOT / "infra/bicep/main.bicep").read_text()
+
+
+def test_event_payloads_are_private_expire_after_30_days_and_are_shared_by_the_processing_services():
+    """Feature 022 (ADR-026): one private container for service event payloads, read and written by the services that process them."""
+    events = re.search(r"resource events '.*?\n\}", STORAGE, re.S)
+    assert events and "publicAccess: 'None'" in events.group(0) and "name: eventContainerName" in events.group(0)
+    assert param_default("eventRetentionDays") == 30
+    assert "name: 'expire-event-payloads'" in STORAGE and "prefixMatch: ['${eventContainerName}/']" in STORAGE
+    assert "daysAfterModificationGreaterThan: eventRetentionDays" in STORAGE
+    access = re.search(r"resource eventAccess.*?\n\}\]", STORAGE, re.S)
+    assert access and "scope: events" in access.group(0) and "blobDataContributor" in access.group(0)
+    main = (ROOT / "infra/bicep/main.bicep").read_text()
+    assert ("eventPrincipalIds: concat([idInventory.properties.principalId, idForecast.properties.principalId, idProcurement.properties.principalId], "
+            "deployCostWriter ? [idCostWriter.properties.principalId] : [])") in main
+
+
+def test_every_workload_that_uses_event_payloads_receives_both_settings():
+    main = (ROOT / "infra/bicep/main.bicep").read_text()
+    for var in ("inventoryEnv", "forecastEnv", "procurementEnv"):
+        block = re.search(rf"var {var} = concat\(.*?\n\]\)", main, re.S)
+        assert block, var
+        assert "MMI_BLOB_ACCOUNT_URL" in block.group(0) and "{ name: 'MMI_EVENT_CONTAINER', value: 'event-payloads' }" in block.group(0), var
+    writer = (ROOT / "infra/bicep/modules/costWriter.bicep").read_text()
+    assert "MMI_BLOB_ACCOUNT_URL" in writer and "{ name: 'MMI_EVENT_CONTAINER', value: 'event-payloads' }" in writer
+    assert "rawWriterPrincipalIds: [idConnector.properties.principalId]" in main          # raw payloads keep a single writer

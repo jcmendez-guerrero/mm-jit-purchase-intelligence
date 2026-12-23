@@ -83,7 +83,7 @@ export const LinksPanel: React.FC<Props> = ({ supplier, canManage }) => {
     return r.fx_state === "stale" ? t("suppliers.links.fx_stale", { date: fxDay(r) }) : t("suppliers.links.fx_missing");
   };
   const costCell = (r: SupplierLinkRow): React.ReactNode =>
-    r.currency === "EUR" ? formatCurrencyEUR(Number(r.cost)) : (
+    r.cost === null ? t("costs.missing") : r.currency === "EUR" ? formatCurrencyEUR(Number(r.cost)) : (
       <>
         <span>{formatCurrency(Number(r.cost), r.currency)}</span>
         <br />
@@ -106,15 +106,15 @@ export const LinksPanel: React.FC<Props> = ({ supplier, canManage }) => {
   const columns: Column<SupplierLinkRow>[] = [
     { id: "sku", header: t("suppliers.links.sku"), cell: (r) => <strong>{r.sku ?? "—"}</strong>, sortValue: (r) => r.sku ?? "" },
     { id: "name", header: t("suppliers.links.product"), cell: (r) => r.name ?? "—", sortValue: (r) => r.name ?? "" },
-    { id: "cost", header: t("suppliers.links.cost"), cell: (r) => costCell(r), sortValue: (r) => Number(r.cost), align: "end" },
+    { id: "cost", header: t("suppliers.links.cost"), cell: (r) => costCell(r), sortValue: (r) => (r.cost === null ? null : Number(r.cost)), align: "end" },
     { id: "source", header: t("suppliers.links.source"), cell: (r) => (r.cost_source === "inventory_export" ? <StatusBadge domain="tag" code="source_inventory_export" /> : t(`suppliers.links.source.${r.cost_source}`, { defaultValue: r.cost_source })) },
     { id: "pack", header: t("suppliers.links.pack"), cell: (r) => r.pack_size ?? "–", sortValue: (r) => r.pack_size ?? null, align: "end" },
     { id: "min", header: t("suppliers.links.min"), cell: (r) => r.min_qty ?? "–", sortValue: (r) => r.min_qty ?? null, align: "end" },
-    { id: "verified", header: t("suppliers.links.verified"), cell: (r) => formatDateTime(r.verified_at), sortValue: (r) => r.verified_at },
+    { id: "verified", header: t("suppliers.links.verified"), cell: (r) => (r.verified_at ? formatDateTime(r.verified_at) : "—"), sortValue: (r) => r.verified_at },
     { id: "author", header: t("suppliers.links.author"), cell: (r) => r.created_by ?? "—", sortValue: (r) => r.created_by ?? "" },
     { id: "vs_erp", header: t("suppliers.links.vs_erp"), cell: (r) => erpComparison(r) },
     { id: "erp", header: t("suppliers.links.erp"), cell: (r) => (r.erp_link === "no_link" ? <StatusBadge domain="tag" code="pending_link" /> : t(`suppliers.links.erp.${r.erp_link}`)) },
-    ...(writable ? [{ id: "actions", header: t("common.actions"), cell: (r: SupplierLinkRow) => <Button small variant="secondary" onClick={() => setRemoving(r)}>{t("suppliers.links.remove")}</Button> }] : []),
+    ...(writable ? [{ id: "actions", header: t("common.actions"), cell: (r: SupplierLinkRow) => r.cost === null ? "—" : <Button small variant="secondary" onClick={() => setRemoving(r)}>{t("suppliers.links.remove")}</Button> }] : []),
   ];
 
   return (

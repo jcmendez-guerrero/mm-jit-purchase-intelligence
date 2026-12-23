@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime
+from typing import Protocol
 
 from db.tables import inbox
+from mmi_common.blobs import BlobNotFoundError
 from mmi_common.bus import MessageBus, MessageRejected, validate_envelope, verify_payload
 from mmi_common.outbox import register_once
 from sqlalchemy.engine import Engine
@@ -18,11 +20,9 @@ QUEUE = "costwriter-in"
 EVENT_TYPE = "procurement.cost.write_requested.v1"
 
 
-class Blobs:
-    def get(self, uri: str) -> bytes:
-        from pathlib import Path
+class Blobs(Protocol):
+    def get(self, uri: str) -> bytes: ...
 
-        return Path(uri.removeprefix("file://")).read_bytes()
 
 
 def consume(engine: Engine, bus: MessageBus, blobs: Blobs, processor: WriteProcessor, queue: str = QUEUE, now: datetime | None = None) -> dict[str, int]:
@@ -36,10 +36,15 @@ def consume(engine: Engine, bus: MessageBus, blobs: Blobs, processor: WriteProce
             payload = blobs.get(env["payload_ref"]["uri"])
             verify_payload(env, payload)
             request_id = json.loads(payload)["cost_write_request_id"]
-        except (MessageRejected, ValueError, OSError, KeyError):
+        except (MessageRejected, BlobNotFoundError, ValueError, KeyError):
             log.error("rejected message")
             bus.poison(queue, msg.receipt)
             stats["rejected"] += 1
+            continue
+        except Exception:
+            log.warning("PAYLOAD_READ_RETRY")         # network, permission or throttling: retried, not poisoned
+            bus.abandon(queue, msg.receipt)
+            stats["failed"] += 1
             continue
         try:
             with engine.begin() as conn:

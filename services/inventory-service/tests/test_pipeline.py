@@ -4,8 +4,9 @@ from datetime import UTC, datetime, timedelta
 
 from conftest import auth
 from db.tables import inbound_lines, outbox, product_segments, stock_history, stock_lots
-from demand.publisher import SUBSCRIPTIONS, LocalBlobWriter
+from demand.publisher import SUBSCRIPTIONS
 from generator import generate
+from mmi_common.blobs import FileBlobs
 from mmi_common.bus import POISON_SUFFIX
 from projections.consumer import consume_once
 from sqlalchemy import func, select
@@ -16,7 +17,7 @@ CID = "7d3b7c3e-1c0e-4f6a-9d58-0c7a1a2b3c4d"
 
 def seed(publish, data):
     publish("products", [p for p in data.products if p["status"] == "active"])
-    publish("variants", [{**v, "stock_total": 5} for v in data.variants])
+    publish("variants", [{**v, "total_on_hand": 5} for v in data.variants])
 
 
 def test_a_sync_triggers_rebuild_segments_and_both_events(engine, bus, blobs, publish, tmp_path):
@@ -25,7 +26,7 @@ def test_a_sync_triggers_rebuild_segments_and_both_events(engine, bus, blobs, pu
     data = generate()
     seed(publish, data)
     publish("movements", data.movements)
-    stats = consume_once(engine, bus, blobs, pipeline=Pipeline(LocalBlobWriter(tmp_path / "ev"), CID))
+    stats = consume_once(engine, bus, blobs, pipeline=Pipeline(FileBlobs(tmp_path / "ev"), CID))
     assert stats.applied == 3 and stats.failed == 0
     with engine.connect() as c:
         assert c.execute(select(func.count()).select_from(stock_history)).scalar_one() > 0 and c.execute(select(func.count()).select_from(product_segments)).scalar_one() > 0
@@ -37,7 +38,7 @@ def test_reference_kinds_do_not_trigger_a_rebuild(engine, bus, blobs, publish, t
     from demand.pipeline import Pipeline
 
     publish("warehouses", [{"id": 1, "name": "A"}])
-    consume_once(engine, bus, blobs, pipeline=Pipeline(LocalBlobWriter(tmp_path), CID))
+    consume_once(engine, bus, blobs, pipeline=Pipeline(FileBlobs(tmp_path), CID))
     with engine.connect() as c:
         assert c.execute(select(outbox)).all() == []
 
@@ -82,7 +83,7 @@ def test_worker_pass_consumes_and_relays_every_event_to_its_subscribers(engine, 
     data = generate()
     seed(publish, data)
     publish("movements", data.movements)
-    out = run_once(engine, bus, blobs, LocalBlobWriter(tmp_path / "ev"), CID)
+    out = run_once(engine, bus, blobs, FileBlobs(tmp_path / "ev"), CID)
     assert out["applied"] == 3 and out["relayed"] >= 2 and out["failed"] == 0
     assert bus.depth("forecast-in") >= 1 and bus.depth("procurement-in") >= 1
     types = {m.body["type"] for m in bus.receive("forecast-in", 50)}
@@ -98,10 +99,12 @@ def test_export_stock_and_receipts_endpoints(client, engine, bus, blobs, publish
     seed(publish, data)
     publish("movements", data.movements)
     publish("lots", [{"variant_id": 1, "warehouse_id": 1, "batch_number": "L1", "expiry_date": (datetime.now(UTC).date() + timedelta(days=5)).isoformat(), "quantity": 3}])
-    consume_once(engine, bus, blobs, pipeline=Pipeline(LocalBlobWriter(tmp_path), CID))
+    consume_once(engine, bus, blobs, pipeline=Pipeline(FileBlobs(tmp_path), CID))
     body = client.get("/export/stock", headers=auth()).json()
     v1 = next(v for v in body["variants"] if v["variant_id"] == 1)
-    assert body["count"] == len(data.variants) and v1["on_hand"] == 5 and v1["lots"][0]["quantity"] == 3 and v1["segment"] is not None and v1["service_level"]
+    services = {p["id"] for p in data.products if p.get("product_type") == "service"}
+    measured = [v for v in data.variants if not v["is_infinite_stock"] and v["product_id"] not in services]   # feature 022: unlimited and services have no stock
+    assert body["count"] == len(measured) < len(data.variants) and v1["on_hand"] == 5 and v1["as_of"] and v1["lots"][0]["quantity"] == 3 and v1["segment"] is not None and v1["service_level"]
     r = client.get("/receipts?after_id=0&limit=50", headers=auth()).json()["receipts"]
     assert r and all(x["qty"] > 0 for x in r) and [x["movement_id"] for x in r] == sorted(x["movement_id"] for x in r)
     nxt = client.get(f"/receipts?after_id={r[-1]['movement_id']}&limit=50", headers=auth()).json()["receipts"]
@@ -120,7 +123,7 @@ def test_supplier_cost_syncs_are_acknowledged_and_ignored_by_inventory(engine, b
 def test_lots_also_give_per_warehouse_snapshots_without_touching_the_company_wide_row(engine, bus, blobs, publish):
     from db.tables import ALL_WAREHOUSES, stock_snapshots
 
-    publish("variants", [{"id": 1, "product_id": 1, "sku": "S", "name": "V", "stock_total": 9}])
+    publish("variants", [{"id": 1, "product_id": 1, "sku": "S", "name": "V", "total_on_hand": 9}])
     publish("lots", [{"variant_id": 1, "warehouse_id": 1, "batch_number": "A", "quantity": 4}, {"variant_id": 1, "warehouse_id": 1, "batch_number": "B", "quantity": 2},
                      {"variant_id": 1, "warehouse_id": 2, "batch_number": "C", "quantity": 3}])
     consume_once(engine, bus, blobs)
@@ -132,3 +135,19 @@ def test_lots_also_give_per_warehouse_snapshots_without_touching_the_company_wid
     with engine.connect() as c:
         snaps = {r.warehouse_id: r.on_hand for r in c.execute(select(stock_snapshots).where(stock_snapshots.c.variant_id == 1)).all()}
     assert snaps == {ALL_WAREHOUSES: 9, 1: 1}
+
+
+def test_two_different_payloads_of_one_day_are_both_readable(engine, tmp_path):
+    """Feature 022: a second run on the same day must not overwrite the payload an unread message points to."""
+    from datetime import date
+
+    from demand.publisher import publish_demand_updated
+    from mmi_common.bus import verify_payload
+
+    store = FileBlobs(tmp_path)
+    with engine.begin() as c:
+        first = publish_demand_updated(c, store, date(2026, 12, 20), 10, CID)
+        second = publish_demand_updated(c, store, date(2026, 12, 20), 11, CID)
+    assert first["payload_ref"]["uri"] != second["payload_ref"]["uri"]
+    for env in (first, second):
+        verify_payload(env, store.get(env["payload_ref"]["uri"]))

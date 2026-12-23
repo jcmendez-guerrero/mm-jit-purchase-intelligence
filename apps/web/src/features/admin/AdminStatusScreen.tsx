@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { AdminStatus, api, errorMessage, StatusCard } from "../../api/client";
+import { AdminStatus, api, errorMessage, StatusCard, SyncKindStatus } from "../../api/client";
 import { formatCurrencyEUR, formatDate, formatDateTime } from "../../i18n/formatters";
 import { canRerunJob, freshness, STALE_AFTER_HOURS } from "./statusModel";
 import { renderScreenState } from "../../ui/ScreenState";
@@ -9,6 +10,12 @@ import { useActionNotice } from "../../ui/NoticeProvider";
 import { Button } from "../../ui/Button";
 import { Card as Panel } from "../../ui/Card";
 import { DataTable } from "../../ui/DataTable";
+
+const SYNC_ORDER: SyncKindStatus["kind"][] = ["warehouses", "products", "variants", "movements", "lots", "supplier_costs"];   // FR-019
+
+function syncProgress(r: SyncKindStatus, t: TFunction): string {
+  return r.processed !== null && r.expected !== null ? t("admin.status.sync.of", { done: r.processed, total: r.expected }) : "—";
+}
 
 function Card<T>({ title, card, children }: { title: string; card: StatusCard<T>; children: (data: T) => React.ReactNode }) {
   const { t } = useTranslation();
@@ -78,6 +85,28 @@ export const AdminStatusScreen: React.FC = () => {
             </tbody>
           </table></div>
         )}
+      </Card>
+
+      <Card title={t("admin.status.sync.title")} card={status.freshness}>
+        {(f) => {
+          const rows = [...(f.sync ?? [])].sort((a, b) => SYNC_ORDER.indexOf(a.kind) - SYNC_ORDER.indexOf(b.kind));
+          return rows.length === 0 ? <p>{t("admin.status.sync.empty")}</p> : (
+            <DataTable
+              ariaLabel={t("admin.status.sync.title")}
+              rows={rows}
+              rowKey={(r) => r.kind}
+              columns={[
+                { id: "kind", header: t("admin.status.sync.kind"), cell: (r) => t(`quality.sync_issues.kinds.${r.kind}`) },
+                { id: "state", header: t("common.status"), cell: (r) => t(`admin.status.sync.state.${r.state}`) },
+                { id: "reason", header: t("admin.status.sync.reason"), cell: (r) => (r.reason ? t(`admin.status.sync.reasons.${r.reason}`) : "—") },
+                { id: "progress", header: t("admin.status.sync.progress"), cell: (r) => syncProgress(r, t), align: "end" },
+                { id: "review", header: t("admin.status.sync.in_review"), cell: (r) => r.in_review, align: "end" },
+                { id: "success", header: t("admin.status.sync.last_success"), cell: (r) => (r.last_success_at ? formatDateTime(r.last_success_at) : t("admin.status.sync.never")) },
+                { id: "first", header: t("admin.status.sync.first_load"), cell: (r) => t(r.first_load_done ? "admin.status.sync.first_done" : "admin.status.sync.first_pending") },
+              ]}
+            />
+          );
+        }}
       </Card>
 
       <Card title={t("admin.status.jobs")} card={status.import_jobs}>

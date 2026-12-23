@@ -80,4 +80,12 @@ rate_budget_log = Table(
     Column("used", Integer, nullable=False, default=0),
     Column("denied", Integer, nullable=False, default=0),
 )
+contract_checks = Table(                                       # feature 022: result of `python -m job check` per kind
+    "contract_checks", metadata,
+    Column("kind", String(20), primary_key=True),
+    Column("shapes_version", String(10), nullable=False),
+    Column("result", String(16), nullable=False),              # match / differs / not_verifiable / accepted
+    Column("findings", JSON, nullable=False),                  # [{field, problem, expected, found}]: names and types only
+    Column("checked_at", DateTime(timezone=True), nullable=False),
+)
 outbox = outbox_table(metadata)

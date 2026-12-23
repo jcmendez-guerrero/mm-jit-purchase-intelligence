@@ -18,9 +18,14 @@
 
 2. Identificar el motivo del fallo:
    - `reason=token_rejected` (HTTP 401): El token de Siweb ha caducado o ha sido revocado. Seguir la guía de rotación de tokens (`token-rotation.md`).
-   - `reason=quota_denied`: Se superó el presupuesto por hora (500 peticiones/hora). El conector se detiene de forma segura y reanudará la siguiente noche.
+   - `reason=quota_denied`: Se superó el presupuesto por hora (500 peticiones en cualquier ventana de 60 minutos, 450 con el escritor de costes activo). El conector espera hasta 15 minutos a que se libere cupo; si no, se detiene de forma segura y reanuda en la siguiente hora de la ventana nocturna.
    - `reason=allowlist_refused`: Se intentó acceder a una URL o método no incluido en la lista cerrada. Revisar posibles cambios de endpoint en el ERP.
    - `HTTP 500 / Timeout`: Indisponibilidad temporal del ERP Siweb360.
+   - `reason=error type=<clase>`: Fallo inesperado en un tipo; los demás tipos siguen. Solo se registra el nombre de la clase, nunca el texto de la excepción.
+   - `reason=check_required` (con `SYNC_BLOCKED kind=<tipo>`): El tipo no tiene una comprobación superada o aceptada para la versión actual de la tabla de formas. Seguir `first-erp-connection.md`, paso 2.
+   - `reason=contract_drift`: Un campo falta o cambió de tipo en todas las filas de un bloque, o la respuesta llegó sin su lista (`data`); no se guarda ni se anuncia nada de ese tipo. Lanzar `python -m job check` para ver el campo y actualizar la tabla de formas.
+   - `SYNC_PARTIAL kind=movements reason=few_rows`: Menos de 20 movimientos nuevos y ninguno utilizable. La posición no avanza; la noche siguiente se vuelven a leer junto con los nuevos. No requiere acción salvo que se repita varias noches.
+   - `QUOTA_DENIED kind=<tipo> requests=<n>`: Se agotó el cupo de esa hora. Con `requests` mayor que 0 es una pausa prevista y el tipo sigue en la siguiente hora; la alerta solo salta con `requests=0` (el cupo lo gastó otra aplicación del mismo token).
 
 ## Procedimiento de mitigación
 

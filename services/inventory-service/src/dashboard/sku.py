@@ -40,17 +40,18 @@ def _band(expiry: date | None, today: date) -> str:
 
 
 def sku_detail(conn: Connection, sku: str, today: date, forecast: ForecastMeans | None, with_cost: bool) -> dict[str, Any]:
-    rows = conn.execute(select(variants.c.external_id, variants.c.sku, variants.c.name).where(variants.c.sku == sku).order_by(variants.c.external_id)).all()
+    rows = conn.execute(select(variants.c.external_id, variants.c.sku, variants.c.name, variants.c.is_infinite_stock).where(variants.c.sku == sku)
+                        .order_by(variants.c.external_id)).all()
     if len(rows) != 1:                       # none, or a SKU shared by two variants: never guess which product is meant
         raise SkuNotFound()
-    vid, name = rows[0].external_id, rows[0].name
+    vid, name, unlimited = rows[0].external_id, rows[0].name, bool(rows[0].is_infinite_stock)
     states: list[str] = []
 
-    on_hand = _on_hand(conn, today, None).get(vid)
+    on_hand = None if unlimited else _on_hand(conn, today, None).get(vid)      # feature 022: unlimited stock has no figure
     if on_hand is not None and on_hand < 0:
         states.append("negative_stock")
     per, _without = coverage_by_variant(conn, today, Filters(), {vid}, forecast)
-    cover = per.get(vid)
+    cover = None if unlimited else per.get(vid)
 
     sold = conn.execute(select(func.coalesce(func.sum(demand_observations.c.demand_qty), 0)).where(
         demand_observations.c.variant_id == vid, ~demand_observations.c.censored,
@@ -94,6 +95,8 @@ def sku_detail(conn: Connection, sku: str, today: date, forecast: ForecastMeans 
                          "band": _band(lot.expiry_date, today)} for lot in lots],
         "states": states,
     }
+    if unlimited:
+        out["is_infinite_stock"] = True
     if with_cost:
         out["cost"] = {"value": None if supplier is None else str(value.quantize(Decimal("0.01"))), "estimated": estimated,
                        "unit_cost": None if supplier is None else str(supplier[0].quantize(Decimal("0.01")))}
