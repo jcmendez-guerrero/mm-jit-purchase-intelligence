@@ -69,3 +69,16 @@ class Payload(BaseModel):
             description='Kind supplier_costs only: products whose supplier list was read successfully, also when empty.'
         ),
     ] = None
+    ids_in_review: Annotated[
+        list[int] | None,
+        Field(
+            description='Whole lists only (warehouses, products, variants): identifiers the ERP listed whose row went to review. They are not missing from the ERP.'
+        ),
+    ] = None
+    rows_without_id: Annotated[
+        int | None,
+        Field(
+            description='Whole lists only: rows in review without a usable identifier. Above 0, an identifier absent from the list proves nothing.',
+            ge=0,
+        ),
+    ] = None

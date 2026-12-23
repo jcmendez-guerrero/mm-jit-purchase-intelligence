@@ -152,7 +152,13 @@
                 ]
               },
               "entity": {
-                "enum": ["warehouse", "product", "variant", "supplier_link"]
+                "enum": [
+                  "warehouse",
+                  "product",
+                  "variant",
+                  "supplier_link",
+                  "movement"
+                ]
               },
               "external_id": {
                 "type": "string",

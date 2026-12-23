@@ -7,8 +7,8 @@ insert outbox rows in the same transaction as their state change, and run ``rela
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
-from datetime import datetime
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     JSON,
@@ -18,6 +18,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    delete,
     insert,
     select,
     update,
@@ -51,6 +52,33 @@ def inbox_table(metadata: MetaData) -> Table:
         Column("type", String(120), nullable=False),
         Column("processed_at", DateTime(timezone=True), nullable=False, default=utc_now),
     )
+
+
+def applied_table(metadata: MetaData) -> Table:
+    """When the data held for each collected item was announced (feature 022, research R7 "Message age")."""
+    return Table(
+        "sync_applied",
+        metadata,
+        Column("kind", String(20), primary_key=True),
+        Column("external_id", Integer, primary_key=True, autoincrement=False),
+        Column("announced_at", DateTime(timezone=True), nullable=False),
+    )
+
+
+def claim_newer(conn: Connection, applied: Table, kind: str, ids: Iterable[int], announced_at: datetime) -> set[int]:
+    """The ids with nothing newer applied, now recorded with this event's time. Call in the transaction that applies them."""
+    wanted = sorted(set(ids))
+    fresh: set[int] = set()
+    for start in range(0, len(wanted), 500):
+        chunk = wanted[start:start + 500]
+        rows = conn.execute(select(applied).where(applied.c.kind == kind, applied.c.external_id.in_(chunk))).all()
+        newer = {r.external_id for r in rows if (r.announced_at if r.announced_at.tzinfo else r.announced_at.replace(tzinfo=UTC)) > announced_at}
+        now = [i for i in chunk if i not in newer]
+        if now:
+            conn.execute(delete(applied).where(applied.c.kind == kind, applied.c.external_id.in_(now)))
+            conn.execute(insert(applied), [{"kind": kind, "external_id": i, "announced_at": announced_at} for i in now])
+            fresh.update(now)
+    return fresh
 
 
 def enqueue(conn: Connection, outbox: Table, envelope: Mapping[str, object]) -> None:
@@ -106,4 +134,4 @@ def register_once(conn: Connection, inbox: Table, event_id: str, type_: str) -> 
     return True
 
 
-__all__ = ["datetime", "enqueue", "inbox_table", "outbox_table", "register_once", "relay_once"]
+__all__ = ["applied_table", "claim_newer", "datetime", "enqueue", "inbox_table", "outbox_table", "register_once", "relay_once"]

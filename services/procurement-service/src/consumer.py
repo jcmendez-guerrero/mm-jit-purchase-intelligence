@@ -23,9 +23,10 @@ from costs.recargo import load_table
 from costs.rules import load_rules
 from costs.siweb_import import import_supplier_rows
 from costs.writes import WriteError, apply_outcome
-from db.tables import forecast_runs_seen, inbox, product_refs, receipt_cursor
+from db.tables import forecast_runs_seen, inbox, product_refs, receipt_cursor, sync_applied
 from mmi_common.bus import MessageBus
 from mmi_common.dispatch import BlobReader, DispatchStats, Handler, RejectMessageError, consume_queue
+from mmi_common.outbox import claim_newer
 from orders.reconcile import Receipt, reconcile_receipts
 from proposals.publisher import BlobWriter
 from sqlalchemy import insert, select, update
@@ -70,12 +71,16 @@ class ProcurementConsumer:
 
         def sync(conn: Connection, env: dict[str, Any], payload: bytes) -> None:
             doc = json.loads(payload)
+            announced = datetime.fromisoformat(env["occurred_at"].replace("Z", "+00:00"))   # an item with newer data applied is left alone
             if doc.get("kind") == "lots" and doc.get("variant_details"):
-                apply_erp_vat(conn, doc["variant_details"], load_rules(conn), load_table(conn), self.now or datetime.now(UTC))
+                rated = {int(d["variant_id"]) for d in doc["variant_details"] if d.get("price_tax_rate") is not None}
+                late = rated - claim_newer(conn, sync_applied, "tax_rates", rated, announced)
+                apply_erp_vat(conn, [d for d in doc["variant_details"] if d["variant_id"] not in late], load_rules(conn), load_table(conn), self.now or datetime.now(UTC))
             if doc.get("kind") != "supplier_costs":
                 return
-            import_supplier_rows(conn, supplier_rows_from_payload(doc), load_rules(conn), load_table(conn), self.now,
-                                 products_read=[int(p) for p in doc.get("products_read") or ()])
+            rows, read = supplier_rows_from_payload(doc), {int(p) for p in doc.get("products_read") or ()}
+            fresh = claim_newer(conn, sync_applied, "supplier_costs", read | {r["product_id"] for r in rows}, announced)
+            import_supplier_rows(conn, [r for r in rows if r["product_id"] in fresh], load_rules(conn), load_table(conn), self.now, products_read=read & fresh)
 
         def ack(conn: Connection, env: dict[str, Any], payload: bytes) -> None:
             return None

@@ -18,7 +18,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from client.reader import AuthExpiredError, BudgetExhaustedError, ReaderClient, ShapeError, SiwebError, siweb_total
-from contract.shapes import BLOCK, judge, keep
+from contract.shapes import BLOCK, judge, keep, whole
 from db.tables import import_errors, raw_payload_index, sync_checkpoints, sync_runs
 from mapping.normalise import strip_sensitive
 from mapping.quality import check_movement
@@ -48,10 +48,6 @@ class RunResult:
     record_ids: list[int] = field(default_factory=list)
     issues: list[dict[str, Any]] = field(default_factory=list)   # status-event issues (feature 022): ids and fixed codes only
     reason: str | None = None                                     # fixed code of sync_status when not the default (contract_drift, few_rows)
-
-
-def whole(value: Any) -> bool:
-    return not isinstance(value, bool) and (isinstance(value, int) or (isinstance(value, float) and value.is_integer()))
 
 
 def issue(kind: str, entity: str, ident: Any, code: str, variant_id: int | None = None) -> dict[str, Any]:
@@ -87,13 +83,14 @@ class MovementSync:
             if cursor:
                 date_to, date_from = cursor["date_to"], cursor.get("date_from")
                 next_page, processed, total = cursor["next_page"], cursor["processed"], cursor.get("siweb_total")
+                cycle_started = datetime.fromisoformat(cursor["cycle_started_at"]) if cursor.get("cycle_started_at") else now
             else:
                 local_today = now.astimezone(ZoneInfo(ASSUMED_LOCAL_TZ)).date()
                 date_to = (local_today - timedelta(days=1)).isoformat()
                 date_from = None
                 if cp and cp.last_created_at is not None:
                     date_from = _aware(cp.last_created_at).astimezone(ZoneInfo(ASSUMED_LOCAL_TZ)).date().isoformat()
-                next_page, processed, total = 1, 0, None
+                next_page, processed, total, cycle_started = 1, 0, None, now
 
         params: dict[str, Any] = {"date_to": date_to, **({"date_from": date_from} if date_from else {})}
         res = RunResult(run_id, "running")
@@ -140,8 +137,9 @@ class MovementSync:
         few = bool(new_rows) and len(new_rows) < BLOCK and len(bad) == len(new_rows)
         for n, raw in enumerate(new_rows):
             if n in bad:
-                ident = raw.get("id") if isinstance(raw, dict) else None
+                ident, variant = (raw.get("id"), raw.get("variant_id")) if isinstance(raw, dict) else (None, None)
                 issues.append(("movement", str(ident), "malformed_record", "see code", True))
+                res.issues.append(issue(MOVEMENTS, "movement", ident, "malformed_record", variant if type(variant) is int else None))
                 res.errors += 1
                 continue
             rid = int(raw["id"])
@@ -158,7 +156,7 @@ class MovementSync:
         stop = drift or few or failure is not None
         res.fetched = len(seen) + without_id
         if drift or failure:                              # nothing of this run is kept; the next one reads the rows again
-            res.reason, records, issues = "contract_drift" if drift else None, [], []
+            res.reason, records, issues, res.issues = "contract_drift" if drift else None, [], [], []
             res.fetched, res.stored, res.errors = res.known, 0, 0
         elif few:   # under one block and nothing usable: listed for review, read again tomorrow with newer rows (no movement is skipped)
             res.reason, records = "few_rows", []
@@ -174,7 +172,8 @@ class MovementSync:
             conn.execute(insert(sync_runs).values(
                 id=run_id, kind=MOVEMENTS, frozen_date_to=date_to, status=res.status, started_at=now, finished_at=self.clock(),
                 counts_fetched=res.fetched, counts_stored=res.stored, counts_errors=res.errors, siweb_total=total,
-                reconciled=res.reconciled, requests_used=res.requests_used))
+                reconciled=res.reconciled, requests_used=res.requests_used,
+                cycle_started_at=cycle_started, cycle_processed=processed + (0 if stop else res.fetched)))
             if records and not stop:
                 document = {"run_id": run_id, "kind": MOVEMENTS, "window": {"date_from": date_from, "date_to": date_to},
                             "reconciled": res.reconciled, "counts_stored": res.stored, "records": records,
@@ -189,7 +188,8 @@ class MovementSync:
                             and isinstance(r.get("created_at"), str)]
                 self._save_checkpoint(conn, cp is not None, last_id, done, {
                     "date_to": date_to, "date_from": date_from, "next_page": next_page,
-                    "processed": processed + res.fetched, "siweb_total": total, **self._newest(cursor, records + reviewed)})
+                    "processed": processed + res.fetched, "siweb_total": total, "cycle_started_at": cycle_started.isoformat(),
+                    **self._newest(cursor, records + reviewed)})
         if failure:
             raise failure
         return res

@@ -33,7 +33,16 @@ Each service changes only its own schema. All columns are additive except `stock
 
 An older event (`occurred_at` before the stored one) is ignored.
 
-### `sync_issues` (new): data problems that are not movements
+### `sync_applied` (new, migration `0013_sync_applied.py`)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `kind`, `external_id` | String(20), Integer | Together the key. Kinds: `warehouses`, `products`, `variants`, `lots`, `tax_rates` (both by variant) |
+| `announced_at` | timestamp with zone | `occurred_at` of the last event applied to the item. An older event leaves the item unchanged |
+
+A product absent from a complete list also gets a row, so an older list cannot bring it back.
+
+### `sync_issues` (new): data problems of records that were not stored as movements
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -43,17 +52,21 @@ An older event (`occurred_at` before the stored one) is ignored.
 | `confirmed_at` | timestamp with zone, nullable | Equal to `first_seen_at`, except for `stock_mismatch`. While null, the issue is not listed or counted |
 | `resolved_at` | timestamp with zone, nullable | See below |
 
+Movements quarantined with a usable shape stay in `stock_movements` and its review list; only those rejected for their shape appear here, with entity `movement`.
+
 Codes: `missing_stock`, `unusable_stock_detail`, `stock_mismatch`, `negative_stock`, `malformed_record`, `malformed_expiry`, `detail_not_found`. No free text and no values.
 
 `negative_stock` has kind `variants` for a negative total and `lots` for a negative level, also when the total is positive. The figure is kept as reported; the stock export sends only lots with a positive quantity.
 
-`stock_mismatch` compares the sum of the levels with the variant's latest total, only when new stock detail arrives. The first difference creates the row with `confirmed_at` null, a second consecutive one sets it, and a match closes the row.
+`stock_mismatch` compares the sum of the levels with the variant's latest total, only when new stock detail arrives. The first difference creates the row with `confirmed_at` null, a second consecutive one sets it, and a match closes the row. A variant with unlimited stock is not compared, and becoming unlimited closes its open row.
 
 An issue is resolved when the first of these happens:
 
 - the next good record of the same item arrives;
 - its kind completes a cycle that started after `last_seen_at`: the item was read without the problem, or the ERP no longer lists it. This closes `detail_not_found` for deleted items and records without an identifier;
 - its product becomes discontinued.
+
+A rejected movement (entity `movement`) is read only once, so completed cycles do not close it: it stays open until the movement is read correctly, for example after moving the position back.
 
 ## procurement (migration `0015_erp_supplier_details.py`)
 
@@ -69,7 +82,11 @@ An issue is resolved when the first of these happens:
 
 Effective VAT rate of a product: the buyer's; else the ERP's when all variants agree; else none.
 
-## integration (migration `0002_contract_checks.py`)
+`sync_applied` (new, migration `0016_sync_applied.py`) has the same columns as in inventory. Kinds: `supplier_costs` (by product) and `tax_rates` (by variant).
+
+## integration (migrations `0002_contract_checks.py`, `0003_run_cycle.py`)
+
+`sync_runs` gains `cycle_started_at` and `cycle_processed` (nullable): start of the cycle the run belongs to and items processed since then. Null for lists read whole in one run.
 
 ### `contract_checks` (new)
 

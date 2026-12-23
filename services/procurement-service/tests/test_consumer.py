@@ -214,3 +214,27 @@ def test_a_removed_link_counts_as_no_link_for_a_cost_write_until_it_returns(engi
     supplier_sync(engine, tmp_path, [row], products_read=[1])
     with engine.connect() as c:
         assert c.execute(select(cost_write_requests.c.status).where(cost_write_requests.c.id == rid)).scalar_one() == "pending_review"
+
+
+def test_a_late_event_replaces_no_newer_supplier_cost_link_or_tax_rate(engine, tmp_path):
+    """Feature 022 (T105): announced in one order, delivered in the other."""
+    from db.tables import erp_supplier_links, product_refs
+
+    def links(contacts, cents, read=(1,)):
+        return {"kind": "supplier_costs", "products_read": list(read), "records": [
+            {"product_id": p, "contact_id": k, "supplier_name": f"Proveedor {k}", "purchase_cost_cents": cents} for p in read for k in contacts]}
+
+    def rate(value):
+        return {"kind": "lots", "records": [], "variant_details": [{"variant_id": 5, "product_id": 1, "sku": "SYN-5", "name": "V", "price_tax_rate": value}]}
+
+    bus = InMemoryBus()
+    for d in (links((8,), 100, read=(1, 2)), rate("10"), links((9,), 2000), rate("21")):
+        announce(bus, tmp_path, "siweb.sync.completed.v1", d)
+    bus.queues["procurement-in"] = dict(reversed(list(bus.queues["procurement-in"].items())))
+    assert consume_once(engine, bus, FileBlobs(tmp_path)).applied == 4
+    with engine.connect() as c:
+        found = {(r.product_id, r.external_contact_id): r.removed_at for r in c.execute(
+            select(erp_supplier_links.c.product_id, erp_supplier_links.c.removed_at, suppliers.c.external_contact_id)
+            .join(suppliers, suppliers.c.id == erp_supplier_links.c.supplier_id)).all()}
+        assert found == {(1, 9): None, (2, 8): None}                                    # product 2 has nothing newer, so it is applied
+        assert c.execute(select(product_refs.c.vat_rate)).scalar_one() == 21

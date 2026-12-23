@@ -88,7 +88,21 @@ describe("QualityScreen catalogue and stock issues (feature 022, sync_issues_pag
     expect(within(table).getByText("Detalle de stock inutilizable")).toBeTruthy();
     expect(within(table).getByText("Sin producto")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Ver más" }));
-    await waitFor(() => expect(spy).toHaveBeenLastCalledWith(100, 0));
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith(50, 50));
+  });
+
+  it("reaches every issue without asking for more than one page at a time", async () => {
+    const all = Array.from({ length: 260 }, (_, n) => ({ ...issue, sku: `SYN-${1000 + n}`, kind: "movements" as const, entity: "movement" as const, code: "malformed_record" as const }));
+    const spy = vi.spyOn(api, "getSyncIssues").mockImplementation(async (limit = 50, offset = 0) => ({ total: all.length, items: all.slice(offset, offset + limit) }));
+    render(<QualityScreen userRoles={["viewer"]} />);
+    const pages = () => new Set(spy.mock.calls.map(([, offset]) => offset)).size;
+    for (let n = 1; n < 6; n++) {
+      await waitFor(() => expect(pages()).toBe(n));
+      fireEvent.click(await screen.findByRole("button", { name: "Ver más" }));
+    }
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Ver más" })).toBeNull());
+    expect(spy.mock.calls.every(([limit]) => limit === 50)).toBe(true);
+    expect(spy).toHaveBeenLastCalledWith(50, 250);
   });
 
   it("says so when there is no issue", async () => {

@@ -25,24 +25,29 @@ PATHS = {
 REQUIRED: dict[str, dict[str, str]] = {
     "warehouses": {"id": "int", "name": "str"},
     "products": {"id": "int", "name": "str", "product_type": "str"},
-    "variants": {"id": "int", "product_id": "int", "sku": "str?", "total_on_hand": "number?", "is_infinite_stock": "bool"},
+    "variants": {"id": "int", "product_id": "int", "sku": "str?", "total_on_hand": "whole?", "is_infinite_stock": "bool"},
     "lots": {"id": "int", "product_id": "int", "stock_levels": "list"},
     "stock_levels": {"warehouse_id": "int?", "on_hand": "number"},
     "supplier_costs": {"contact_id": "int", "supplier_name": "str", "purchase_cost_cents": "money?"},
-    "movements": {"id": "int", "created_at": "str", "variant_id": "int", "quantity": "number", "reason": "str"},
+    "movements": {"id": "int", "created_at": "str", "variant_id": "int", "quantity": "whole", "reason": "str"},
 }
 
 OPTIONAL: dict[str, dict[str, str]] = {
     "warehouses": {"is_active": "bool"},
     "products": {"unit_of_measure": "str", "brand": "str", "category": "str"},
-    "variants": {"name": "str", "product_name": "str", "category": "str", "price_cents": "money", "reorder_point": "number",
-                 "total_reserved": "number", "total_allocated": "number", "total_available": "number"},
+    "variants": {"name": "str", "product_name": "str", "category": "str", "price_cents": "money", "reorder_point": "whole",
+                 "total_reserved": "whole", "total_allocated": "whole", "total_available": "whole"},
     "lots": {"price_tax_rate": "money", "cost_tax_rate": "money", "is_infinite_stock": "bool"},
     "stock_levels": {"batch_number": "str", "expiry_date": "str", "reserved": "number", "allocated": "number", "available": "number"},
-    "supplier_costs": {"supplier_reference": "str", "currency": "str", "lead_time_days": "number", "min_order_qty": "number", "is_preferred": "bool"},
+    "supplier_costs": {"supplier_reference": "str", "currency": "str", "lead_time_days": "whole", "min_order_qty": "whole", "is_preferred": "bool"},
     "movements": {"product_id": "int", "warehouse_id": "int", "movement_type": "str", "reference_type": "str", "reference_id": "str",
                   "reference_number": "str", "batch_number": "str", "expiry_date": "str", "unit_cost_cents": "money"},
 }
+
+
+def whole(value: Any) -> bool:
+    """An integer, also when sent as 3.0; a fraction is a bad record, never rounded."""
+    return not isinstance(value, bool) and (isinstance(value, int) or (isinstance(value, float) and value.is_integer()))
 
 
 def _is(value: Any, kind: str) -> bool:
@@ -50,6 +55,8 @@ def _is(value: Any, kind: str) -> bool:
         return kind == "bool"
     if kind == "int":
         return isinstance(value, int)
+    if kind == "whole":
+        return whole(value)
     if kind == "number":
         return isinstance(value, int | float)
     if kind == "money":                      # a number, or a number sent as text

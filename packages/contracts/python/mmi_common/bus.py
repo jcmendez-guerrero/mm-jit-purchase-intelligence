@@ -23,10 +23,11 @@ from .time import utc_now
 
 DEFAULT_MAX_AGE = timedelta(hours=24)
 DATA_EVENT_MAX_AGE = timedelta(days=6)   # feature 022: below the payloads' 30 days; a stopped worker loses nothing for 6 days
+DATA_EVENTS = frozenset({"siweb.sync.completed.v1", "siweb.sync.status.v1", "inventory.snapshot.created.v1",
+                         "inventory.demand.updated.v1", "forecast.completed.v1"})
 MAX_AGE_OVERRIDES = {
     "procurement.cost.write_requested.v1": timedelta(hours=1),
-    **dict.fromkeys(["siweb.sync.completed.v1", "siweb.sync.status.v1", "inventory.snapshot.created.v1",
-                     "inventory.demand.updated.v1", "forecast.completed.v1"], DATA_EVENT_MAX_AGE),
+    **dict.fromkeys(DATA_EVENTS, DATA_EVENT_MAX_AGE),
 }
 POISON_SUFFIX = "-poison"
 _PACKAGED = Path(__file__).resolve().parent / "schemas" / "events"      # installed wheel
@@ -118,6 +119,10 @@ class MessageBus(ABC):
         """Return to the queue for retry; moved to poison after the delivery limit."""
 
     @abstractmethod
+    def defer(self, queue: str, receipt: str) -> None:
+        """Return to the queue as if never delivered: only the message age ends the retries."""
+
+    @abstractmethod
     def poison(self, queue: str, receipt: str) -> None:
         """Move straight to the poison queue (validation failures)."""
 
@@ -163,6 +168,11 @@ class InMemoryBus(MessageBus):
             self.poison(queue, receipt)
         else:
             item.in_flight = False
+
+    def defer(self, queue: str, receipt: str) -> None:
+        item = self._q(queue).get(receipt)
+        if item is not None:
+            item.deliveries, item.in_flight = 0, False
 
     def poison(self, queue: str, receipt: str) -> None:
         item = self._q(queue).pop(receipt, None)
@@ -218,6 +228,13 @@ class StorageQueueBus(MessageBus):
         if msg is not None and msg.dequeue_count >= self._max:
             self.poison(queue, receipt)
         # otherwise the message reappears after the visibility timeout
+
+    def defer(self, queue: str, receipt: str) -> None:
+        # the queue's dequeue count cannot be reset, so a copy replaces the message; a crash in between leaves two and the inbox drops one
+        msg = self._pending.pop(receipt)
+        client = self._client(queue)
+        client.send_message(msg.content, visibility_timeout=self._vis, time_to_live=-1)
+        client.delete_message(msg.id, msg.pop_receipt)
 
     def poison(self, queue: str, receipt: str) -> None:
         msg = self._pending.pop(receipt)

@@ -9,15 +9,21 @@ import { renderScreenState } from "../../ui/ScreenState";
 import { useScreenLoad } from "../../ui/useScreenLoad";
 
 const PAGE = 50;
+/** Two rejected movements can share every visible field, so the position tells rows apart. */
+type Row = SyncIssueItem & { position: number };
 
 /** Feature 022: catalogue and stock problems found while collecting from the ERP, by SKU only, a page at a time. */
 export const SyncIssues: React.FC = () => {
   const { t } = useTranslation();
   const [pages, setPages] = useState(1);
-  const load = useCallback(() => api.getSyncIssues(PAGE * pages, 0), [pages]);
+  const load = useCallback(async () => {
+    const parts = await Promise.all(Array.from({ length: pages }, (_, i) => api.getSyncIssues(PAGE, PAGE * i)));
+    const items = parts.flatMap((p) => p.items).map((item, position) => ({ ...item, position }));
+    return { total: parts[0]?.total ?? 0, items };
+  }, [pages]);
   const screen = useScreenLoad(load);
 
-  const columns: Column<SyncIssueItem>[] = [
+  const columns: Column<Row>[] = [
     { id: "sku", header: t("common.variant"), cell: (i) => <strong>{i.sku ?? t("quality.sync_issues.no_product")}</strong>, sortValue: (i) => i.sku ?? "" },
     { id: "kind", header: t("quality.sync_issues.kind"), cell: (i) => t(`quality.sync_issues.kinds.${i.kind}`) },
     { id: "code", header: t("quality.sync_issues.code"), cell: (i) => t(`quality.sync_issues.codes.${i.code}`) },
@@ -37,7 +43,7 @@ export const SyncIssues: React.FC = () => {
           ariaLabel={t("quality.sync_issues.title")}
           columns={columns}
           rows={items}
-          rowKey={(i) => `${i.kind}-${i.entity}-${i.sku ?? "-"}-${i.code}-${i.first_seen_at}`}
+          rowKey={(i) => i.position}
           rowTone={() => "warning"}
         />
       )}

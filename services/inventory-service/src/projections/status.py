@@ -37,5 +37,6 @@ def apply_status(conn: Connection, doc: dict[str, Any]) -> bool:
     for k in doc["kinds"]:                        # a complete cycle that started after an issue was last seen: the item is fine or gone
         cycle = _ts(k["cycle_started_at"])
         if k["state"] == "committed" and cycle is not None:
-            resolve(conn, sync_issues.c.kind == k["kind"], sync_issues.c.last_seen_at < cycle, sync_issues.c.code != "stock_mismatch", at=run_at)
+            resolve(conn, sync_issues.c.kind == k["kind"], sync_issues.c.last_seen_at < cycle, sync_issues.c.code != "stock_mismatch",
+                    sync_issues.c.entity != "movement", at=run_at)         # a rejected movement is read once: later cycles say nothing about it
     return True

@@ -103,6 +103,18 @@
             "type": "integer"
           },
           "description": "Kind supplier_costs only: products whose supplier list was read successfully, also when empty."
+        },
+        "ids_in_review": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "Whole lists only (warehouses, products, variants): identifiers the ERP listed whose row went to review. They are not missing from the ERP."
+        },
+        "rows_without_id": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Whole lists only: rows in review without a usable identifier. Above 0, an identifier absent from the list proves nothing."
         }
       },
       "description": "Document stored at payload_ref.uri; the envelope sha256 covers its bytes."

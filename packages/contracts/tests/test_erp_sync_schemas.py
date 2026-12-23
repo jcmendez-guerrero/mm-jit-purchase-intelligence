@@ -74,6 +74,20 @@ def test_completed_payload_accepts_the_new_optional_fields():
     assert errors(COMPLETED, {k: doc[k] for k in ("run_id", "kind", "reconciled", "counts_stored")}) == []
 
 
+def test_completed_payload_may_announce_the_rows_in_review():
+    doc = {"run_id": "8c0f5f5e-6b4f-4f0e-9a51-6a1f4f6d2b11", "kind": "products", "reconciled": True, "counts_stored": 0}
+    assert errors(COMPLETED, {**doc, "ids_in_review": [7], "rows_without_id": 1}) == []
+    assert errors(COMPLETED, {**doc, "ids_in_review": ["Producto"]}) != []
+
+
+def test_a_rejected_movement_is_a_valid_issue_in_the_event_and_the_page():
+    issue = {"kind": "movements", "entity": "movement", "external_id": "12", "variant_id": 3, "code": "malformed_record"}
+    assert errors(STATUS, status(issues=[issue])) == []
+    item = {"sku": "SYN-001", "kind": "movements", "entity": "movement", "code": "malformed_record",
+            "first_seen_at": "2026-12-20T02:00:00Z", "last_seen_at": "2026-12-20T02:00:00Z"}
+    assert errors(ISSUES, {"total": 1, "items": [item]}) == []
+
+
 def test_issue_page_names_products_by_sku_only():
     item = {"sku": "SYN-001", "kind": "lots", "entity": "variant", "code": "missing_stock",
             "first_seen_at": "2026-12-20T02:00:00Z", "last_seen_at": "2026-12-21T02:00:00Z"}

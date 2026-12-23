@@ -14,6 +14,10 @@ Envelope and kinds are unchanged. For kind `lots`, the stored document:
 
 For kind `supplier_costs`, the document gains `products_read`: the identifiers of the products whose supplier list was read successfully, including those with none. Without it, no link is marked as removed.
 
+For kinds `warehouses`, `products` and `variants`, the document gains `ids_in_review` (identifiers the ERP listed whose row went to review) and `rows_without_id` (rows in review without a usable identifier). A product in `ids_in_review` is not missing; with `rows_without_id` above 0, no product is counted as missing that night.
+
+An event older than the last one applied to the same item is ignored for that item: warehouses, products, variants, lots and tax rates in inventory; supplier lists (by product) and tax rates in procurement. The time compared is the envelope's `occurred_at`. Movements are always applied.
+
 | Consumer | Uses |
 | --- | --- |
 | inventory-service | records; `variant_details` for the product's VAT rate when all its variants agree |
@@ -42,6 +46,8 @@ Producer: siweb-connector, at the end of every job run, including failed and blo
 
 - `kinds` always lists all six kinds. `issues` holds at most 500 entries. A run with more publishes several events with the same `run_at` and `kinds`, numbered by `part` and `parts`, so none is left out.
 - Parts can arrive in any order. Each adds its own issues, and an event with the same `run_at` is not "older". An issue closed by cycle that then appears in a later part is opened again, so the order of arrival does not change the result.
+- A movement rejected for its shape is an issue with kind `movements`, entity `movement`, its identifier and the code `malformed_record`.
+- Once a kind that took several runs is complete, `processed`, `expected` and `cycle_started_at` describe the whole cycle, not its last run.
 - No names, prices, free text or tax identifiers.
 - Deploy inventory-service before the connector: an older consumer would reject the new type.
 
@@ -65,5 +71,7 @@ Producer: siweb-connector, at the end of every job run, including failed and blo
 | `siweb.sync.completed.v1`, `siweb.sync.status.v1`, `inventory.snapshot.created.v1`, `inventory.demand.updated.v1`, `forecast.completed.v1` | 6 days (was 24 hours) |
 | `procurement.cost.write_requested.v1` | 1 hour (unchanged) |
 | Others | 24 hours (unchanged) |
+
+A data event (first row) whose payload cannot be read because of a temporary failure is retried until this age, whatever the number of deliveries. The limit of 5 deliveries stays for failing handlers and for commands.
 
 Messages and poison messages are sent without expiry. Older messages go to poison with the existing alert; recovery is described in [research R7](../research.md).

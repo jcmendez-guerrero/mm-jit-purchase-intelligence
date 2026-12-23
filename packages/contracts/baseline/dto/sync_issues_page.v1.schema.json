@@ -48,7 +48,13 @@
             ]
           },
           "entity": {
-            "enum": ["warehouse", "product", "variant", "supplier_link"]
+            "enum": [
+              "warehouse",
+              "product",
+              "variant",
+              "supplier_link",
+              "movement"
+            ]
           },
           "code": {
             "enum": [

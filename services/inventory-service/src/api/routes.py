@@ -217,7 +217,7 @@ def build_router(app: FastAPI, history_days: int = 90) -> APIRouter:
         where = (sync_issues.c.resolved_at.is_(None), sync_issues.c.confirmed_at.is_not(None))
         total = conn.execute(select(func.count()).select_from(sync_issues).where(*where)).scalar_one()
         rows = conn.execute(select(sync_issues, variants.c.sku).outerjoin(variants, variants.c.external_id == sync_issues.c.variant_id).where(*where)
-                            .order_by(sync_issues.c.last_seen_at.desc(), sync_issues.c.kind, sync_issues.c.external_id, sync_issues.c.code)
+                            .order_by(sync_issues.c.last_seen_at.desc(), sync_issues.c.kind, sync_issues.c.entity, sync_issues.c.external_id, sync_issues.c.code)
                             .limit(limit).offset(offset)).all()
         iso = lambda dt: (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).isoformat()   # noqa: E731
         return {"total": total, "items": [{"sku": r.sku, "kind": r.kind, "entity": r.entity, "code": r.code,

@@ -18,8 +18,8 @@
    - **Checksum inválido**: El payload en Blob Storage no coincide con el sha256 del sobre del evento (posible corrupción o escritura concurrente).
    - **Esquema inválido**: El mensaje no cumple el esquema JSON de la versión del evento.
    - **Mensaje caducado**: La marca temporal `occurred_at` excede la ventana de frescura máxima: 6 días para los eventos de datos (`siweb.sync.completed`, `siweb.sync.status`, `inventory.snapshot.created`, `inventory.demand.updated`, `forecast.completed`), 1 hora para las escrituras de coste y 24 horas para el resto. Los mensajes ya no caducan solos en la cola: decide esta comprobación.
-   - **Payload no disponible**: El blob del sobre ya no existe (los payloads se borran a los 30 días). Un fallo de red o de permisos al leerlo no envía el mensaje a la cola de veneno: se reintenta (`PAYLOAD_READ_RETRY`).
-   - **Exceso de reintentos**: El worker falló repetidamente al procesar el mensaje debido a un error transitorio o bug de código.
+   - **Payload no disponible**: El blob del sobre ya no existe (los payloads se borran a los 30 días). Un fallo de red o de permisos al leerlo no envía el mensaje a la cola de veneno: se registra `PAYLOAD_READ_RETRY` y se reintenta. Un evento de datos se reintenta en cada pasada hasta cumplir 6 días, sin límite de entregas; después llega aquí como mensaje caducado. Un comando (por ejemplo, una escritura de coste) llega aquí tras 5 entregas fallidas.
+   - **Exceso de reintentos**: El worker falló 5 veces al procesar el mensaje ya leído, por un error transitorio o un bug de código. Los fallos al leer el payload de un evento de datos no cuentan.
 
 ## Procedimiento de mitigación
 
@@ -32,7 +32,7 @@
 
 ## Evento de datos caducado: volver a recoger (feature 022)
 
-No reinsertar un evento de datos caducado: sus datos pueden ser más antiguos que los que ya se han aplicado. En su lugar, volver a recoger:
+No reinsertar un evento de datos caducado: la comprobación de antigüedad lo rechazaría otra vez. En su lugar, volver a recoger:
 
 1. Almacenes, productos, variantes, existencias y proveedores: no hace falta nada. Cada noche o cada ciclo se leen de nuevo y se anuncian otra vez.
 2. Movimientos: los movimientos se anuncian una sola vez. Si se perdió un evento de movimientos, retrasar la posición hasta antes del primer movimiento perdido para que la noche siguiente se lean otra vez (los que ya estén guardados no se duplican):

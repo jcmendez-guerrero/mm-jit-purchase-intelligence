@@ -57,7 +57,7 @@ class InventoryConsumer:
             occurred = datetime.fromisoformat(env["occurred_at"].replace("Z", "+00:00"))
             day = occurred.astimezone(ZoneInfo(ASSUMED_LOCAL_TZ)).date()
             doc = json.loads(payload)
-            apply_payload(conn, doc, day, self.tombstone_after)
+            apply_payload(conn, doc, day, self.tombstone_after, occurred)
             if self.pipeline is not None:
                 self.pipeline.after_sync(conn, doc["kind"], day)
 

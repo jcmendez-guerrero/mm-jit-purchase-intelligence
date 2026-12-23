@@ -12,6 +12,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+from contract.shapes import whole
 from mmi_common.money import Money
 from mmi_common.time import parse_siweb_timestamp
 
@@ -65,6 +66,8 @@ def parse_expiry(value: Any) -> date | None:
 
 
 def normalise_movement(raw: dict[str, Any]) -> NormalisedMovement:
+    if not whole(raw["quantity"]):
+        raise ValueError("quantity is not a whole number")
     ts = parse_siweb_timestamp(raw["created_at"])
     cost = raw.get("unit_cost_cents")
     warehouse = raw.get("warehouse_id")

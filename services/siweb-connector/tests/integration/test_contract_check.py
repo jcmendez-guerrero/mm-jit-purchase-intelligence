@@ -51,7 +51,7 @@ def test_a_removed_and_a_changed_field_are_both_named_without_any_value(make_rea
     found = results(engine)
     assert found["warehouses"].result == "differs" and found["movements"].result == "differs" and found["products"].result == "match"
     assert {"field": "name", "problem": "missing", "expected": "str", "found": "absent"} in found["warehouses"].findings
-    assert {"field": "quantity", "problem": "type", "expected": "number", "found": "str"} in found["movements"].findings
+    assert {"field": "quantity", "problem": "type", "expected": "whole", "found": "str"} in found["movements"].findings
     assert "CHECK_DIFFERS kind=warehouses field=name" in caplog.text and "CHECK_DIFFERS kind=movements field=quantity" in caplog.text
     text = caplog.text + json.dumps([r.findings for r in found.values()])
     names = [w["name"] for w in app.state.mock.data.warehouses] + [p["name"] for p in app.state.mock.data.products[:50]]

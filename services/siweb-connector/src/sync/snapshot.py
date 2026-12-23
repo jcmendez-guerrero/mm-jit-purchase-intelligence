@@ -82,7 +82,9 @@ class SnapshotSync:
             MovementSync._record_issues(conn, run_id, [(i["entity"], i["external_id"], i["code"], "see code", True) for i in issues])
             if complete:  # a partial list must not look like a full snapshot, so nothing is announced
                 doc = {"run_id": run_id, "kind": self.kind, "reconciled": reconciled, "counts_stored": res.stored,
-                       "records": [keep(self.kind, rows[i]) for i in sorted(rows)]}   # only the fields of the shapes table
+                       "records": [keep(self.kind, rows[i]) for i in sorted(rows)],   # only the fields of the shapes table
+                       "ids_in_review": sorted({int(i["external_id"]) for i in issues if i["external_id"] != "-"}),   # listed, so not missing
+                       "rows_without_id": sum(i["external_id"] == "-" for i in issues)}
                 raw = write_raw(self.store, self.kind, run_id, doc, now, self.retention_days)
                 conn.execute(insert(raw_payload_index).values(
                     blob_uri=raw.uri, run_id=run_id, sha256=raw.sha256, fetched_at=now, expires_at=raw.expires_at))

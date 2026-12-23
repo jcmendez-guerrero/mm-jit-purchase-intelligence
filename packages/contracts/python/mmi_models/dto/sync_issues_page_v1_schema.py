@@ -27,6 +27,7 @@ class Entity(Enum):
     product = 'product'
     variant = 'variant'
     supplier_link = 'supplier_link'
+    movement = 'movement'
 
 
 class Code(Enum):

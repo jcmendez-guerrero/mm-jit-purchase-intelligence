@@ -6,7 +6,7 @@ only ``has_note``. The schema comes from the role's search_path, so the unit tes
 
 from __future__ import annotations
 
-from mmi_common.outbox import inbox_table, outbox_table
+from mmi_common.outbox import applied_table, inbox_table, outbox_table
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -118,7 +118,7 @@ sync_status = Table(                                                   # feature
     Column("in_review", Integer, nullable=False, default=0),
     Column("first_load_done", Boolean, nullable=False, default=False),
 )
-sync_issues = Table(                                                   # feature 022: data problems that are not movements
+sync_issues = Table(                                                   # feature 022: data problems of records that were not stored as movements
     "sync_issues", metadata,
     Column("kind", String(20), primary_key=True),
     Column("entity", String(20), primary_key=True),
@@ -133,6 +133,7 @@ sync_issues = Table(                                                   # feature
 )
 outbox = outbox_table(metadata)
 inbox = inbox_table(metadata)
+sync_applied = applied_table(metadata)                                # feature 022: a late event never replaces newer data
 
 demand_observations = Table(
     "demand_observations", metadata,

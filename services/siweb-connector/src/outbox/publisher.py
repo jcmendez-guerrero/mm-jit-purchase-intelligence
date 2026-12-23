@@ -35,6 +35,13 @@ def _iso(dt: datetime | None) -> str | None:
     return None if dt is None else (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).isoformat()
 
 
+def _cycle_processed(last: Any) -> int | None:
+    """The whole cycle, not its last run; a list read whole in one run has only that run."""
+    if last is None:
+        return None
+    return last.counts_fetched if last.cycle_processed is None else last.cycle_processed
+
+
 def kind_states(conn: Connection, reasons: dict[str, str]) -> list[dict[str, Any]]:
     """State of every kind from the stored runs and checkpoints; ``reasons`` overrides the default reason of this run."""
     out = []
@@ -45,12 +52,12 @@ def kind_states(conn: Connection, reasons: dict[str, str]) -> list[dict[str, Any
         cursor = conn.execute(select(sync_checkpoints.c.backfill_cursor).where(sync_checkpoints.c.kind == kind)).scalar() or {}
         forced = {"token_rejected": "failed", "error": "failed", "contract_drift": "failed", "check_required": "blocked"}
         state = forced.get(reasons.get(kind, ""), last.status if last else "never")
-        processed = cursor.get("processed") if cursor else (last.counts_fetched if last else None)
+        processed = cursor.get("processed") if cursor else _cycle_processed(last)
         expected = (cursor.get("total") or cursor.get("siweb_total")) if cursor else (last.siweb_total if last else None)
         out.append({
             "kind": kind, "state": state, "reason": reasons.get(kind) or DEFAULT_REASON.get(state),
             "last_success_at": _iso(max((r.finished_at or r.started_at for r in ok), default=None)),
-            "cycle_started_at": cursor.get("cycle_started_at") or _iso(last.started_at if last else None),
+            "cycle_started_at": cursor.get("cycle_started_at") or _iso((last.cycle_started_at or last.started_at) if last else None),
             "processed": processed, "expected": expected,
             "stored": last.counts_stored if last else 0, "in_review": last.counts_errors if last else 0,
             "known": max(0, last.counts_fetched - last.counts_stored - last.counts_errors) if last else 0,

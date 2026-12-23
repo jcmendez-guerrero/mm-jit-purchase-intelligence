@@ -215,6 +215,8 @@ test.describe("Supplier terms journey (MMI-6)", () => {
     await backend(page, ["viewer", "buyer"]);
     await open(page);
     await expect(page.getByLabel("Plazo de entrega (días)")).toBeVisible();
+    await expect(page.locator("body")).toContainText(/2,10\s?€/);                          // the costs load after the form
+    await expect(page.locator("body")).toContainText(/\d{1,2}\/\d{1,2}\/\d{4}/);
     const text = await page.locator("body").innerText();
     expect(text).not.toMatch(/\b[a-z]+(\.[a-z_]+){1,}\b(?!\s*\()/);                      // no raw translation key such as suppliers.terms.save
     expect(text).not.toMatch(/\b(Save|Cancel|Loading|Error|Supplier|Lead time|Delete|Submit)\b/); // no English left over

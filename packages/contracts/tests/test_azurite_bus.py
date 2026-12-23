@@ -86,3 +86,15 @@ def test_sent_and_poisoned_messages_never_expire(bus):
     got = bus.receive("queue-expiry", 1)[0]
     bus.poison("queue-expiry", got.receipt)
     assert bus._client("queue-expiry" + POISON_SUFFIX).peek_messages()[0].expires_on.year == 9999
+
+
+def test_a_deferred_message_comes_back_after_the_timeout_as_if_never_delivered(bus):
+    import time
+
+    e = env()
+    bus.send("queue-defer", e)
+    bus.defer("queue-defer", bus.receive("queue-defer", 1)[0].receipt)
+    assert bus.receive("queue-defer", 1) == []
+    time.sleep(2.5)
+    [again] = bus.receive("queue-defer", 10)
+    assert again.body == e and again.delivery_count == 1

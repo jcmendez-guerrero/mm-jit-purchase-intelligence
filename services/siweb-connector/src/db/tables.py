@@ -39,6 +39,8 @@ sync_runs = Table(
     Column("requests_used", Integer, nullable=False, default=0),
     Column("started_at", DateTime(timezone=True), nullable=False),
     Column("finished_at", DateTime(timezone=True)),
+    Column("cycle_started_at", DateTime(timezone=True)),       # feature 022: kinds that take several runs; null for whole lists
+    Column("cycle_processed", Integer),                        # processed since the cycle started, this run included
 )
 sync_checkpoints = Table(
     "sync_checkpoints", metadata,

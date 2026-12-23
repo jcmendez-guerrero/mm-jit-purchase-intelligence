@@ -13,7 +13,7 @@ export interface SyncIssuesPage {
   items: {
     sku: string | null;
     kind: "warehouses" | "products" | "variants" | "movements" | "lots" | "supplier_costs";
-    entity: "warehouse" | "product" | "variant" | "supplier_link";
+    entity: "warehouse" | "product" | "variant" | "supplier_link" | "movement";
     code:
       | "missing_stock"
       | "unusable_stock_detail"

@@ -136,6 +136,65 @@ def test_a_temporary_read_error_leaves_the_message_for_retry(env, error, caplog)
     assert consume_queue(eng, bus, blobs, "q", inbox, handlers(seen, [])).applied == 1
 
 
+def test_a_data_event_outlives_any_number_of_read_failures_and_ends_at_its_age_limit(env):
+    eng, inbox, seen, bus, blobs = env
+    send(bus, blobs, "inventory.demand.updated.v1")
+    blobs.error = ConnectionError("network")
+    for _ in range(50):
+        consume_queue(eng, bus, blobs, "q", inbox, handlers(seen, []))
+    assert bus.depth("q") == 1 and bus.depth("q" + POISON_SUFFIX) == 0
+    late = consume_queue(eng, bus, blobs, "q", inbox, handlers(seen, []), now=datetime.now(UTC) + timedelta(days=5, hours=23))
+    assert late.failed == 1 and bus.depth("q") == 1
+    old = consume_queue(eng, bus, blobs, "q", inbox, handlers(seen, []), now=datetime.now(UTC) + timedelta(days=6, minutes=1))
+    assert old.rejected == 1 and bus.depth("q" + POISON_SUFFIX) == 1
+
+
+def test_a_handler_keeps_its_full_delivery_limit_after_read_failures(env):
+    eng, inbox, _seen, bus, blobs = env
+
+    def boom(conn, env_, payload):
+        raise RuntimeError("bug")
+
+    send(bus, blobs, "inventory.demand.updated.v1")
+    blobs.error = ConnectionError("network")
+    for _ in range(7):
+        consume_queue(eng, bus, blobs, "q", inbox, {"inventory.demand.updated.v1": boom})
+    blobs.error = None
+    depths = []
+    for _ in range(5):
+        consume_queue(eng, bus, blobs, "q", inbox, {"inventory.demand.updated.v1": boom})
+        depths.append(bus.depth("q"))
+    assert depths == [1, 1, 1, 1, 0] and bus.depth("q" + POISON_SUFFIX) == 1
+
+
+def test_a_command_that_cannot_be_read_keeps_the_delivery_limit(env):
+    eng, inbox, _seen, bus, blobs = env
+    send(bus, blobs, "procurement.order.confirmed.v1")
+    blobs.error = ConnectionError("network")
+    for _ in range(5):
+        consume_queue(eng, bus, blobs, "q", inbox, {"procurement.order.confirmed.v1": lambda *a: None})
+    assert bus.depth("q") == 0 and bus.depth("q" + POISON_SUFFIX) == 1
+
+
+def test_the_storage_queue_defers_with_a_new_message_that_waits_and_never_expires():
+    calls = []
+
+    class Client:
+        def create_queue(self):
+            pass
+
+        def send_message(self, content, **kw):
+            calls.append(("send", content, kw))
+
+        def delete_message(self, *a):
+            calls.append(("delete", *a))
+
+    bus = StorageQueueBus(type("Svc", (), {"get_queue_client": lambda self, name: Client()})(), visibility_timeout=60)
+    bus._pending["r"] = type("M", (), {"content": "{}", "id": "1", "pop_receipt": "p"})()
+    bus.defer("q", "r")
+    assert calls == [("send", "{}", {"visibility_timeout": 60, "time_to_live": -1}), ("delete", "1", "p")]      # sent before it is deleted
+
+
 def test_data_events_are_accepted_for_six_days_and_other_events_for_one(env):
     eng, inbox, seen, bus, blobs = env
     send(bus, blobs, "inventory.demand.updated.v1", age=timedelta(days=5), rid="late-data")

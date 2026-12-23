@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from mmi_common.outbox import inbox_table, outbox_table
+from mmi_common.outbox import applied_table, inbox_table, outbox_table
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -316,6 +316,7 @@ receipt_cursor = Table(
 )
 outbox = outbox_table(metadata)
 inbox = inbox_table(metadata)
+sync_applied = applied_table(metadata)      # feature 022: a late event never replaces newer data
 
 
 # ---- MMI 002 new tables: product-supplier terms (0005), policies and stocking (0006), scenarios (0007), lot costs (0008) ----

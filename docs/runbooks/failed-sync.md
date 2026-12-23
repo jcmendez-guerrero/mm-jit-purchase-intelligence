@@ -42,4 +42,10 @@
    SELECT * FROM integration.sync_runs ORDER BY started_at DESC LIMIT 5;
    ```
 
-4. Confirmar que el job finaliza con código 0 y emite `SYNC_OK`.
+4. Si en Calidad y datos aparece un movimiento con «Registro con formato incorrecto»: corregirlo en el ERP y retrasar la posición de movimientos (`poison-queue.md`, «volver a recoger»). La incidencia se cierra cuando el movimiento se lee bien. Si no se puede corregir, cerrarla a mano:
+
+   ```sql
+   UPDATE inventory.sync_issues SET resolved_at = now() WHERE entity = 'movement' AND external_id = '<id>';
+   ```
+
+5. Confirmar que el job finaliza con código 0 y emite `SYNC_OK`.

@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from client.reader import AuthExpiredError, BudgetExhaustedError, ReaderClient, ShapeError, SiwebError
-from contract.shapes import judge, keep, problems
+from contract.shapes import judge, keep, problems, whole
 from db.tables import raw_payload_index, sync_checkpoints, sync_runs
 from mapping.normalise import parse_expiry
 from mmi_common.time import get_correlation_id, set_correlation_id
@@ -30,7 +30,7 @@ from sqlalchemy.engine import Engine
 from storage.blob import BlobStore
 
 from sync.raw_store import DEFAULT_RETENTION_DAYS, write_raw
-from sync.runner import MovementSync, RunResult, issue, whole
+from sync.runner import MovementSync, RunResult, issue
 
 
 @dataclass(frozen=True)
@@ -164,7 +164,8 @@ class PerItemSync:
         with self.engine.begin() as conn:
             conn.execute(insert(sync_runs).values(
                 id=run_id, kind=self.kind, status=status, started_at=now, finished_at=self.clock(), counts_fetched=len(processed), counts_stored=len(records),
-                counts_errors=len(issues), siweb_total=total, reconciled=reconciled, requests_used=res.requests_used))
+                counts_errors=len(issues), siweb_total=total, reconciled=reconciled, requests_used=res.requests_used,
+                cycle_started_at=datetime.fromisoformat(cycle_started), cycle_processed=done_before + len(processed)))
             MovementSync._record_issues(conn, run_id, [(i["entity"], i["external_id"], i["code"], "see code", True) for i in issues])
             if processed:
                 doc: dict[str, Any] = {"run_id": run_id, "kind": self.kind, "reconciled": reconciled, "counts_stored": len(records), "records": records}
