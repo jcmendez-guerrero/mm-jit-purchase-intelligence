@@ -1,4 +1,4 @@
-"""Feature 022 (T061): migration 0015 adds the ERP supplier details and the ERP tax rate, and downgrades cleanly."""
+"""T007 (feature 022): migration 0015 adds the special-order tables, proposal_lines.special_order_qty and proposals.edited_by, and downgrades cleanly."""
 
 from __future__ import annotations
 
@@ -8,44 +8,54 @@ from pathlib import Path
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from db.tables import erp_supplier_links, product_refs
+from db.tables import proposal_lines, proposals, special_order_allocations, special_order_lines, special_orders
 
-MIG = Path(__file__).resolve().parents[1] / "migrations" / "versions" / "0015_erp_supplier_details.py"
+MIG = Path(__file__).resolve().parents[1] / "migrations" / "versions" / "0015_special_orders.py"
 spec = importlib.util.spec_from_file_location("mig0015", MIG)
 mig = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mig)
 
+TABLES = ("special_orders", "special_order_lines", "special_order_allocations")
 
-def cols(eng, table):
-    return {c["name"] for c in sa.inspect(eng).get_columns(table)}
+
+def _base(eng):
+    with eng.begin() as c:
+        c.execute(sa.text("create table proposals (id varchar(36) primary key, status varchar(12) not null)"))
+        c.execute(sa.text("create table proposal_lines (id varchar(36) primary key, proposal_id varchar(36) not null, qty integer not null)"))
+        c.execute(sa.text("insert into proposals values ('p1', 'draft')"))
+        c.execute(sa.text("insert into proposal_lines values ('l1', 'p1', 3)"))
+
+
+def _cols(eng, table):
+    return {c["name"]: c for c in sa.inspect(eng).get_columns(table)}
 
 
 def test_revision_chain_continues_after_0014():
     assert (mig.revision, mig.down_revision) == ("0015", "0014")
 
 
-def test_the_model_matches_the_migration():
-    assert {"supplier_reference", "is_preferred", "removed_at", "lead_time_days", "min_order_qty"} <= set(erp_supplier_links.c.keys())
-    assert "erp_vat_rate" in product_refs.c
-
-
-def test_upgrade_keeps_rows_and_downgrade_drops_only_erp_rates():
+def test_upgrade_adds_tables_and_columns_with_defaults_for_existing_rows():
     eng = sa.create_engine("sqlite://")
-    with eng.begin() as c:
-        c.execute(sa.text("create table erp_supplier_links (product_id integer, supplier_id varchar(36), has_cost boolean not null, last_seen_at timestamp not null,"
-                          " primary key (product_id, supplier_id))"))
-        c.execute(sa.text("create table product_refs (variant_id integer primary key, product_id integer not null, vat_rate numeric(5,2), vat_source varchar(20))"))
-        c.execute(sa.text("insert into erp_supplier_links values (1, 's', 1, '2026-12-01')"))
-        c.execute(sa.text("insert into product_refs values (5, 1, 10, 'buyer')"))
+    _base(eng)
     with eng.begin() as c, Operations.context(MigrationContext.configure(c)):
         mig.upgrade()
-    assert {"supplier_reference", "is_preferred", "removed_at", "lead_time_days", "min_order_qty"} <= cols(eng, "erp_supplier_links") and "erp_vat_rate" in cols(eng, "product_refs")
+    names = set(sa.inspect(eng).get_table_names())
+    assert set(TABLES) <= names
+    assert {"customer_ref", "customer_name", "customer_state", "blocked_at", "closed_at", "version"} <= set(_cols(eng, "special_orders"))
+    assert {"variant_id", "description", "qty", "state", "ordered_qty", "received_qty", "handed_over_qty", "flags"} <= set(_cols(eng, "special_order_lines"))
+    assert {"line_id", "proposal_id", "variant_id", "qty", "inbound_order_id"} <= set(_cols(eng, "special_order_allocations"))
     with eng.begin() as c:
-        assert c.execute(sa.text("select is_preferred from erp_supplier_links")).scalar_one() in (0, False)
-        c.execute(sa.text("insert into product_refs (variant_id, product_id, vat_rate, vat_source, erp_vat_rate) values (6, 2, 21, 'erp', 21)"))
+        assert c.execute(sa.text("select special_order_qty from proposal_lines")).scalar() == 0
+        assert c.execute(sa.text("select edited_by from proposals")).scalar() == "[]"
     with eng.begin() as c, Operations.context(MigrationContext.configure(c)):
         mig.downgrade()
-    assert "erp_vat_rate" not in cols(eng, "product_refs") and "removed_at" not in cols(eng, "erp_supplier_links")
-    with eng.begin() as c:
-        rows = {r.variant_id: (r.vat_rate, r.vat_source) for r in c.execute(sa.text("select variant_id, vat_rate, vat_source from product_refs")).all()}
-    assert rows[5][1] == "buyer" and rows[6] == (None, None)
+    assert not set(TABLES) & set(sa.inspect(eng).get_table_names())
+    assert "special_order_qty" not in _cols(eng, "proposal_lines") and "edited_by" not in _cols(eng, "proposals")
+
+
+def test_the_model_matches_the_data_model():
+    assert special_orders.c.customer_name.type.length == 120 and special_orders.c.customer_ref.nullable
+    assert special_order_lines.c.description.type.length == 120 and special_order_lines.c.variant_id.nullable
+    assert len(max(("pending_link", "in_proposal", "handed_over", "cancelled"), key=len)) <= special_order_lines.c.state.type.length
+    assert {c.name for c in special_order_allocations.primary_key} == {"line_id", "proposal_id"}
+    assert "special_order_qty" in proposal_lines.c and "edited_by" in proposals.c

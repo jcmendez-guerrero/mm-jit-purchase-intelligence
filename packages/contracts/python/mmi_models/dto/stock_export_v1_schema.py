@@ -4,16 +4,22 @@
 from __future__ import annotations
 
 from datetime import date
+from enum import Enum
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class Status(Enum):
+    active = 'active'
+    discontinued = 'discontinued'
 
 
 class Lot(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    warehouse_id: int
+    warehouse_id: int | None
     batch_number: str | None
     quantity: int
     expiry_date: date | None
@@ -25,7 +31,7 @@ class Segment(BaseModel):
     )
     abc: str | None
     pattern: str | None
-    forecast_eligible: bool | None
+    forecast_eligible: bool
 
 
 class Variant(BaseModel):
@@ -37,13 +43,19 @@ class Variant(BaseModel):
     sku: str | None
     name: str | None
     pack_size: int | None
+    status: Annotated[
+        Status,
+        Field(
+            description='discontinued: the product is discontinued, or the ERP marks the variant inactive or no longer lists it; never proposed, also not for a special order'
+        ),
+    ]
     on_hand: int
     available: int
     as_of: date
     lots: list[Lot]
     segment: Segment | None
     clinical_critical: bool
-    service_level: Annotated[str, Field(pattern='^\\d+(\\.\\d+)?$')]
+    service_level: Annotated[str, Field(pattern='^[0-9]+(\\.[0-9]+)?$')]
 
 
 class StockExport(BaseModel):

@@ -32,6 +32,11 @@ describe("BudgetNotice (feature 011)", () => {
     expect(within(box).queryByRole("alert")).toBeNull();
   });
 
+  it("says that customer orders push the proposal over the cap (022, T096)", () => {
+    render(<BudgetNotice flags={{ over_budget: "0.00", notes: ["special_orders_over_budget"] }} />);
+    expect(screen.getByRole("alert").textContent).toContain("Los pedidos de clientes se mantienen aunque superen el presupuesto");
+  });
+
   it("names a supplier cap by the supplier and asks a person to decide on a critical excess", () => {
     render(
       <BudgetNotice

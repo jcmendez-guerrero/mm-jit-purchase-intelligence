@@ -14,7 +14,7 @@ Query: `limit` up to 200, `offset`. Only open, confirmed issues are returned; re
 
 ### `GET /export/stock` (service): changed behaviour
 
-Unlimited variants, and variants that never had a stock figure, are left out. Each variant carries its own latest snapshot and gains `as_of`. Consumer: procurement-service, which must create no line for a variant that is left out.
+Unlimited variants, and variants that never had a stock figure, are left out. Each variant carries its own latest snapshot and gains `as_of`. A variant no longer sold is sent with `status` `discontinued`. Consumer: procurement-service, which must create no line for a variant that is left out or discontinued.
 
 ### `GET /receipts` (service): changed type
 

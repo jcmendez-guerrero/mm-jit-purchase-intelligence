@@ -18,6 +18,8 @@ KEYED = {
     # with the request hash and the version it created; the gateway only forwards it (tests/test_terms_idempotency_forwarding.py).
     ("/api/suppliers/{supplier_id}/terms", "PUT"),
     ("/api/product-suppliers/{sku}/{supplier_id}/terms", "PUT"),
+    # Feature 022: a retried registration returns the order the first request created (procurement keeps the key on the order).
+    ("/api/special-orders", "POST"),
 }
 KEY = "abcdefgh-retry-1"
 

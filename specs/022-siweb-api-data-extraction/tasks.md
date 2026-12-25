@@ -155,7 +155,7 @@ description: "Task list for feature 022: real ERP data for forecasts"
 
 ### Implementation for User Story 3
 
-- [X] T061 [US3] Write migration `services/procurement-service/migrations/versions/0015_erp_supplier_details.py` and the matching `src/db/tables.py` from `data-model.md`, with a test in `tests/test_migration_0015.py`
+- [X] T061 [US3] Write migration `services/procurement-service/migrations/versions/0018_erp_supplier_details.py` and the matching `src/db/tables.py` from `data-model.md`, with a test in `tests/test_migration_0018.py`
 - [X] T062 [US3] Emit `variant_details` with both tax rates from kind `lots` in `services/siweb-connector/src/sync/per_item.py`, and `supplier_reference`, `is_preferred` and `products_read` from kind `supplier_costs`
 - [X] T063 [US3] Consume `variant_details` in `services/procurement-service/src/consumer.py` and apply the rate rules in `src/costs/directory.py` (`vat_for_product`, `set_vat`), so that `src/suppliers/links.py` and `src/api/costs.py` need no rule of their own
 - [X] T064 [US3] Store reference and preferred mark, keep buyer values against absent ERP values, and mark or clear removed links, in `services/procurement-service/src/costs/siweb_import.py`; treat a removed link as no link in `src/costs/writes.py`, `src/suppliers/links.py` and `src/api/costs.py`

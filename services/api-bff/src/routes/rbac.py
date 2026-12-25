@@ -1,6 +1,6 @@
 """Role-based access control (RBAC) and request guards (T110).
 
-Allowed roles: viewer, buyer, approver, admin.
+Allowed roles: viewer, buyer, approver, admin, shop (feature 022: special orders only).
 - viewer: read-only access (GET endpoints).
 - buyer: create and edit proposals, manage supplier terms, import price lists, review data quality.
 - approver: approve proposals (separation of duties enforced).
@@ -22,7 +22,7 @@ from fastapi import Depends, HTTPException, Request
 
 logger = logging.getLogger("mmi.api_bff.rbac")
 
-VALID_ROLES = {"viewer", "buyer", "approver", "admin"}
+VALID_ROLES = {"viewer", "buyer", "approver", "admin", "shop"}
 
 # Bounded in-memory view for operations and tests. The durable record of authenticated refusals is the hash-chained audit.
 _refusal_log: deque[dict[str, Any]] = deque(maxlen=500)

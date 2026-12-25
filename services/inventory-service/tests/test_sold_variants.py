@@ -28,7 +28,7 @@ def risks(engine, kind, at=T):
 
 
 def exported(client):
-    return {v["variant_id"] for v in client.get("/export/stock", headers=auth()).json()["variants"]}
+    return {v["variant_id"] for v in client.get("/export/stock", headers=auth()).json()["variants"] if v["status"] == "active"}
 
 
 # --- T110 ------------------------------------------------------------------------------------------------------------------

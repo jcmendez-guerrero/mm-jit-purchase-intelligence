@@ -5,7 +5,7 @@ import uuid
 from datetime import timedelta
 from decimal import Decimal
 
-from conftest import NOW, add_supplier
+from conftest import NOW, add_product, add_supplier
 from consumer import consume_once, supplier_rows_from_payload, sync_receipts
 from costs.rules import CostRules
 from costs.store import NewCost, add_version, current
@@ -238,3 +238,39 @@ def test_a_late_event_replaces_no_newer_supplier_cost_link_or_tax_rate(engine, t
             .join(suppliers, suppliers.c.id == erp_supplier_links.c.supplier_id)).all()}
         assert found == {(1, 9): None, (2, 8): None}                                    # product 2 has nothing newer, so it is applied
         assert c.execute(select(product_refs.c.vat_rate)).scalar_one() == 21
+
+
+def test_lots_and_prices_are_read_before_the_receipts_are_matched(engine, tmp_path, monkeypatch):
+    """T108 (feature 022): matching locks the live proposals, so no other service is asked after it."""
+    import consumer
+    from db.tables import erp_supplier_links
+
+    confirmed_order(engine, tmp_path)
+    with engine.begin() as c:
+        add_product(c, 1, 10)
+        c.execute(insert(erp_supplier_links).values(product_id=10, supplier_id=c.execute(select(suppliers.c.id)).scalar_one(), has_cost=True, last_seen_at=NOW))
+    steps, real = [], consumer.reconcile_receipts
+
+    class Blobs:
+        def put(self, name, data):
+            return "file:///dev/null"
+
+    class Lots:
+        def in_stock(self, ids):
+            steps.append(("lots", list(ids)))
+            return [{"variant_id": 1, "lot": "BATCH-7", "quantity": 4}]
+
+    class Pvp:
+        def quotes(self, ids):
+            from costs.pvp import PvpQuote
+
+            steps.append(("pvp", list(ids)))
+            return {1: PvpQuote(D("2.00"), 0, False)}
+
+    monkeypatch.setattr(consumer, "reconcile_receipts", lambda *a: (steps.append(("match", [])), real(*a))[1])
+    src = Receipts([{"movement_id": 5, "variant_id": 1, "qty": 4, "reference": "Compra #77", "batch_number": "BATCH-7"},
+                    {"movement_id": 6, "variant_id": 9, "qty": 1, "reference": None}])        # 9 was never ordered: nothing to read for it
+    with engine.begin() as c:
+        out = sync_receipts(c, src, NOW, Blobs(), Lots(), Pvp())
+        assert out["cost_requests"] == 1 and D(str(c.execute(select(cost_write_requests.c.median_cost)).scalar_one())) == D("1.00")
+    assert steps == [("lots", [1]), ("pvp", [1]), ("match", [])]

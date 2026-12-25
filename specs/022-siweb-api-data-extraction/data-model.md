@@ -13,7 +13,7 @@ Each service changes only its own schema. All columns are additive except `stock
 | `products` | `vat_rate` (exists) | ERP rate only: set from `variant_details` when all variants that have a rate agree, also those of earlier batches; otherwise unchanged. No buyer value is ever stored here (research R6) |
 | `stock_snapshots` | `allocated` Integer, nullable | From `total_allocated`; null when the ERP sends none, never 0 |
 | `variants` | `is_infinite_stock` Boolean, not null, default false | True: no snapshot, and left out of stock export, risks and coverage |
-| `variants` | `status` String(12), not null, default `active` (migration `0014_variant_status.py`) | `inactive`: the ERP sends `is_active` false. `discontinued`: missing from three complete lists in a row; it returns if listed again. Only `active` variants of a product that is not discontinued have stock-out risks, enter the stock export (so proposals) and can be forecast. An `inactive` variant keeps its expiry risk and value, since its lots may still exist; a `discontinued` one has none |
+| `variants` | `status` String(12), not null, default `active` (migration `0014_variant_status.py`) | `inactive`: the ERP sends `is_active` false. `discontinued`: missing from three complete lists in a row; it returns if listed again. Only `active` variants of a product that is not discontinued have stock-out risks, enter proposals and can be forecast; the stock export sends the others with `status` `discontinued`, so customer special orders for them are flagged. An `inactive` variant keeps its expiry risk and value, since its lots may still exist; a `discontinued` one has none |
 | `variants` | `missed_syncs` Integer, not null, default 0 (`0014`) | Complete lists in a row without the variant |
 | `variants` | `erp_cost_vat_rate` Numeric(5,2), nullable (`0014`) | Last purchase tax rate the ERP sent; informative, no calculation uses it |
 | `variants` | `erp_vat_rate` Numeric(5,2), nullable | Last rate the ERP sent for the variant; an absent value keeps it |
@@ -73,7 +73,7 @@ An issue is resolved when the first of these happens:
 
 A rejected movement (entity `movement`) is read only once, so completed cycles do not close it: it stays open until the movement is read correctly, for example after moving the position back.
 
-## procurement (migration `0015_erp_supplier_details.py`)
+## procurement (migration `0018_erp_supplier_details.py`)
 
 | Table | Change | Rule |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ A rejected movement (entity `movement`) is read only once, so completed cycles d
 
 Effective VAT rate of a product: the buyer's; else the ERP's when all variants agree; else none.
 
-`sync_applied` (new, migration `0016_sync_applied.py`) has the same columns as in inventory. Kinds: `supplier_costs` (by product) and `tax_rates` (by variant).
+`sync_applied` (new, migration `0019_sync_applied.py`) has the same columns as in inventory. Kinds: `supplier_costs` (by product) and `tax_rates` (by variant).
 
 ## integration (migrations `0002_contract_checks.py`, `0003_run_cycle.py`)
 

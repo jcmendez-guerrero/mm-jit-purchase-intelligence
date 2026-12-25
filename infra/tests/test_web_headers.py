@@ -37,3 +37,12 @@ def test_the_built_page_needs_no_inline_script():
     index = (ROOT / "apps/web/index.html").read_text(encoding="utf-8")
     inline = [m for m in re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.+?)</script\s*>", index, re.S | re.I) if m.strip()]
     assert not inline
+
+
+def test_the_web_server_never_logs_search_text():
+    """T066 (feature 022, rule 7b): the query string can hold a customer's name or phone, so neither the access nor the error log may print it."""
+    web = Path(__file__).resolve().parents[2] / "apps" / "web"
+    log_format = re.search(r"log_format main(.*?);", (web / "nginx-main.conf").read_text(encoding="utf-8"), re.S).group(1)
+    assert not re.search(r"\$(request|request_uri|args|query_string|http_referer)\b", log_format)
+    api = re.search(r"location /api/ \{(.*?)\n  \}", (web / "nginx.conf.template").read_text(encoding="utf-8"), re.S).group(1)
+    assert "error_log /dev/stderr crit;" in api          # nginx prints the whole request line with an upstream error, and that format cannot be changed

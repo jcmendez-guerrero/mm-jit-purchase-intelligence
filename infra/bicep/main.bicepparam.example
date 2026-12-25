@@ -24,6 +24,8 @@ param siwebBaseUrl = '<approved Siweb base URL>'
 param siwebReaderSecretName = '<key vault secret name of the read-only token>'
 param siwebWriterSecretName = '<key vault secret name of the writer token>'
 param deployCostWriter = false // keep false until T135 is verified on a non-production record
+param deployContacts = false // feature 022: internal contacts app (writer image)
+param customersEnabled = false // keep false until Gate 0 confirms the contact operations on a non-production record
 
 // Gateway user-token keys (ADR-025): secret NAMES only; scripts/setup-bff-signing-key.sh creates the values in Key Vault.
 // param bffSigningKeySecretName = 'mmi-bff-signing-key'

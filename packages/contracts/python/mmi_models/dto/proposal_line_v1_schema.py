@@ -55,6 +55,13 @@ class ProposalLine(BaseModel):
     risk: Risk | None = None
     confidence: Confidence | None = None
     manual_override: bool | None = None
+    special_order_qty: Annotated[
+        int | None,
+        Field(
+            description='Units of the line that come from open special orders (feature 022); qty stays the total',
+            ge=0,
+        ),
+    ] = 0
     explanation: Annotated[
         Explanation,
         Field(description='Structured explanation; es-ES text is rendered from it'),

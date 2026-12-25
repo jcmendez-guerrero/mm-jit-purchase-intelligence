@@ -6,7 +6,7 @@
  */
 
 /**
- * GET /export/stock (inventory-service, service-to-service): proposal inputs. Since feature 022 each variant carries its own latest snapshot and its date (as_of); unlimited-stock variants and variants never measured are left out, never reported as 0.
+ * Service-to-service read: per-variant stock position, lots, segment, product status and service-level target. inventory-service produces it at GET /export/stock; procurement-service consumes it. Not a gateway route. Feature 022 adds status and as_of (additive): each variant carries its own latest snapshot and its date; unlimited-stock variants and variants never measured are left out, never reported as 0.
  */
 export interface StockExport {
   snapshot_date: string | null;
@@ -17,11 +17,15 @@ export interface StockExport {
     sku: string | null;
     name: string | null;
     pack_size: number | null;
+    /**
+     * discontinued: the product is discontinued, or the ERP marks the variant inactive or no longer lists it; never proposed, also not for a special order
+     */
+    status: "active" | "discontinued";
     on_hand: number;
     available: number;
     as_of: string;
     lots: {
-      warehouse_id: number;
+      warehouse_id: number | null;
       batch_number: string | null;
       quantity: number;
       expiry_date: string | null;
@@ -29,7 +33,7 @@ export interface StockExport {
     segment: null | {
       abc: string | null;
       pattern: string | null;
-      forecast_eligible: boolean | null;
+      forecast_eligible: boolean;
     };
     clinical_critical: boolean;
     service_level: string;

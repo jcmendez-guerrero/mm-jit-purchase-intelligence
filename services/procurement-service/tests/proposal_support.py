@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from api import costs, proposals
+from api import costs, proposals, special_orders
 from builders import flat_forecast, inputs, offer, terms, variant
 from conftest import add_supplier
 from costs.rules import CostRules
@@ -22,7 +22,7 @@ from sqlalchemy import insert
 
 D = Decimal
 ROLES = {"buyer": {"viewer", "buyer"}, "buyer2": {"viewer", "buyer"}, "approver": {"viewer", "approver"}, "buyerapprover": {"viewer", "buyer", "approver"},
-         "admin": {"viewer", "admin"}, "viewer": {"viewer"}, "stale": {"viewer", "approver"}}
+         "admin": {"viewer", "admin", "approver", "buyer"}, "viewer": {"viewer"}, "stale": {"viewer", "approver"}, "shop": {"shop"}, "staleshop": {"shop"}}
 
 
 class Users:
@@ -46,7 +46,7 @@ class Validator:
         roles = ROLES.get(token)
         if roles is None or not set(required_roles) <= roles:
             raise AuthError("forbidden", 403)
-        auth_time = datetime.now(UTC) - timedelta(minutes=30 if token == "stale" else 1)  # noqa: S105 - test token name
+        auth_time = datetime.now(UTC) - timedelta(minutes=30 if token.startswith("stale") else 1)
         return Principal(f"user-{token}", frozenset(roles), auth_time)
 
 
@@ -71,6 +71,7 @@ def api(engine, tmp_path):
     app = create_service_app("procurement-service", validator=Validator())
     app.include_router(costs.build_router(app))
     app.include_router(proposals.build_router(app))
+    app.include_router(special_orders.build_router(app))
     app.state.inputs_provider, app.state.user_directory, app.state.blob_writer = Provider(sid), Users(), Blob(tmp_path)
     app.dependency_overrides[costs.get_engine] = lambda: engine
     return TestClient(app), sid

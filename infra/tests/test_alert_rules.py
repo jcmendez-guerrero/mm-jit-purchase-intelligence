@@ -66,6 +66,6 @@ def test_a_planned_quota_pause_does_not_alert_and_the_schedule_is_hourly():
     assert "QUOTA_DENIED" in block and "where used == 0" in block
     main = (ALERTS_BICEP.parents[1] / "main.bicep").read_text()
     assert "param connectorCron string = '0 23,0-4 * * *'" in main
-    assert "{ name: 'MMI_SIWEB_REQUESTS_PER_HOUR', value: deployCostWriter ? '450' : '500' }" in main
+    assert "{ name: 'MMI_SIWEB_REQUESTS_PER_HOUR', value: deployCostWriter || deployContacts ? '450' : '500' }" in main
     root = ALERTS_BICEP.parents[3]
     assert 'QUOTA_DENIED kind=%s requests=%s' in (root / "services/siweb-connector/src/job.py").read_text()

@@ -139,7 +139,7 @@ sync_issues = Table(                                                   # feature
 
 
 def is_sold() -> ColumnElement[bool]:
-    """Variants that are still bought and sold: no stock-out risk, export or proposal for the others, whose last stock may be 0 for ever."""
+    """Variants that are still bought and sold: no stock-out risk or proposal for the others (exported as discontinued), whose last stock may be 0 for ever."""
     gone = select(products.c.external_id).where(products.c.status == "discontinued")
     return (variants.c.status == "active") & (variants.c.product_id.is_(None) | variants.c.product_id.not_in(gone))
 

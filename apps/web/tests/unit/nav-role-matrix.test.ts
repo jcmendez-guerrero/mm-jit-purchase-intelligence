@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import esJson from "../../src/i18n/es-ES.json";
-import { GROUPS, NAV_ITEMS, groupedItems, itemsFor } from "../../src/app/routes";
+import { GROUPS, NAV_ITEMS, groupedItems, homePath, itemsFor } from "../../src/app/routes";
 
 // T010 (feature 012, SC-001): the screens offered to each role, pinned in one place.
 
@@ -9,13 +9,15 @@ const COMMON = ["panel", "calidad", "propuestas", "escenarios", "costes", "prove
 
 const MATRIX: Array<{ role: string; features: string[]; offered: string[] }> = [
   { role: "viewer", features: [], offered: COMMON },
+  { role: "shop", features: [], offered: ["pedidos"] },
+  { role: "shop", features: ["localLoad"], offered: ["pedidos"] },
   { role: "viewer", features: ["localLoad"], offered: COMMON },
-  { role: "buyer", features: [], offered: COMMON },
-  { role: "buyer", features: ["localLoad"], offered: [...COMMON, "carga-local"] },
+  { role: "buyer", features: [], offered: [...COMMON, "pedidos"] },
+  { role: "buyer", features: ["localLoad"], offered: [...COMMON, "pedidos", "carga-local"] },
   { role: "approver", features: [], offered: COMMON },
   { role: "approver", features: ["localLoad"], offered: COMMON },
-  { role: "admin", features: [], offered: [...COMMON, "administracion"] },
-  { role: "admin", features: ["localLoad"], offered: [...COMMON, "carga-local", "administracion"] },
+  { role: "admin", features: [], offered: [...COMMON, "pedidos", "administracion"] },
+  { role: "admin", features: ["localLoad"], offered: [...COMMON, "pedidos", "carga-local", "administracion"] },
 ];
 
 describe("navigation offered per role", () => {
@@ -31,9 +33,15 @@ describe("navigation offered per role", () => {
     expect(ids).toEqual(NAV_ITEMS.map((i) => i.id).sort());
   });
 
-  it("a person with no known role is offered only the screens open to any signed-in role", () => {
+  it("a person with no known role is offered only the screens open to any office role", () => {
     const ids = itemsFor([], []).map((i) => i.id).sort();
     expect(ids).toEqual([...COMMON].sort());
+  });
+
+  it("a shop user lands on Pedidos; every other role on the dashboard (feature 022)", () => {
+    expect(homePath(["shop"])).toBe("/pedidos");
+    expect(homePath(["shop", "viewer"])).toBe("/panel");
+    expect(homePath(["buyer"])).toBe("/panel");
   });
 
   it("the union of all roles covers every registered screen", () => {

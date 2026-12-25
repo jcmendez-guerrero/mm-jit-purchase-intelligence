@@ -97,7 +97,7 @@ def test_issue_page_names_products_by_sku_only():
 
 
 def variant(**over: object) -> dict:
-    return {"variant_id": 1, "product_id": 2, "sku": "SYN-1", "name": None, "pack_size": None, "on_hand": 4, "available": 4,
+    return {"variant_id": 1, "product_id": 2, "sku": "SYN-1", "name": None, "pack_size": None, "status": "active", "on_hand": 4, "available": 4,
             "as_of": "2026-12-20", "lots": [{"warehouse_id": 1, "batch_number": None, "quantity": 4, "expiry_date": None}],
             "segment": None, "clinical_critical": False, "service_level": "0.95", **over}
 

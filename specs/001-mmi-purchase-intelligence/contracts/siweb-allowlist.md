@@ -20,9 +20,24 @@ Enforced in code **before** any request is built or sent. Anything not listed is
 
 Controls: host allowlist (single approved Siweb host), token from Key Vault via the reader identity, token bucket ≤ 500 req/h (shared-limit share), night window for heavy jobs, `date_to` frozen per run, dedupe by movement `id`.
 
-## Writer (`siweb-cost-writer`) — two operations (constitution v1.3.0)
+A read may be added when a feature specification documents its path and purpose here (constitution v1.5.0).
 
-Operation 1 is the supplier-cost update below. Operation 2, the supplier-conditions note block, is described in the section after the cost-update checks and stays **disabled** until Gate 0 confirms its exact operation and field.
+## Contact reads (writer HTTP entrypoint, `siweb-cost-writer/src/contacts/`): on-demand customer lookup (disabled until Gate 0; constitution v1.6.0)
+
+These GET paths are not part of the reader above: the reader stays limited to inventory and purchases. They are used only by the writer's contacts module, under its own closed allowlist (feature 022, research R2).
+
+| Method | Path template | Purpose |
+|---|---|---|
+| GET | TBD in Gate 0 (contact search) | Find an existing customer for a special order |
+| GET | TBD in Gate 0 (contact detail) | Show the contact details of a special order's customer |
+
+The rows above are placeholders: every contact path stays refused while they are `TBD`. Enabling them requires recording the confirmed paths here, confirming how customers are told apart from suppliers, and a contract test.
+
+Rules once enabled: only on request of a signed-in person allowed to manage special orders; never as a bulk or scheduled collection; suppliers are never offered as customers. Only the Siweb reference and name are kept with the order; every other field is discarded after use and never logged or queued.
+
+## Writer (`siweb-cost-writer`) — documented operations only (constitution v1.6.0)
+
+Operation 1 is the supplier-cost update below. Operation 2, the supplier-conditions note block, is described in the section after the cost-update checks and stays **disabled** until Gate 0 confirms its exact operation and field. Operation 3, customer creation for a special order (feature 022), is documented after it and is also **disabled** until Gate 0. Any further operation follows "Adding a write operation".
 
 ### Operation 1: supplier cost
 
@@ -59,6 +74,39 @@ Preconditions (all must hold or the call is not made):
 
 After the call: the note is re-read to verify the block; outcome, previous/new block, actor reference and timestamp go to the hash-chained writer audit; failures stay visible and retry with bounded backoff. A discrepancy found later raises an alert for the buyer or admin to resolve; nothing is overwritten automatically.
 
-## Explicitly refused (non-exhaustive)
+### Operation 3: customer creation for a special order (disabled until Gate 0)
 
-Stock adjustments, transfers and infinite-stock operations; variant pricing `PUT`; any `POST/PUT/PATCH/DELETE` on purchases, invoices, tickets, contacts (except Operation 2 once enabled by Gate 0); any `DELETE`; any path outside the lists above.
+| Method | Path template | Body (schema-validated) |
+|---|---|---|
+| TBD in Gate 0 | TBD in Gate 0 (the ERP operation that creates a contact) | One customer contact with **only** a name and at least one of phone or e-mail, plus any fixed field Gate 0 shows is needed to mark it as a customer |
+
+The row above is a placeholder: no request of this kind is built or sent while the path is `TBD`, and the allowlist code MUST fail closed. Enabling it requires recording the confirmed operation here, a non-production verification (same gate as T135), and a contract test.
+
+Preconditions (all must hold or the call is not made):
+
+1. A person allowed to manage special orders (shop employee, buyer or admin) is registering or editing one, and has reviewed the data to be sent.
+2. That person's confirmation carried fresh step-up MFA (auth_time within 5 minutes), re-verified on the server.
+3. A lookup for an existing customer with the same phone or e-mail ran first and its result was shown to that person.
+4. One contact per request. An existing contact is never updated, merged or deleted, and a supplier is never created.
+5. After an unclear outcome (for example a timeout), the call is repeated only once a new lookup shows that the customer was not created.
+6. The writer identity is separate from the reader; the reader identity cannot reach this code path.
+
+After the call: the actor reference, timestamp, outcome and resulting contact reference go to the hash-chained writer audit, never the name, phone or e-mail; failures stay visible and are never silently dropped.
+
+### Adding a write operation (constitution v1.5.0)
+
+A create or update operation may be added here as Operation 4, 5, and so on. It MUST NOT be sent until all of these hold:
+
+1. A feature specification and this document state its method, path template, purpose, the only fields it may change, and its pre-write checks.
+2. Contract tests prove that the documented operation is accepted and that any other field, method or path is refused.
+3. It has been verified on a non-production record.
+
+Each request is started by a person, shown to a buyer or admin for review before it is sent, uses the writer identity, is audited (who, when, previous value, new value, outcome) and is retried visibly. A fresh second factor is not required for these operations; it stays required for Operations 1, 2 and 3. Operation 3 also has its own reviewer and audit rules, given above.
+
+## Forbidden by the constitution
+
+Any `DELETE`; any write to invoices, tickets or accounting. These cannot be added here without amending the constitution.
+
+## Refused until documented (non-exhaustive)
+
+Stock adjustments, transfers and infinite-stock operations; variant pricing `PUT`; any `POST/PUT/PATCH` on purchases or contacts (except Operations 2 and 3 once enabled by Gate 0); any contact read outside the on-demand customer lookup; any other path outside the lists above.

@@ -760,6 +760,61 @@
       "http": 502,
       "kind": "request",
       "meaning": "A quality recompute or backtest job failed and left no partial result"
+    },
+    "special_order_conflict": {
+      "http": 409,
+      "kind": "request",
+      "meaning": "The special order changed since it was read (reload and retry) (feature 022)"
+    },
+    "proposal_not_approved": {
+      "http": 409,
+      "kind": "request",
+      "meaning": "The proposal is not approved in its current version, so it cannot be exported or ordered"
+    },
+    "already_confirmed": {
+      "http": 409,
+      "kind": "request",
+      "meaning": "The order to this supplier was already confirmed for the proposal"
+    },
+    "line_not_in_proposal": {
+      "http": 409,
+      "kind": "request",
+      "meaning": "A confirmed line does not belong to this supplier in the proposal"
+    },
+    "special_order_line_locked": {
+      "http": 409,
+      "kind": "request",
+      "meaning": "The special-order line does not allow this step: it is already ordered, or the quantity is below the units ordered or in an approved proposal (feature 022)"
+    },
+    "special_order_already_ordered": {
+      "http": 409,
+      "kind": "request",
+      "meaning": "Some lines are already ordered from the supplier; confirm to cancel them anyway (feature 022)"
+    },
+    "special_order_invalid_line": {
+      "http": 422,
+      "kind": "request",
+      "meaning": "A special-order line needs a SKU or a short product name, and a whole quantity of at least 1 (feature 022)"
+    },
+    "customers_unavailable": {
+      "http": 503,
+      "kind": "request",
+      "meaning": "Siweb customer lookup and creation are not available (disabled or not reachable) (feature 022)"
+    },
+    "unknown_customer": {
+      "http": 404,
+      "kind": "request",
+      "meaning": "Siweb no longer has this customer; the order asks for a new link (feature 022)"
+    },
+    "customer_probable_duplicate": {
+      "http": 409,
+      "kind": "request",
+      "meaning": "A Siweb customer with the same phone or e-mail already exists; confirm before creating another (feature 022)"
+    },
+    "customer_blocked": {
+      "http": 403,
+      "kind": "request",
+      "meaning": "The customer data of this order is blocked and can only be opened by an administrator with a reason (feature 022)"
     }
   }
 }

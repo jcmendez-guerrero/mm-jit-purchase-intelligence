@@ -289,7 +289,7 @@ def test_feature_022_reference_id_becomes_text_and_back_with_existing_rows(pg_po
 
 
 def test_feature_022_procurement_downgrade_drops_only_rates_taken_from_the_erp(pg_port):
-    """T080: procurement 0015 down clears ERP-sourced VAT rates and keeps the buyer's."""
+    """T080: procurement 0018 down clears ERP-sourced VAT rates and keeps the buyer's."""
     import sqlalchemy as sa
 
     role, eng = "procurement_svc", sa.create_engine(url("procurement_svc", pg_port))
@@ -298,7 +298,7 @@ def test_feature_022_procurement_downgrade_drops_only_rates_taken_from_the_erp(p
         with eng.begin() as c:
             c.execute(sa.text("insert into procurement.product_refs (variant_id, product_id, vat_rate, vat_source, erp_vat_rate) values "
                               "(9000001, 1, 21, 'erp', 21), (9000002, 1, 10, 'buyer', 21)"))
-        alembic("procurement-service", role, pg_port, "downgrade", "0014")
+        alembic("procurement-service", role, pg_port, "downgrade", "0017")
         with eng.connect() as c:
             rates = {v: (r, s) for v, r, s in c.execute(sa.text("select variant_id, vat_rate, vat_source from procurement.product_refs "
                                                                    "where variant_id >= 9000001")).all()}

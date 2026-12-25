@@ -24,6 +24,8 @@
 | 2026-11-05 | **Stock is valued at lot acquisition cost; the ERP cost update is the median of lot costs** (owner decision; constitution v1.2.0 accepted by the owner on 2026-11-06, formal merge pending) | ERP movements carry PVP, not cost, and the ERP holds one cost per supplier. Margin check blocks below 15% unless an admin overrides; the releaser must differ from the override setter |
 | 2026-11-06 | **Margin check implementation choices (pending owner confirmation, T066)**: PVP = lowest variant price (`variants.price`, treated as net of VAT; decided 2026-11-06 — superseding the stock-movement assumption); margin unavailable (no price) blocks the release until an admin overrides; an admin override unblocks even when its value leaves the margin below 15% (flagged `override_margin_below_minimum` and audited); thresholds are evaluated on exact cost comparisons | Conservative on the margin floor; all three can be tightened once the PVP source is confirmed |
 | 2026-11-09 | **Coordination for the parallel completion effort** (ADR-021 contract versioning, ADR-022 integration branch and auto-fix, ADR-023 gateway boundaries) | Records in `docs/adr/`; contract matrix, audit and gates in `docs/architecture/integration/` (feature 005) |
+| 2026-12-20 | **Customers are looked up and created in Siweb for special orders** (feature 022; constitution v1.6.0) | Siweb stays the only customer list. On-demand contact lookup and one more reviewed write (customer creation), both disabled until Gate 0 confirms them. Only the Siweb reference and name are stored with the order. ADR-006 amended |
+| 2026-12-22 | **Siweb updates follow a documented write allowlist** instead of a fixed list of two writes (owner decision, constitution v1.5.0). Deletions and any write to invoices, tickets or accounting stay forbidden | ADR-006 amended: each new operation needs a spec, an allowlist entry, contract tests and a non-production check; a buyer or admin reviews every update and it is audited; fresh MFA stays only for supplier cost and the supplier note block. No new operation is enabled yet |
 
 ---
 
@@ -56,7 +58,7 @@
 | 11 | `reference_type` values / POS sales → `sale_shipment` | **Very likely (UI export)** | Almost all sale movements reference a ticket-numbered document (`SERIES-YYYY-NNNNNN`) with a "Venta" note. Confirm the API `reference_type` value for tickets in the spike |
 | 12 | Movement history depth | **Unknown** | The export covers one month only; the API backfill will show the real depth |
 | 13 | `GET /inventory/products/{id}/suppliers` — `contact_id, supplier_name, supplier_cif, supplier_reference, purchase_cost_cents, currency, lead_time_days, min_order_qty, is_preferred` | **Documented** | Per product, not per variant. No `updated_at`, no pack size, no discounts. `supplier_cif` may identify a natural person → do not store |
-| 14 | Writes reachable with the token: stock adjustments/transfers/infinite, `PUT` pricing, `PUT` supplier cost, `POST/PUT/DELETE` purchases, invoices, tickets, contacts… | **Documented** | All blocked by ADR-006 **except** `PUT /products/{id}/suppliers/{contact_id}` (buyer-initiated supplier-cost update, decision 2026-11-04) |
+| 14 | Writes reachable with the token: stock adjustments/transfers/infinite, `PUT` pricing, `PUT` supplier cost, `POST/PUT/DELETE` purchases, invoices, tickets, contacts… | **Documented** | All blocked by ADR-006 **except** `PUT /products/{id}/suppliers/{contact_id}` (buyer-initiated supplier-cost update, decision 2026-11-04) and any create or update documented in the write allowlist (decision 2026-12-22; the first is customer creation for special orders, disabled until Gate 0); deletions, invoices, tickets and accounting stay forbidden |
 | 15 | Tickets/purchases lines with variant IDs | **Not documented** | Not needed any more (decision: movements) |
 | 16 | Purchase orders / confirmed inbound | **Not documented** | Inbound stays in procurement-service |
 | 17 | Webhooks / change feeds | **Not documented** | Incremental sync by `date_from` + id checkpoint |
@@ -121,13 +123,13 @@ The real export stays on the owner's machine (never in this repo or any cloud se
 
 | # | Risk | Mitigation |
 |---|---|---|
-| S1 | **Full-scope shared token** leaks or is misused: stock, price, supplier cost or document changes in the ERP | Connector client with a **closed GET allowlist** of paths (§4.3) plus the single supplier-cost `PUT` through a separate writer identity; unit tests that every other method/path is refused; outbound traffic only to the Siweb host; token only in Key Vault, read only by the connector identity; rotation runbook coordinated with the other app; ask the other app to apply the same allowlist |
+| S1 | **Full-scope shared token** leaks or is misused: stock, price, supplier cost or document changes in the ERP | Connector client with a **closed GET allowlist** of paths (§4.3) plus the documented write allowlist (today only the supplier-cost `PUT`) through a separate writer identity; unit tests that every other method/path is refused; outbound traffic only to the Siweb host; token only in Key Vault, read only by the connector identity; rotation runbook coordinated with the other app; ask the other app to apply the same allowlist |
 | S2 | Leaks via the public repo | §3.4 rules + secret scanning, push protection, Gitleaks in pre-commit and CI |
 | S3 | Shared quota exhaustion breaks the other app (or vice versa) | Hard per-app budget (ADR-005) and alerting on 429/denials |
 | S4 | Unauthorised or self-approved proposals | Creator ≠ approver, fresh MFA for approval, hash-chained audit |
 | S5 | Tampered supplier costs (in Siweb or our DB) | Versioned immutable cost rows; jump detection blocks a proposal until confirmed |
 | S6 | Forged/replayed messages | RBAC per queue, inbox dedup, freshness window |
-| S7 | Personal data in raw payloads (supplier tax IDs of sole traders, notes) | Drop `supplier_cif` and free-text `notes` before storage; no contacts/employees/time-tracking/tickets sync |
+| S7 | Personal data in raw payloads (supplier tax IDs of sole traders, notes) | Drop `supplier_cif` and free-text `notes` before storage; no contacts/employees/time-tracking/tickets sync. Customers of special orders are looked up on demand; only their Siweb reference and name are stored, blocked when the order closes or the customer asks for erasure (GDPR/LOPDGDD), and deleted 5 years after the order closes |
 | S8 | Cost abuse | Replica caps, job parallelism 1, budget alerts, log ingestion cap |
 | S9 | Supply chain | Pinned digests, hashed lockfiles, Trivy, pip-audit, SBOM, OIDC deploys, manual prod approval |
 | S10 | Prompt injection via product names/notes | Data, never instructions (spec §8) |
@@ -163,7 +165,7 @@ The real export stays on the owner's machine (never in this repo or any cloud se
 | Product suppliers (cost, lead time, MOQ) | `/inventory/products/{id}/suppliers` | weekly, rotating ~1/7 of products per night | ~products ÷ 7 per night |
 | Lot/expiry levels | `/inventory/variants/{id}/stock` | rotating subset, medicines / expiry-tracked first | capped per night |
 
-**Not collected:** tickets, invoices, budgets, delivery notes, contacts, employees, time tracking, accounting, auctions.
+**Not collected:** tickets, invoices, budgets, delivery notes, contacts, employees, time tracking, accounting, auctions. Contacts are only looked up on demand for a special order (feature 022), never collected.
 **Minimisation:** drop `supplier_cif` and `notes`; keep raw payloads (after dropping those fields) in an immutable container with bounded retention.
 All of this fits in a nightly window under an MMI budget of ~500 requests/hour (ADR-005, to agree with the other app).
 
@@ -171,7 +173,15 @@ All of this fits in a nightly window under an MMI budget of ~500 requests/hour (
 
 `/inventory/warehouses`, `/inventory/products`, `/inventory/products/{id}`, `/inventory/products/{id}/suppliers`, `/inventory/variants`, `/inventory/variants/{id}`, `/inventory/variants/{id}/stock`, `/inventory/variants/{id}/lots`, `/inventory/movements`, `/inventory/variants/{id}/movements`, `/purchases` + `/purchases/{id}` (reconciliation only, if needed later). Everything else is refused before the request is sent.
 
-**Single permitted write (separate writer identity):** `PUT /inventory/products/{id}/suppliers/{contact_id}`, supplier cost including recargo, only after buyer review. Every other method and path stays refused.
+On-demand customer lookup for special orders (feature 022) is added once Gate 0 confirms the contact paths; until then every contact path is refused.
+
+**Documented writes (separate writer identity, reviewed, fresh second factor, audited):**
+
+1. `PUT /inventory/products/{id}/suppliers/{contact_id}`: supplier cost including recargo, after buyer review.
+2. The application's own conditions block in a supplier's note, after buyer or admin review. Disabled until Gate 0.
+3. Creation of one customer contact for a special order, after review by the person registering it. Disabled until Gate 0.
+
+Another create or update may be added only under the write-allowlist rules (constitution v1.5.0). Every other method and path stays refused. Full contract: `specs/001-mmi-purchase-intelligence/contracts/siweb-allowlist.md`.
 
 ---
 
@@ -201,7 +211,7 @@ All of this fits in a nightly window under an MMI budget of ~500 requests/hour (
 | 003 | PostgreSQL: reuse server, `mmi` database, per-service schema/role/migrations | Proposed |
 | 004 | Compute: reuse Container Apps environment, scale-to-zero, caps | Proposed (capacity check internal) |
 | 005 | Siweb shared rate-limit budget and schedule | Proposed: token bucket ≤ 500 req/h, night window, backfill over several nights |
-| 006 | Siweb access control on our side: GET allowlist, host allowlist, KV-only token, rotation. **Amended 2026-11-04:** one permitted write, `PUT /inventory/products/{id}/suppliers/{contact_id}`, only on buyer action (missing cost entered, or order confirmed at a different cost); separate writer identity and permissions, closed allowlist of that operation only, buyer review before sending, audit (who/when/old/new/outcome), visible retries, product-level (warn when variant costs differ) | Proposed — **highest priority** |
+| 006 | Siweb access control on our side: GET allowlist, host allowlist, KV-only token, rotation. **Amended 2026-11-04:** one permitted write, `PUT /inventory/products/{id}/suppliers/{contact_id}`, only on buyer action (missing cost entered, or order confirmed at a different cost); separate writer identity and permissions, closed allowlist of that operation only, buyer review before sending, audit (who/when/old/new/outcome), visible retries, product-level (warn when variant costs differ). **Amended 2026-12-22 (constitution v1.5.0):** other creates or updates only once documented in the write allowlist, tested and verified; human review and audit always; no deletions, invoices, tickets or accounting. **Constitution v1.6.0:** on-demand contact lookup and customer creation for special orders, both disabled until Gate 0 | Proposed — **highest priority** |
 | 007 | Service-to-service authentication | Proposed |
 | 008 | Messaging: Storage Queues, outbox, fan-out, dedup, poison queue | Proposed |
 | 009 | Blob layout, ownership, retention, minimisation | Proposed |

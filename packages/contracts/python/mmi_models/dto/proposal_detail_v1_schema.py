@@ -71,6 +71,13 @@ class Line(BaseModel):
     alternatives_compared: Any | None = None
     manual_override: Any | None = None
     topup: Any | None = None
+    special_order_qty: Annotated[
+        int | None,
+        Field(
+            description='Units of the line that come from open special orders (feature 022)',
+            ge=0,
+        ),
+    ] = None
 
 
 class SupplierGroup(BaseModel):
@@ -87,6 +94,12 @@ class SupplierGroup(BaseModel):
     minimum_status: Any | None = None
     free_delivery: Any | None = None
     shortfall_options: Any | None = None
+    confirmed_at: Annotated[
+        str | None,
+        Field(
+            description='When the buyer confirmed the order placed with this supplier; null while it is not confirmed'
+        ),
+    ] = None
 
 
 class ProposalDetail(BaseModel):

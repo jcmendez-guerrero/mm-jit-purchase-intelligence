@@ -399,10 +399,10 @@ components:
           type: array
           items:
             type: object
-            required: [variant_id, qty, cost_with_recargo]
+            required: [line_id, qty, cost_with_recargo]
             properties:
-              variant_id: {type: integer, minimum: 1, description: Siweb id}
-              qty: {type: integer, minimum: 0}
+              line_id: {type: string, maxLength: 36, description: Proposal line id; the browser never sends a Siweb id}
+              qty: {type: integer, minimum: 0, description: 0 when the line was not ordered}
               cost_with_recargo: {type: string}
     Supplier:
       type: object

@@ -5,14 +5,14 @@ link has no cost) and ``removed_at`` (set when a successful read of the
 product no longer lists the supplier; costs are kept). ``product_refs`` gains ``erp_vat_rate``, the last rate the ERP sent for
 the variant; ``vat_source`` may now also hold ``erp``. All columns are additive and nullable or defaulted.
 
-Revision ID: 0015
+Revision ID: 0018
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0015"
-down_revision = "0014"
+revision = "0018"
+down_revision = "0017"
 branch_labels = None
 depends_on = None
 

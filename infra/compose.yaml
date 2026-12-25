@@ -73,6 +73,7 @@ services:
       MMI_ENV: dev
       MMI_DEV_ISSUER_URL: http://dev-issuer:8090
       MMI_DATABASE_URL: postgresql+psycopg://costwrite_svc:dev-only-local@postgres:5432/mmi
+      MMI_CUSTOMERS_ENABLED: "0"           # feature 022: contact routes answer customers_unavailable until Gate 0 records the contact paths
       MMI_QUEUE_CONNECTION: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;QueueEndpoint=http://azurite:10001/devstoreaccount1;
       SIWEB_BASE_URL: http://siweb-mock:8089
       SIWEB_TOKEN: synthetic-test-token
@@ -145,6 +146,8 @@ services:
       MMI_INVENTORY_URL: http://inventory-service:8000
       MMI_FORECAST_URL: http://forecast-service:8000
       MMI_BLOB_ROOT: /data/blobs
+      MMI_CUSTOMERS_ENABLED: "0"           # feature 022: special orders work without customers
+      MMI_WRITER_URL: http://siweb-cost-writer:8000
       MMI_DEMO_SEED: "1"                   # local only: plan from a synthetic stock and forecast and seed one draft proposal; ignored when MMI_ENV is prod or staging
     volumes:
       - blobs:/data/blobs

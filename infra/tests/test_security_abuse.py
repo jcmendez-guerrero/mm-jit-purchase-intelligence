@@ -24,6 +24,8 @@ CLASSES = {
     "formula injection in exports": ("forecast-service", ["tests/test_formula_safe_export.py"]),
     "formula injection in scenario and proposal exports": ("procurement-service", ["tests/test_scenarios_export.py"]),
     "admin-only re-runs": ("api-bff", ["tests/test_admin_rerun.py"]),
+    "customer data leaking from special orders into logs, exports, queues or the audit (feature 022)": ("procurement-service", ["tests/test_special_order_privacy.py", "tests/test_special_order_retention.py"]),
+    "customer contacts: stale multi-factor, duplicates and paths outside the allowlist (feature 022)": ("siweb-cost-writer", ["tests/test_contacts_allowlist.py", "tests/test_contacts_flow.py"]),
 }
 
 

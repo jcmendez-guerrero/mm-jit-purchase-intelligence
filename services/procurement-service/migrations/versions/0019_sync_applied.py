@@ -2,14 +2,14 @@
 
 One row per item (kinds: supplier_costs (by product), tax_rates (by variant)). Empty after the migration: the first event of each item is applied.
 
-Revision ID: 0016
+Revision ID: 0019
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0016"
-down_revision = "0015"
+revision = "0019"
+down_revision = "0018"
 branch_labels = None
 depends_on = None
 

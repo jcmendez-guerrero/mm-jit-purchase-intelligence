@@ -97,7 +97,7 @@ services/inventory-service/
 services/procurement-service/
 ├── src/consumer.py, src/worker.py, src/main.py
 ├── src/costs/{siweb_import,directory}.py
-└── migrations/versions/0015_erp_supplier_details.py
+└── migrations/versions/0018_erp_supplier_details.py
 services/forecast-service/src/{worker,job,main}.py   # shared blob module only
 services/siweb-cost-writer/src/{job,writer/consumer}.py   # shared blob module only; stays switched off
 services/api-bff/src/routes/api.py                   # sync-issues pass-through

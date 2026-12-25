@@ -50,6 +50,7 @@ class EditError(Exception):
 class EditResult:
     version: int
     warnings: list[str] = field(default_factory=list)
+    uncovered: list[dict[str, Any]] = field(default_factory=list)       # feature 022: special orders this edit leaves uncovered
 
 
 def _group_totals(conn: Connection, proposal_id: str, supplier_id: str, now: datetime) -> dict[str, Any]:
@@ -66,9 +67,39 @@ def _group_totals(conn: Connection, proposal_id: str, supplier_id: str, now: dat
             "minimum_status": "shortfall" if short else "met", "free_delivery": free}
 
 
+def refresh_budget_flags(conn: Connection, p: Any) -> bool:
+    """Bring the excess shown with a proposal in step with its lines after a change (FR-007). Returns whether the total is over the budget."""
+    from policies.service import supplier_weekly_budgets
+
+    groups = {g.supplier_id: Decimal(str(g.total_cost)) for g in conn.execute(select(supplier_order_groups).where(supplier_order_groups.c.proposal_id == p.id)).all()}
+    over = max(sum(groups.values(), Decimal(0)) - Decimal(str(p.budget)), Decimal(0)) if p.budget is not None else Decimal(0)
+    caps = supplier_weekly_budgets(conn, p.created_at.date())                  # the caps in force when the proposal was made
+    over_caps = {sid for sid, total in groups.items() if sid in caps and total > caps[sid]}
+    lines = conn.execute(select(proposal_lines).where(proposal_lines.c.proposal_id == p.id)).all()
+    for ln in lines:
+        kept = [c for c in ln.constraints_applied if c not in ("over_budget", "over_supplier_cap")]
+        now_applied = kept + (["over_budget"] if over else []) + (["over_supplier_cap"] if ln.supplier_id in over_caps else [])
+        if sorted(now_applied) != sorted(ln.constraints_applied):
+            conn.execute(update(proposal_lines).where(proposal_lines.c.id == ln.id).values(constraints_applied=now_applied))
+    flags = p.flags or {}
+    # Caps that shaped the plan stay listed; the ones added here go away with their excess.
+    notes = [n for n in flags.get("notes", []) if n not in (*flags.get("added_caps", []), "critical_over_budget", "special_orders_over_budget")]
+    added = [n for n in (f"budget_bound:supplier:{sid}" for sid in sorted(over_caps)) if n not in notes]
+    notes += added
+    if over or over_caps:
+        bought = [ln for ln in lines if ln.qty > 0]
+        notes += ["critical_over_budget"] if any((ln.explanation or {}).get("clinical_critical") for ln in bought) else []
+        notes += ["special_orders_over_budget"] if any(ln.special_order_qty for ln in bought) else []
+    conn.execute(update(proposals).where(proposals.c.id == p.id).values(flags={**flags, "over_budget": str(over), "notes": notes, "added_caps": added}))
+    return over > 0
+
+
 def edit_line(conn: Connection, proposal_id: str, variant_id: int, expected_version: int, actor: str, qty: int | None = None,
               supplier_id: str | None = None, now: datetime | None = None) -> EditResult:
+    from special_orders.draft_sync import lock_proposals, sync_draft
+
     now = now or datetime.now(UTC)
+    lock_proposals(conn)                                               # all of them, as every change of an order does (T107)
     p = conn.execute(select(proposals).where(proposals.c.id == proposal_id)).first()
     if p is None:
         raise ProposalStateError("unknown proposal")
@@ -121,15 +152,25 @@ def edit_line(conn: Connection, proposal_id: str, variant_id: int, expected_vers
             conn.execute(insert(supplier_order_groups).values(proposal_id=proposal_id, supplier_id=sid, **g, shortfall_options=[]))
         if g["minimum_status"] == "shortfall" and g["subtotal"] > 0:
             warnings.append("supplier_minimum_shortfall")
-    if p.budget is not None:
-        grand = sum((Decimal(str(r.total_cost)) for r in conn.execute(select(supplier_order_groups).where(supplier_order_groups.c.proposal_id == proposal_id)).all()), Decimal(0))
-        if grand > Decimal(str(p.budget)):
-            warnings.append("over_budget")
+    if refresh_budget_flags(conn, p):
+        warnings.append("over_budget")
     status = "draft" if p.status == "submitted" else p.status          # any edit after submission resets approval eligibility
     new_version = p.version + 1
-    conn.execute(update(proposals).where(proposals.c.id == proposal_id).values(version=new_version, last_edited_by=actor, status=status, updated_at=now, submitted_at=None))
+    conn.execute(update(proposals).where(proposals.c.id == proposal_id).values(version=new_version, last_edited_by=actor, status=status, updated_at=now, submitted_at=None,
+                                                                                      edited_by=sorted(set(p.edited_by or []) | {actor})))
     audit(conn, actor, "proposal.line_edited", "proposal", proposal_id,
           before={"variant_id": variant_id, "qty": line.qty, "supplier_id": line.supplier_id, "version": p.version},
           after={"variant_id": variant_id, "qty": new_qty, "supplier_id": new_supplier, "version": new_version, "status": status}, now=now)
-    return EditResult(new_version, sorted(set(warnings)))
+    if p.status == "submitted":                                        # feature 022: orders registered or changed since the submission
+        sync_draft(conn, proposal_id, now)
+        new_version = int(conn.execute(select(proposals.c.version).where(proposals.c.id == proposal_id)).scalar_one())
+        line = conn.execute(select(proposal_lines).where(proposal_lines.c.id == line.id)).one()
+        new_qty = int(line.qty)
+    gone: list[dict[str, Any]] = []
+    if int(line.special_order_qty or 0) > new_qty:
+        from special_orders.states import uncovered  # released only at approval; the buyer is warned now (FR-011)
+
+        gone = uncovered(conn, proposal_id, variant_id, new_qty)
+        warnings += ["uncovered_special_orders"] if gone else []
+    return EditResult(new_version, sorted(set(warnings)), gone)
 

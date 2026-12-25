@@ -6,7 +6,7 @@ import { ICON_NAMES } from "../../src/ui/icons/paths";
 /** T017 — route/navigation registry (contracts/ui-contracts.md §1, data-model.md "Navigation item"). */
 
 const catalogue = esJson as Record<string, string>;
-const KNOWN_ROLES = ["viewer", "buyer", "approver", "admin"];
+const KNOWN_ROLES = ["viewer", "buyer", "approver", "admin", "shop"];
 
 describe("navigation registry", () => {
   it("has unique ids and paths, and paths equal ids with a leading slash", () => {
@@ -15,9 +15,9 @@ describe("navigation registry", () => {
     for (const i of NAV_ITEMS) expect(i.path).toBe(`/${i.id}`);
   });
 
-  it("lists the nine screens of the contract plus the optional local-load screen", () => {
+  it("lists the nine screens of the contract, the optional local-load screen and Pedidos (feature 022)", () => {
     expect(NAV_ITEMS.map((i) => i.id).sort()).toEqual(
-      ["administracion", "calidad", "carga-local", "configuracion", "costes", "escenarios", "importaciones", "panel", "propuestas", "proveedores"].sort(),
+      ["administracion", "calidad", "carga-local", "configuracion", "costes", "escenarios", "importaciones", "panel", "pedidos", "propuestas", "proveedores"].sort(),
     );
   });
 

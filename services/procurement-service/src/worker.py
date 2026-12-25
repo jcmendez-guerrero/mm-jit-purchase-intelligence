@@ -26,6 +26,7 @@ from mmi_common.outbox import relay_once
 from mmi_common.servicetoken import service_token
 from mmi_common.workerloop import run as run_loop
 from proposals.publisher import SUBSCRIPTIONS, BlobWriter
+from special_orders.retention import delete_expired
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
@@ -56,6 +57,11 @@ def run_once(engine: Engine, bus, blobs, receipts: ReceiptSource | None, writer:
             receipt_stats = sync_receipts(conn, receipts, writer=writer, lots=lots, pvp=pvp)
     with engine.begin() as conn:
         sent = relay_once(conn, outbox, bus, SUBSCRIPTIONS)
+    try:
+        with engine.begin() as conn:                            # feature 022: customer data 5 years after the order closed
+            delete_expired(conn, datetime.now(UTC))
+    except Exception:
+        log.exception("special-order retention step failed; events were relayed")
     fx_status = None
     if rates is not None:                                       # MMI-6: about once a day, after the relay and never fatal (FR-043)
         try:
