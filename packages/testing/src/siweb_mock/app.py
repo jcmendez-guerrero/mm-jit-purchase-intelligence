@@ -98,7 +98,7 @@ def create_app(data: Dataset | None = None, config: MockConfig | None = None) ->
         lv = levels(v, prods)
         p = prods.get(v["product_id"], {})
         on_hand, reserved, allocated = (sum(x[k] for x in lv) for k in ("on_hand", "reserved", "allocated"))
-        return {**v, "is_infinite_stock": bool(v.get("is_infinite_stock")), "product_name": p.get("name"), "category": v.get("category") or p.get("category"),
+        return {"is_active": True, **v, "is_infinite_stock": bool(v.get("is_infinite_stock")), "product_name": p.get("name"), "category": v.get("category") or p.get("category"),
                 "total_on_hand": on_hand, "total_reserved": reserved, "total_allocated": allocated, "total_available": on_hand - reserved - allocated}
 
     def find_variant(vid: int) -> dict[str, Any] | None:

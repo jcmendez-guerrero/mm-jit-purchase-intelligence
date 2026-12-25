@@ -37,7 +37,7 @@ def load_series(conn: Connection, through_day: date | None = None) -> list[Serie
     for r in conn.execute(select(stock_history.c.variant_id, stock_history.c.day, stock_history.c.censored, stock_history.c.reconciled_ok)
                           .where(stock_history.c.warehouse_id == ALL_WAREHOUSES)).all():
         hist[r.variant_id][r.day] = (bool(r.censored), bool(r.reconciled_ok))
-    info = {r.external_id: r for r in conn.execute(select(variants.c.external_id, variants.c.product_id, variants.c.price)
+    info = {r.external_id: r for r in conn.execute(select(variants.c.external_id, variants.c.product_id, variants.c.price, variants.c.status)
                                                    .where(variants.c.is_service.is_(False))).all()}
     status = {r.external_id: r.status for r in conn.execute(select(products.c.external_id, products.c.status)).all()}
     pending = set(conn.execute(select(stock_movements.c.variant_id).where(stock_movements.c.quarantined).distinct()).scalars())
@@ -54,7 +54,7 @@ def load_series(conn: Connection, through_day: date | None = None) -> list[Serie
         out.append(SeriesInput(
             variant_id=vid, days=days, demand=[demand[vid].get(d, 0) for d in days], censored=[per_day.get(d, (False, True))[0] or d in dropped.get(vid, ()) for d in days],
             price=Decimal(str(v.price)) if v is not None and v.price is not None else Decimal(0),
-            product_discontinued=bool(v and status.get(v.product_id) == "discontinued"),
+            product_discontinued=bool(v and (v.status != "active" or status.get(v.product_id) == "discontinued")),
             history_reconciled=all(ok for _, ok in per_day.values()), pending_review=vid in pending))
     return sorted(out, key=lambda s: s.variant_id)
 

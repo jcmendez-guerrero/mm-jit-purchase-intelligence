@@ -12,6 +12,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     Column,
+    ColumnElement,
     Date,
     DateTime,
     ForeignKey,
@@ -23,6 +24,7 @@ from sqlalchemy import (
     Table,
     UniqueConstraint,
     false,
+    select,
 )
 
 metadata = MetaData()
@@ -62,6 +64,9 @@ variants = Table(
     Column("is_service", Boolean, nullable=False, server_default=false()),  # MMI 004: services are shown but never enter stock, demand, forecasts or risks
     Column("erp_vat_rate", Numeric(5, 2)),                           # feature 022: last rate the ERP sent for this variant
     Column("is_infinite_stock", Boolean, nullable=False, server_default=false()),  # feature 022: no snapshot; out of stock export, risks and coverage
+    Column("status", String(12), nullable=False, server_default="active"),   # active / inactive (the ERP says so) / discontinued (no longer listed)
+    Column("missed_syncs", Integer, nullable=False, server_default="0"),
+    Column("erp_cost_vat_rate", Numeric(5, 2)),                      # feature 022 (FR-012): purchase tax rate the ERP sent last; informative
 )
 stock_snapshots = Table(
     "stock_snapshots", metadata,
@@ -91,7 +96,7 @@ stock_movements = Table(
     Column("variant_id", Integer, nullable=False),
     Column("warehouse_id", Integer, nullable=False),
     Column("quantity", Integer, nullable=False),
-    Column("movement_type", String(10)),
+    Column("movement_type", String(40)),
     Column("reason", String(40), nullable=False),
     Column("reference_type", String(40)),
     Column("reference_id", String(60)),                               # text in the ERP (feature 022), stored unchanged
@@ -131,6 +136,14 @@ sync_issues = Table(                                                   # feature
     Column("resolved_at", DateTime(timezone=True)),
     Index("ix_sync_issues_open", "resolved_at", "confirmed_at"),
 )
+
+
+def is_sold() -> ColumnElement[bool]:
+    """Variants that are still bought and sold: no stock-out risk, export or proposal for the others, whose last stock may be 0 for ever."""
+    gone = select(products.c.external_id).where(products.c.status == "discontinued")
+    return (variants.c.status == "active") & (variants.c.product_id.is_(None) | variants.c.product_id.not_in(gone))
+
+
 outbox = outbox_table(metadata)
 inbox = inbox_table(metadata)
 sync_applied = applied_table(metadata)                                # feature 022: a late event never replaces newer data

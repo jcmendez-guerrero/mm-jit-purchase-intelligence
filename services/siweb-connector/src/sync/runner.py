@@ -18,7 +18,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from client.reader import AuthExpiredError, BudgetExhaustedError, ReaderClient, ShapeError, SiwebError, siweb_total
-from contract.shapes import BLOCK, judge, keep, whole
+from contract.shapes import BLOCK, Judge, keep, whole
 from db.tables import import_errors, raw_payload_index, sync_checkpoints, sync_runs
 from mapping.normalise import strip_sensitive
 from mapping.quality import check_movement
@@ -63,6 +63,14 @@ def _aware(dt: datetime | None) -> datetime | None:
     return None if dt is None else (dt if dt.tzinfo else dt.replace(tzinfo=UTC))
 
 
+def _readable(created_at: str) -> bool:
+    try:
+        parse_siweb_timestamp(created_at)
+    except ValueError:
+        return False
+    return True
+
+
 @dataclass
 class MovementSync:
     reader: ReaderClient
@@ -104,7 +112,8 @@ class MovementSync:
         no_list = False
         without_id = 0
         page = next_page
-        new_pages: list[list[Any]] = []                   # new rows per page, judged in blocks before anything is stored (R9)
+        new_rows: list[Any] = []
+        judge = Judge(MOVEMENTS)                          # new rows are judged in blocks before anything is stored (R9)
         try:
             for page, body, rows in self.reader.pages(MOVEMENTS_PATH, params, self.page_size, next_page):
                 total = siweb_total(body) if total is None else total
@@ -121,9 +130,12 @@ class MovementSync:
                     else:
                         without_id += 1
                     fresh.append(raw)
-                new_pages.append(fresh)
+                new_rows += fresh
+                if judge.add(fresh):                      # the ERP changed: ask for nothing more
+                    break
                 next_page = page + 1
-            finished_pages = True
+            else:
+                finished_pages = True
         except BudgetExhaustedError:
             pass
         except ShapeError:
@@ -131,8 +143,7 @@ class MovementSync:
         except (AuthExpiredError, SiwebError) as exc:
             failure = exc
 
-        verdict = judge(MOVEMENTS, new_pages)
-        new_rows = [r for p in new_pages for r in p]
+        verdict = judge.verdict()
         bad = set(verdict.bad)
         few = bool(new_rows) and len(new_rows) < BLOCK and len(bad) == len(new_rows)
         for n, raw in enumerate(new_rows):
@@ -197,10 +208,13 @@ class MovementSync:
     @staticmethod
     def _newest(cursor: dict[str, Any] | None, records: list[dict[str, Any]]) -> dict[str, Any]:
         """Newest movement seen across every night of a backfill (the checkpoint must not take only the last batch)."""
-        best = {"max_id": (cursor or {}).get("max_id"), "max_created_at": (cursor or {}).get("max_created_at")}
+        best = {k: (cursor or {}).get(k) for k in ("max_id", "max_created_at", "max_created_id")}
         for r in records:
-            if best["max_id"] is None or int(r["id"]) > best["max_id"]:
-                best = {"max_id": int(r["id"]), "max_created_at": r["created_at"]}
+            rid = int(r["id"])
+            if best["max_id"] is None or rid > best["max_id"]:
+                best["max_id"] = rid
+            if (best["max_created_id"] is None or rid > best["max_created_id"]) and _readable(r["created_at"]):   # else a review case, not a position
+                best["max_created_at"], best["max_created_id"] = r["created_at"], rid
         return best
 
     @staticmethod
@@ -220,7 +234,9 @@ class MovementSync:
             values = {"backfill_cursor": None}
             max_id = cursor.get("max_id")
             if max_id is not None and (last_id is None or max_id > last_id):
-                values.update(last_movement_id=max_id, last_created_at=parse_siweb_timestamp(cursor["max_created_at"]).utc)
+                values["last_movement_id"] = max_id
+                if cursor.get("max_created_at"):               # none readable: the stored date stays
+                    values["last_created_at"] = parse_siweb_timestamp(cursor["max_created_at"]).utc
         else:
             values = {"backfill_cursor": cursor}
         if exists:

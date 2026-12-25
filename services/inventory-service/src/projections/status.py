@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from db.tables import sync_issues, sync_status
+from db.tables import sync_issues, sync_status, variants
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.engine import Connection
 
+from projections.apply import NO_STOCK_FIGURE
 from projections.issues import open_issue, resolve
 
 STATUS_COLUMNS = ("state", "reason", "processed", "expected", "stored", "known", "in_review", "first_load_done")
@@ -32,7 +33,10 @@ def apply_status(conn: Connection, doc: dict[str, Any]) -> bool:
         conn.execute(insert(sync_status).values(kind=k["kind"], last_run_at=run_at,
                                                 last_success_at=_ts(k["last_success_at"]) or (before.last_success_at if before else None),
                                                 cycle_started_at=_ts(k["cycle_started_at"]), **values))
+    services = set(conn.execute(select(variants.c.external_id).where(variants.c.is_service)).scalars())
     for i in doc["issues"]:                       # first, so an issue seen in this run is never closed by its own cycle
+        if i["code"] in NO_STOCK_FIGURE and i.get("variant_id") in services:
+            continue                              # the connector cannot tell a service from the stock detail
         open_issue(conn, i["kind"], i["entity"], i["external_id"], i["code"], i.get("variant_id"), at=run_at)
     for k in doc["kinds"]:                        # a complete cycle that started after an issue was last seen: the item is fine or gone
         cycle = _ts(k["cycle_started_at"])

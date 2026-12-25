@@ -154,7 +154,7 @@ The existing data status screen shows, for each kind of data, when it was last c
 - **FR-016**: System MUST discard supplier tax identifiers and free-text notes before storage, keeping only a "has note" mark.
 - **FR-017**: System MUST NOT collect the contact directory, customers, invoices, tickets, employees, time tracking or accounting data.
 - **FR-018**: System MUST stay within its agreed share of the ERP's documented limit (at most 500 of 1,000 requests per hour, for reads and any future writes together) and MUST NOT request the same detail twice in one cycle.
-- **FR-019**: When the allowance is short, System MUST collect in this order: catalogue and stock totals, movements, stock detail, suppliers.
+- **FR-019**: When the allowance is short, System MUST collect in this order: catalogue and stock totals, movements, stock detail, suppliers. Once started, stock detail and suppliers take turns, one complete pass each, so that both meet SC-006.
 
 #### Verification and visibility
 

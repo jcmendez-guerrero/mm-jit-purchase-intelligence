@@ -41,7 +41,7 @@ def _expected(kind: str, name: str) -> str:
 def _shared(kind: str, rows: list[Any]) -> list[dict[str, str]]:
     common = set.intersection(*(set(problems(kind, r)) for r in rows)) if rows else set()
     out = []
-    for code in sorted(c for c in common if not c.startswith("stock_levels.")):
+    for code in sorted(c for c in common if not c.startswith(("stock_levels.", "size:"))):
         problem, _, field = code.partition(":")
         if problem == "not_an_object":
             out.append({"field": "*", "problem": problem, "expected": "object", "found": _type_name(rows[0])})

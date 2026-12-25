@@ -81,10 +81,13 @@ export const ProductDetail: React.FC<Props> = ({ sku: skuKey, onClose }) => {
         <>
           {d.variant.is_infinite_stock && <p>{t("dashboard.sku.stock_unlimited")}</p>}
           {d.stock && <p>{t("dashboard.detail.stock", { on_hand: d.stock.on_hand, available: d.stock.available, reserved: d.stock.reserved })}</p>}
+          {!d.segment && (
+            <p>{t("dashboard.detail.no_forecast", { reason: t(`dashboard.detail.no_forecast.${d.variant.is_infinite_stock ? "unlimited" : d.history.length === 0 ? "no_movements" : "not_classified"}`) })}</p>
+          )}
           {d.segment && (
             <>
-              <p>{t("dashboard.detail.segment", { abc: d.segment.abc, xyz: d.segment.xyz, pattern: d.segment.pattern })}</p>
-              <p>{d.segment.forecast_eligible ? t("dashboard.detail.eligible") : t("dashboard.detail.not_eligible", { reasons: d.segment.reasons.join(", ") })}</p>
+              <p>{t("dashboard.detail.segment", { abc: d.segment.abc, xyz: d.segment.xyz, pattern: t(`quality.pattern.${d.segment.pattern}`, { defaultValue: d.segment.pattern }) })}</p>
+              <p>{d.segment.forecast_eligible ? t("dashboard.detail.eligible") : t("dashboard.detail.not_eligible", { reasons: d.segment.reasons.map((r) => t(`quality.explain.reason.${r}`, { defaultValue: r })).join("; ") })}</p>
               {estimateBased && <p role="note"><StatusBadge domain="tag" code="estimate" label={t("dashboard.detail.estimate_based")} /></p>}
             </>
           )}

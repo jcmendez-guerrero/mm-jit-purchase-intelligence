@@ -12,7 +12,7 @@ from sqlalchemy.engine import Connection
 
 def name_key(name: str) -> str:
     stripped = "".join(c for c in unicodedata.normalize("NFKD", name or "") if not unicodedata.combining(c))
-    return " ".join("".join(ch for ch in stripped.lower() if ch not in ".,").split())
+    return " ".join("".join(ch for ch in stripped.lower() if ch not in ".,").split())[:200]      # folding can lengthen a name; the column holds 200
 
 
 def find_by_name(conn: Connection, name: str, *, exclude_id: str | None = None, active_only: bool = True) -> list[str]:

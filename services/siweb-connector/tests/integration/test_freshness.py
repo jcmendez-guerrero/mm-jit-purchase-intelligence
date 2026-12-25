@@ -71,9 +71,15 @@ def last_success(eng, kind):
     return max((r if r.tzinfo else r.replace(tzinfo=UTC) for r in rows), default=None)
 
 
-def test_eight_nights_keep_every_kind_fresh_and_reread_each_detail_within_a_week(simulation):
+@pytest.mark.parametrize("per_hour", [PER_HOUR, 41])          # 41: about one night for all the details, so the two per-item kinds compete
+def test_eight_nights_keep_every_kind_fresh_and_reread_each_detail_within_a_week(simulation, monkeypatch, per_hour):
     eng, clock, reads, data = simulation
-    for night in range(NIGHTS):
+    nights = NIGHTS if per_hour == PER_HOUR else 12
+    if per_hour != PER_HOUR:
+        monkeypatch.setenv("MMI_SIWEB_REQUESTS_PER_HOUR", "2000")               # the first load is over after one night
+    for night in range(nights):
+        if night == 1:
+            monkeypatch.setenv("MMI_SIWEB_REQUESTS_PER_HOUR", str(per_hour))
         day = FIRST_NIGHT + timedelta(days=night)
         for hour in HOURLY:
             clock.now = datetime.combine(day - timedelta(days=1) if hour == 23 else day, datetime.min.time(), UTC).replace(hour=hour)
@@ -90,13 +96,16 @@ def test_eight_nights_keep_every_kind_fresh_and_reread_each_detail_within_a_week
         assert frozen == (day - timedelta(days=1)).isoformat()             # movements reach the end of the previous day
 
     end = clock.now
-    details = {}
+    details, links = {}, {}
     for at, url in reads:
         path = url.split("?")[0]
         if "/inventory/variants/" in path and path.rstrip("/").split("/")[-1].isdigit():
             details.setdefault(int(path.rstrip("/").split("/")[-1]), []).append(at)
+        if path.endswith("/suppliers"):
+            links.setdefault(int(path.split("/")[-2]), []).append(at)
     assert set(details) == {v["id"] for v in data.variants}
-    for vid, times in details.items():
+    assert set(links) == {p["id"] for p in data.products if p["status"] == "active"}
+    for vid, times in [*details.items(), *links.items()]:
         times = sorted(times)
         gaps = [b - a for a, b in itertools.pairwise(times)]
         assert all(g <= timedelta(days=7) for g in gaps) and end - times[-1] <= timedelta(days=7), vid

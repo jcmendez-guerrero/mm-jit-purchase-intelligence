@@ -119,7 +119,8 @@ def variant_scope(conn: Connection, f: Filters, local: bool = False) -> set[int]
 
 
 def _variant_scope(conn: Connection, f: Filters, local: bool = False) -> set[int]:
-    ids = {r.external_id for r in conn.execute(select(variants.c.external_id).where(variants.c.is_service.is_(False), variants.c.is_infinite_stock.is_(False))).all()}   # services and unlimited stock: no stock to measure
+    ids = {r.external_id for r in conn.execute(select(variants.c.external_id).where(variants.c.is_service.is_(False), variants.c.is_infinite_stock.is_(False),   # no stock to measure
+                                                                                    variants.c.status != "discontinued")).all()}   # nor when the ERP no longer lists it
     if local:
         ids = {i for i in ids if i >= LOCAL_ID_BASE}                        # the local-export view of the portfolio (feature 018): only locally loaded products, never ERP ones
     elif data_origin(conn)[0] == "erp_sync":

@@ -25,7 +25,7 @@ from allowlist.allowlist import Allowlist
 from client.reader import AuthExpiredError, ReaderClient
 from client.token import provider_from_env
 from contract.check import accept, blocked_kinds, run_check
-from db.tables import outbox, sync_runs
+from db.tables import outbox, sync_checkpoints, sync_runs
 from mixing_guard import LocalDataPresentError, assert_no_local_data, is_local_mock
 from mmi_common.blobs import RAW_CONTAINER
 from mmi_common.busfactory import bus_from_env
@@ -34,7 +34,7 @@ from mmi_common.outbox import relay_once
 from mmi_common.time import get_correlation_id, set_correlation_id
 from outbox.publisher import SUBSCRIPTIONS, publish_status
 from ratelimit.bucket import NightWindow, SlidingAllowance
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, select
 from storage.blob import AzureBlobStore, BlobStore, LocalBlobStore
 from storage.purge import purge_expired
 from sync.per_item import PerItemSync
@@ -79,6 +79,18 @@ def done_tonight(engine, now: datetime) -> set[str]:  # type: ignore[no-untyped-
     return {r.kind for r in rows if r.finished_at is not None and (r.finished_at if r.finished_at.tzinfo else r.finished_at.replace(tzinfo=UTC)) >= since}
 
 
+def suppliers_first(engine) -> bool:  # type: ignore[no-untyped-def]
+    """Stock detail and supplier lists take turns, one whole cycle each (SC-006): a new ``lots`` cycle waits for the supplier cycle that is
+    unfinished, or due because the last ``lots`` cycle ended after the last supplier one."""
+    with engine.connect() as conn:
+        open_ = {r.kind for r in conn.execute(select(sync_checkpoints)).all() if r.backfill_cursor}
+        last = {k: conn.execute(select(func.max(sync_runs.c.finished_at)).where(sync_runs.c.kind == k, sync_runs.c.status == "committed")).scalar()
+                for k in ("lots", "supplier_costs")}
+    if "lots" in open_ or "supplier_costs" in open_:
+        return "lots" not in open_
+    return last["lots"] is not None and (last["supplier_costs"] is None or last["supplier_costs"] < last["lots"])
+
+
 def build_reader(base: str, engine, wait_for_budget: bool) -> tuple[ReaderClient, Allowlist]:  # type: ignore[no-untyped-def]
     host = urlsplit(base)
     allowlist = Allowlist(host.hostname or "", allow_http=host.scheme == "http" and bool(os.environ.get("MMI_ALLOW_HTTP")))
@@ -117,11 +129,20 @@ def run(kinds: list[str], enforce_window: bool = True, bus=None, now: datetime |
     code = 0
     issues: list[dict] = []
     reasons: dict[str, str] = {}
+    suppliers_open = False                                 # its cycle is still unfinished after this run's turn
     skip = done_tonight(engine, now) if window_applies else set()
     blocked = set() if is_local_mock(base) else blocked_kinds(engine, kinds)   # feature 022: the real ERP needs a passing check
-    for kind in sorted(set(kinds), key=KINDS.index):        # FR-019: catalogue and totals, movements, stock detail, suppliers
+    order = sorted(set(kinds), key=KINDS.index)            # FR-019: catalogue and totals, movements, stock detail, suppliers
+    turn = {"lots", "supplier_costs"} <= set(order) and suppliers_first(engine)
+    if turn:
+        order.remove("supplier_costs")
+        order.insert(order.index("lots"), "supplier_costs")
+    for kind in order:
         if kind in skip and kind != "purge":
             log.info("SYNC_SKIPPED kind=%s complete tonight", kind)
+            continue
+        if kind == "lots" and turn and suppliers_open:
+            log.info("SYNC_WAITING kind=lots the supplier cycle goes first")
             continue
         if kind in blocked:
             log.error("SYNC_BLOCKED kind=%s", kind)
@@ -140,6 +161,7 @@ def run(kinds: list[str], enforce_window: bool = True, bus=None, now: datetime |
             else:
                 result = SnapshotSync(reader, engine, store, kind).run()
             issues += result.issues
+            suppliers_open = suppliers_open or (kind == "supplier_costs" and result.status == "partial")
             log.info("sync %s: %s fetched=%s stored=%s errors=%s reconciled=%s requests=%s", kind, result.status,
                      result.fetched, result.stored, result.errors, result.reconciled, result.requests_used)
             if result.status == "failed":

@@ -36,7 +36,7 @@
 - **Inventory**: `products.vat_rate` in inventory has never had a buyer input; the buyer's rate lives only in procurement. The column therefore holds the ERP rate only: set when all variants agree, unchanged when the ERP sends none or the variants disagree, and its comment says so. The buyer's-value rule is applied in procurement alone, and the inventory indicator for a missing rate keeps its meaning (no ERP rate).
 - **Decision**: The `lots` payload gains a `variant_details` list (variant, product, SKU, name, both tax rates). Procurement, which already receives this event and ignores it, upserts `product_refs` from it. The selling tax rate fills `vat_rate` when `vat_source` is not `buyer`. A difference from a buyer rate, or between variants of one product, opens a review item; with conflicting ERP rates the product-level lookup returns no rate. `erp_supplier_links` gains `supplier_reference` and `is_preferred`.
 - **Removed links**: the `supplier_costs` payload lists the products read, so a supplier missing from a successful answer is marked as removed and sent to review. Its costs stay; a person decides.
-- **Rationale**: The recargo table is keyed by the product's VAT rate. Using the existing event avoids a new service call. It also fills `product_refs` before the first proposal, which today is the only thing that fills it.
+- **Rationale**: The recargo table is keyed by the product's VAT rate. Using the existing event avoids a new service call. It also fills `product_refs` before the first proposal, which today is the only thing that fills it. The purchase tax rate is kept in inventory (`variants.erp_cost_vat_rate`) for reference: costs are computed with the selling rate, which is the key of the recargo table.
 - **Order**: details are collected before supplier costs, so the net cost is usually known on first import. A cost stored without a rate gets a new version once the rate is known.
 - **Alternatives considered**: sending the rate through the stock export (arrives only when a proposal is generated).
 
@@ -65,13 +65,14 @@
   5. Per-item kinds read their list once per cycle and keep the identifiers in the checkpoint. Today every run lists the whole catalogue again.
   6. The share of 500 covers reads and writes. The cost writer is switched off and has no hourly limit of its own. Before it is switched on, it must enforce 50 requests per hour, and the connector goes down to 450 (`MMI_SIWEB_REQUESTS_PER_HOUR`). Two fixed limits need no table shared between services.
 - **Capacity**: up to 5 × 500 = 2,500 requests per night, 17,500 per week. SC-006 holds while `variants + products + variant list pages + product list pages + 7 × nightly pages` stays below that. The nightly pages are those of warehouses, products, variants and new movements; the two separate lists are read once per cycle by stock detail and supplier costs. The check command reports both totals, so the owner can confirm it before the first load.
+- **Turns**: stock detail and supplier lists each need several nights in a large catalogue. They take turns, one complete cycle each: a new `lots` cycle waits while a supplier cycle is unfinished or due. Otherwise `lots` would start again every night and use the allowance first. A supplier cycle that fails does not hold `lots` back.
 - **Cost**: at most about 100 minutes per night on 0.5 vCPU, inside the existing job caps. `test_cost_guardrails.py` must still pass.
 - **Alternatives considered**: one long paced run (pays for hours of waiting, and the job limit is one hour); a higher share (needs the other application's agreement, V6).
 
 ## R9. Detecting a mismatch with the documentation
 
 - **Decision**: One table of expected fields per kind in the connector (`contract/shapes.py`), used by both the check command and every collection.
-  - **Block**: rows are judged in blocks of at least 20. A page with 20 rows or more is one block; shorter pages and single details are joined, within the run, until they reach 20. Nothing of a block is stored before it is judged.
+  - **Block**: rows are judged in blocks of at least 20. A page with 20 rows or more is one block; shorter pages and single details are joined, within the run, until they reach 20. Nothing of a block is stored before it is judged. The kind stops asking at the first changed block, so the others keep their allowance.
   - **Drift** (stop the kind): a required field is absent, or has the wrong type, in every row of a block.
   - **Bad record** (review list): the problem affects only some rows, or the last block has fewer than 20.
   - **Complete lists** (warehouses, products, variants): a list with no usable row at all is drift whatever its size. There is nothing to store, and announcing it could mark products as discontinued.

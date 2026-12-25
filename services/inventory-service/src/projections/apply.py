@@ -27,6 +27,7 @@ from sqlalchemy.engine import Connection
 from projections.issues import open_issue, resolve, resolve_item
 
 TOMBSTONE_AFTER_DEFAULT = 3
+NO_STOCK_FIGURE = ("missing_stock", "unusable_stock_detail")    # not a problem for a service: it has no stock
 NOT_FOR_INVENTORY = frozenset({"supplier_costs"})   # consumed by procurement-service
 CHUNK = 500
 
@@ -43,6 +44,7 @@ def apply_payload(conn: Connection, doc: dict[str, Any], snapshot_date: date, to
     if kind == "products":
         return _products(conn, doc, at, tombstone_after)
     if kind == "variants":
+        _tombstone_variants(conn, doc, at, tombstone_after)
         return _variants(conn, _not_older(conn, kind, records, at), snapshot_date)
     if kind == "lots":
         _vat_from_details(conn, doc.get("variant_details") or [], at)
@@ -106,6 +108,9 @@ def _products(conn: Connection, doc: dict[str, Any], at: datetime, tombstone_aft
             conn.execute(update(products).where(products.c.external_id == pid).values(**{k: v for k, v in row.items() if k != "external_id"}))
         if "product_type" in row:                            # services are marked on the product, whichever of product or variant arrives first
             conn.execute(update(variants).where(variants.c.product_id == pid).values(is_service=row["product_type"] == "service"))
+            if row["product_type"] == "service":
+                resolve(conn, sync_issues.c.code.in_(NO_STOCK_FIGURE),
+                        sync_issues.c.variant_id.in_(select(variants.c.external_id).where(variants.c.product_id == pid)))
     # only a complete, reconciled list can prove a product is gone; a short list, or one with rows nobody can identify, never tombstones
     if doc.get("reconciled") and not doc.get("rows_without_id"):
         gone = [r for r in conn.execute(select(products.c.external_id, products.c.missed_syncs).where(products.c.status == "active")).all()
@@ -122,6 +127,28 @@ def _products(conn: Connection, doc: dict[str, Any], at: datetime, tombstone_aft
                 resolve(conn, sync_issues.c.variant_id.in_(vids))
                 resolve(conn, sync_issues.c.entity == "product", sync_issues.c.external_id == str(row.external_id))
     return len(records)
+
+
+def _tombstone_variants(conn: Connection, doc: dict[str, Any], at: datetime, tombstone_after: int) -> None:
+    """As for products: a variant missing from several complete lists is no longer in the ERP. Listed ones are set by ``_variants``."""
+    in_review = {int(i) for i in doc.get("ids_in_review") or ()}
+    if seen := claim_newer(conn, sync_applied, "variants", in_review, at):          # listed, so its count starts again; its last state stays
+        conn.execute(update(variants).where(variants.c.external_id.in_(seen)).values(missed_syncs=0))
+        conn.execute(update(variants).where(variants.c.external_id.in_(seen), variants.c.status == "discontinued").values(status="active"))
+    if not doc.get("reconciled") or doc.get("rows_without_id"):
+        return
+    listed = {int(r["id"]) for r in doc.get("records", [])} | in_review
+    gone = [r for r in conn.execute(select(variants.c.external_id, variants.c.missed_syncs).where(variants.c.status != "discontinued")).all()
+            if r.external_id not in listed]
+    fresh = claim_newer(conn, sync_applied, "variants", [r.external_id for r in gone], at)
+    for row in gone:
+        if row.external_id not in fresh:
+            continue
+        missed = row.missed_syncs + 1
+        conn.execute(update(variants).where(variants.c.external_id == row.external_id).values(
+            missed_syncs=missed, **({"status": "discontinued"} if missed >= tombstone_after else {})))
+        if missed >= tombstone_after:
+            resolve(conn, sync_issues.c.variant_id == row.external_id, sync_issues.c.entity != "movement")
 
 
 def _variants(conn: Connection, records: list[dict[str, Any]], snapshot_date: date) -> int:
@@ -142,7 +169,7 @@ def _variants(conn: Connection, records: list[dict[str, Any]], snapshot_date: da
                "price": Money.from_cents(str(r["price_cents"])).amount if r.get("price_cents") is not None else None,
                "price_confirmed_at": datetime.now(UTC) if r.get("price_cents") is not None else None,   # a sync that carries the price re-confirms it
                "is_service": ptype == "service" if ptype is not None else bool(r.get("is_service", False)),
-               "is_infinite_stock": unlimited}
+               "is_infinite_stock": unlimited, "status": "inactive" if r.get("is_active") is False else "active", "missed_syncs": 0}
         row.update({k: r[k] for k in ("pack_size", "uom") if r.get(k) is not None})   # never overwritten by an absent value
         _upsert(conn, variants, "external_id", row)
         if unlimited:                                                     # no stock to measure: no snapshot, out of export and risks
@@ -150,6 +177,10 @@ def _variants(conn: Connection, records: list[dict[str, Any]], snapshot_date: da
             resolve_item(conn, "lots", vid, ["stock_mismatch"])
             continue
         total = r.get("total_on_hand")
+        if row["is_service"]:
+            resolve(conn, sync_issues.c.variant_id == vid, sync_issues.c.code.in_(NO_STOCK_FIGURE))
+            if total is None:
+                continue
         if total is None:                                                 # unknown is not zero: no snapshot, and flagged
             open_issue(conn, "variants", "variant", vid, "missing_stock", vid)
             continue
@@ -174,9 +205,12 @@ def _variants(conn: Connection, records: list[dict[str, Any]], snapshot_date: da
 def _vat_from_details(conn: Connection, details: list[dict[str, Any]], at: datetime) -> None:
     """The ERP selling tax rate becomes the product's rate when all its variants with a rate agree, also those of earlier batches;
     otherwise the stored rate stays. A variant sent without a rate keeps its last one."""
-    fresh = claim_newer(conn, sync_applied, "tax_rates", [int(d["variant_id"]) for d in details if _vat(d.get("price_tax_rate")) is not None], at)
+    fresh = claim_newer(conn, sync_applied, "tax_rates", [int(d["variant_id"]) for d in details
+                                                          if _vat(d.get("price_tax_rate")) is not None or _vat(d.get("cost_tax_rate")) is not None], at)
     rates: dict[int, dict[int, Decimal]] = {}
     for d in details:
+        if (cost_rate := _vat(d.get("cost_tax_rate"))) is not None and int(d["variant_id"]) in fresh:
+            conn.execute(update(variants).where(variants.c.external_id == int(d["variant_id"])).values(erp_cost_vat_rate=cost_rate))
         rate = _vat(d.get("price_tax_rate"))
         if d.get("product_id") is not None and rate is not None and int(d["variant_id"]) in fresh:
             rates.setdefault(int(d["product_id"]), {})[int(d["variant_id"])] = rate
@@ -276,7 +310,8 @@ def _lots(conn: Connection, records: list[dict[str, Any]], snapshot_date: date) 
         else:
             resolve_item(conn, "lots", vid, ["negative_stock"])
         _compare_with_total(conn, vid, total)
-    _warehouse_snapshots(conn, by_variant, snapshot_date)
+    unlimited = set(conn.execute(select(variants.c.external_id).where(variants.c.is_infinite_stock)).scalars())       # no stock to measure
+    _warehouse_snapshots(conn, {vid: [] if vid in unlimited else x for vid, x in by_variant.items()}, snapshot_date)
     return len(rows)
 
 

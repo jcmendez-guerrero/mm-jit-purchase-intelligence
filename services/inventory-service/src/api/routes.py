@@ -15,6 +15,7 @@ from db.tables import (
     ALL_WAREHOUSES,
     demand_observations,
     flow_series,
+    is_sold,
     product_segments,
     products,
     stock_history,
@@ -196,7 +197,7 @@ def build_router(app: FastAPI, history_days: int = 90) -> APIRouter:
             lots.setdefault(r.variant_id, []).append({"warehouse_id": r.warehouse_id, "batch_number": r.batch_number, "quantity": r.quantity,
                                                       "expiry_date": r.expiry_date.isoformat() if r.expiry_date else None})
         out = []
-        for v in conn.execute(select(variants).where(variants.c.is_service.is_(False), variants.c.is_infinite_stock.is_(False))
+        for v in conn.execute(select(variants).where(variants.c.is_service.is_(False), variants.c.is_infinite_stock.is_(False), is_sold())
                               .order_by(variants.c.external_id)).all():
             seg, snap = segs.get(v.external_id), snaps.get(v.external_id)
             if snap is None:                                   # never measured: left out, never reported as 0

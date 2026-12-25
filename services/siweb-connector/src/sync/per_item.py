@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from client.reader import AuthExpiredError, BudgetExhaustedError, ReaderClient, ShapeError, SiwebError
-from contract.shapes import judge, keep, problems, whole
+from contract.shapes import Judge, keep, problems, whole
 from db.tables import raw_payload_index, sync_checkpoints, sync_runs
 from mapping.normalise import parse_expiry
 from mmi_common.time import get_correlation_id, set_correlation_id
@@ -107,16 +107,20 @@ class PerItemSync:
         ids: list[int] = [int(i) for i in cursor.get("ids") or []]           # listed once per cycle, kept in the checkpoint
         cycle_started = cursor.get("cycle_started_at") or now.isoformat()
         entity = "variant" if self.kind == "lots" else "product"
-        answers: list[list[Any]] = []                                       # each detail or supplier list, judged in blocks (R9)
+        judge = Judge(self.kind)                                            # each detail or supplier list, judged in blocks (R9)
+        unlisted = 0                                                        # list rows without a usable identifier
+        in_review: set[int] = set()
         try:
             if not ids:
                 listed = [r.get("id") if isinstance(r, dict) else None for _, _, rows in self.reader.pages(spec.list_path) for r in rows]
                 ids = sorted({i for i in listed if type(i) is int})
-                issues += [issue(self.kind, entity, None, "malformed_record") for i in listed if type(i) is not int]
+                unlisted = sum(type(i) is not int for i in listed)
+                issues += [issue(self.kind, entity, None, "malformed_record")] * unlisted
                 drift = not ids                                             # no usable identifier in the whole list
             todo = [i for i in ids if i > after]
             batch = todo[: self.max_items] if self.max_items else todo
             for item_id in batch:
+                known_issues = len(issues)
                 try:
                     data = self.reader.get(spec.item_path.format(id=item_id)).get("data")
                 except SiwebError as exc:
@@ -124,8 +128,10 @@ class PerItemSync:
                         raise
                     issues.append(issue(self.kind, entity, item_id, "detail_not_found", item_id if self.kind == "lots" else None))
                     processed.append(item_id)
+                    in_review.add(item_id)
                     continue
-                answers.append(data if self.kind != "lots" and isinstance(data, list) else [data])
+                if judge.add(data if self.kind != "lots" and isinstance(data, list) else [data]):
+                    break                                                    # the ERP changed: ask for nothing more
                 if self.kind == "lots":
                     recs, info, codes = lot_records(item_id, data if isinstance(data, dict) else {})
                     records += recs
@@ -142,6 +148,8 @@ class PerItemSync:
                     if not any(problems("supplier_costs", r) for r in data):   # a defective row may hide a supplier still listed
                         read_ok.append(item_id)
                 processed.append(item_id)
+                if len(issues) > known_issues:
+                    in_review.add(item_id)
             cycle_done = len(processed) == len(todo)
         except BudgetExhaustedError:
             pass                                                            # resume after the last completed item next night
@@ -151,20 +159,22 @@ class PerItemSync:
             failure = "token_rejected"
         except SiwebError:
             failure = "error"
-        drift = drift or bool(judge(self.kind, answers).drift)
+        drift = drift or bool(judge.drift)
         if drift:                                    # the ERP changed this kind: nothing of the run is stored, the position stays
-            records, details, read_ok, issues, processed, cycle_done = [], [], [], [], [], False
+            records, details, read_ok, issues, processed, cycle_done, unlisted = [], [], [], [], [], False, 0
+            in_review = set()
         total = len(ids) if ids else int(cursor.get("total", 0))
         status = "failed" if failure or drift else ("committed" if cycle_done else "partial")
         reconciled = cycle_done and done_before + len(processed) == total
-        res = RunResult(run_id, status, fetched=len(processed), stored=len(records), errors=len(issues), siweb_total=total, reconciled=reconciled,
+        errors = len(in_review) + unlisted                               # counts are items, not lots or links (FR-023)
+        res = RunResult(run_id, status, fetched=len(processed) + unlisted, stored=len(processed) - len(in_review), errors=errors, siweb_total=total, reconciled=reconciled,
                         requests_used=self.reader.requests_made - start_requests, record_ids=processed, issues=issues,
                         reason=failure or ("contract_drift" if drift else None))
         self.processed_ids = processed
         with self.engine.begin() as conn:
             conn.execute(insert(sync_runs).values(
-                id=run_id, kind=self.kind, status=status, started_at=now, finished_at=self.clock(), counts_fetched=len(processed), counts_stored=len(records),
-                counts_errors=len(issues), siweb_total=total, reconciled=reconciled, requests_used=res.requests_used,
+                id=run_id, kind=self.kind, status=status, started_at=now, finished_at=self.clock(), counts_fetched=res.fetched, counts_stored=res.stored,
+                counts_errors=res.errors, siweb_total=total, reconciled=reconciled, requests_used=res.requests_used,
                 cycle_started_at=datetime.fromisoformat(cycle_started), cycle_processed=done_before + len(processed)))
             MovementSync._record_issues(conn, run_id, [(i["entity"], i["external_id"], i["code"], "see code", True) for i in issues])
             if processed:

@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from client.reader import AuthExpiredError, BudgetExhaustedError, ReaderClient, ShapeError, siweb_total
-from contract.shapes import judge, keep, problems
+from client.reader import AuthExpiredError, BudgetExhaustedError, ReaderClient, ShapeError, SiwebError, siweb_total
+from contract.shapes import Judge, keep, problems
 from db.tables import raw_payload_index, sync_runs
 from mmi_common.time import get_correlation_id, set_correlation_id
 from outbox.publisher import publish_sync_completed
@@ -48,33 +48,37 @@ class SnapshotSync:
         issues: list[dict[str, Any]] = []
         entity = self.kind.rstrip("s")                           # warehouse, product, variant
         total: int | None = None
-        complete, auth_failed, no_list = False, False, False
-        pages: list[list[Any]] = []
+        complete, auth_failed, no_list, erp_error = False, False, False, False
+        judge = Judge(self.kind)
         try:
             for _, body, page in self.reader.pages(PATHS[self.kind]):
                 total = siweb_total(body) if total is None else total
-                pages.append(page)
+                if judge.add(page):                               # research R9: the ERP changed, ask for nothing more
+                    break
                 for r in page:
                     if problems(self.kind, r):                    # bad record: kept out, recorded with code and identifier only
                         issues.append(issue(self.kind, entity, r.get("id") if isinstance(r, dict) else None, "malformed_record",
                                             r.get("id") if entity == "variant" and isinstance(r, dict) and isinstance(r.get("id"), int) else None))
                         continue
                     rows.setdefault(int(r["id"]), r)
-            complete = True
+            else:
+                complete = True
         except BudgetExhaustedError:
             pass
         except AuthExpiredError:
             auth_failed = True
         except ShapeError:
             no_list = True
-        drift = no_list or judge(self.kind, pages, complete=complete).drift         # research R9: nothing of a changed answer is stored
-        if drift:
+        except SiwebError:
+            erp_error = True
+        drift = no_list or bool(judge.verdict(complete=complete).drift)               # nothing of a changed answer is stored
+        if drift or erp_error:                                    # after an error the next run reads the whole list again
             rows, issues, complete = {}, [], False
         reconciled = complete and (total is None or len(rows) + len(issues) == total)  # warehouses list reports no total
-        status = "failed" if auth_failed or drift else ("committed" if complete else "partial")
+        status = "failed" if auth_failed or drift or erp_error else ("committed" if complete else "partial")
         res = RunResult(run_id, status, fetched=len(rows) + len(issues), stored=len(rows), errors=len(issues), siweb_total=total, reconciled=reconciled,
                         requests_used=self.reader.requests_made - start_requests, record_ids=sorted(rows), issues=issues,
-                        reason="contract_drift" if drift else None)
+                        reason="contract_drift" if drift else ("error" if erp_error else None))
         with self.engine.begin() as conn:
             conn.execute(insert(sync_runs).values(
                 id=run_id, kind=self.kind, status=status, started_at=now, finished_at=self.clock(), counts_fetched=res.fetched,
