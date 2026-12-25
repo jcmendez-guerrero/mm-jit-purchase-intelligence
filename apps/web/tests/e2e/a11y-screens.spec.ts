@@ -133,3 +133,17 @@ test("SKU page", async ({ page }) => {
   await page.getByText("Existencias totales: 15").waitFor();
   await check(page);
 });
+
+test("special orders (feature 022)", async ({ page }) => {
+  await signIn(page, ["viewer", "buyer"]);
+  await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview())));
+  const order = { id: "o-1", version: 1, registered_by: "shop-1", registered_at: recent, date_needed: null, customer_ref: 501, customer_name: "Ana Sintética", customer_state: "active",
+    overdue: true, waiting_for_collection: false, days_waiting: 9, lines: [{ id: "l-1", sku: "SYN-1", product_name: "Pienso sintético", description: null, qty: 2, state: "pending", flags: [] }] };
+  await page.route("**/api/special-orders?*", (r) => r.fulfill(json({ orders: [order], total: 1, page: 1 })));
+  await page.route("**/api/special-orders", (r) => r.fulfill(json({ orders: [order], total: 1, page: 1 })));
+  await page.route("**/api/special-orders/attention", (r) => r.fulfill(json({ lines: [{ order_id: "o-1", line_id: "l-1", sku: "SYN-1", qty: 2, reason: "no_supplier_or_cost" }] })));
+  await page.goto("/");
+  await page.getByRole("navigation").getByRole("link", { name: "Pedidos", exact: true }).click();
+  await page.getByRole("heading", { name: "Pedidos que necesitan atención" }).waitFor();
+  await check(page);
+});

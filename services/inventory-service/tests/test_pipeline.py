@@ -1,14 +1,17 @@
 """T148 / T150 / T149: the pipeline after a sync, the inbound projection, lots, the export endpoints and the worker."""
 
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
+import jsonschema
 from conftest import auth
-from db.tables import inbound_lines, outbox, product_segments, stock_history, stock_lots
+from db.tables import inbound_lines, outbox, product_segments, products, stock_history, stock_lots
 from demand.publisher import SUBSCRIPTIONS, LocalBlobWriter
 from generator import generate
 from mmi_common.bus import POISON_SUFFIX
 from projections.consumer import consume_once
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from worker import run_once
 
 CID = "7d3b7c3e-1c0e-4f6a-9d58-0c7a1a2b3c4d"
@@ -102,6 +105,12 @@ def test_export_stock_and_receipts_endpoints(client, engine, bus, blobs, publish
     body = client.get("/export/stock", headers=auth()).json()
     v1 = next(v for v in body["variants"] if v["variant_id"] == 1)
     assert body["count"] == len(data.variants) and v1["on_hand"] == 5 and v1["lots"][0]["quantity"] == 3 and v1["segment"] is not None and v1["service_level"]
+    schema = json.loads((Path(__file__).resolve().parents[3] / "packages" / "contracts" / "dto" / "stock_export.v1.schema.json").read_text(encoding="utf-8"))
+    jsonschema.validate(body, schema, cls=jsonschema.Draft202012Validator)           # the registered contract is what the route answers
+    with engine.begin() as c:
+        c.execute(update(products).where(products.c.external_id == v1["product_id"]).values(status="discontinued"))
+    after = client.get("/export/stock", headers=auth()).json()["variants"]
+    assert {v["status"] for v in after if v["product_id"] == v1["product_id"]} == {"discontinued"} and any(v["status"] == "active" for v in after)
     r = client.get("/receipts?after_id=0&limit=50", headers=auth()).json()["receipts"]
     assert r and all(x["qty"] > 0 for x in r) and [x["movement_id"] for x in r] == sorted(x["movement_id"] for x in r)
     nxt = client.get(f"/receipts?after_id={r[-1]['movement_id']}&limit=50", headers=auth()).json()["receipts"]

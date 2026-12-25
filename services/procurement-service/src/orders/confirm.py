@@ -50,7 +50,7 @@ class ConfirmResult:
 def confirm_order(conn: Connection, proposal_id: str, supplier_id: str, lines: list[ConfirmLine], actor: str, writer: BlobWriter,
                   now: datetime | None = None, erp_purchase_ref: int | None = None, expected_delivery: date | None = None) -> ConfirmResult:
     now = now or datetime.now(UTC)
-    p = conn.execute(select(proposals).where(proposals.c.id == proposal_id)).first()
+    p = conn.execute(select(proposals).where(proposals.c.id == proposal_id).with_for_update()).first()     # two confirmations at once: the second is refused
     if p is None:
         raise ProposalStateError("unknown proposal")
     if p.status not in ("approved", "exported") or not is_approval_valid(conn, proposal_id):
@@ -92,6 +92,9 @@ def confirm_order(conn: Connection, proposal_id: str, supplier_id: str, lines: l
             if new.jump_flag:
                 confirm_jump(conn, new.id, actor, now)                   # the buyer agreed this price with the supplier
                 result.warnings.append(f"cost_jump_confirmed:{ln.variant_id}")
+    from special_orders.states import on_confirmed  # feature 022: covered special-order units become ordered
+
+    on_confirmed(conn, proposal_id, supplier_id, oid, {ln.variant_id: ln.qty for ln in lines if ln.qty > 0}, actor, now)
     audit(conn, actor, "order.confirmed", "inbound_order", oid, after={"proposal_id": proposal_id, "supplier_id": supplier_id, "lines": len(event_lines)}, now=now)
     order_confirmed(conn, writer, oid, proposal_id, supplier_id, event_lines, get_correlation_id() or set_correlation_id())
     return result

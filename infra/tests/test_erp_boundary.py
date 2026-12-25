@@ -28,3 +28,23 @@ def test_the_only_erp_write_path_is_still_the_cost_writer():
     assert len(re.findall(r"\bPUT\b", allow)) >= 1
     writer_src = (ROOT / "services/siweb-cost-writer/src/writer/allowlist.py").read_text(encoding="utf-8")
     assert writer_src.count("PUT") >= 1 and not re.search(r'["\'](POST|DELETE|PATCH)["\']', writer_src)
+
+
+CONTACTS = ROOT / "services/siweb-cost-writer/src/contacts"
+CONTACT_PATH = re.compile(r"/api/public/contacts")
+
+
+def test_contact_paths_live_only_in_the_writer_contacts_module():
+    """Feature 022: only the writer's contacts module may name a Siweb contact path (the mock and specs are not service code)."""
+    services = ROOT / "services"
+    offenders = sorted(str(p.relative_to(ROOT)) for p in services.rglob("src/**/*.py")
+                       if CONTACT_PATH.search(p.read_text(encoding="utf-8")) and CONTACTS not in p.parents)
+    assert not offenders, f"contact paths outside the writer contacts module: {offenders}"
+    allow = (CONTACTS / "allowlist.py").read_text(encoding="utf-8")
+    assert "CONFIRMED = ContactPaths(None, None, None)" in allow           # fail closed until Gate 0 records the paths
+    assert not re.search(r'["\'](PUT|PATCH|DELETE)["\']', allow)            # never update, merge or delete a contact
+
+
+def test_procurement_reaches_contacts_only_through_the_writer():
+    src = (PROCUREMENT / "special_orders/customers.py").read_text(encoding="utf-8")
+    assert "/internal/contacts" in src and not re.search(r"(?-i:SIWEB_\w+)|siweb_base", src, re.I)

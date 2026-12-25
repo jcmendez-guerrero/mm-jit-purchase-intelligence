@@ -17,7 +17,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from generator import Dataset, generate
 
-from . import suppliers
+from . import contacts, suppliers
 from .state import MockConfig, MockState
 
 
@@ -26,6 +26,7 @@ def create_app(data: Dataset | None = None, config: MockConfig | None = None) ->
     app = FastAPI(title="Siweb360 mock (synthetic)")
     app.state.mock = state
     app.include_router(suppliers.router)
+    app.include_router(contacts.router)
 
     @app.middleware("http")
     async def gate(request: Request, call_next):

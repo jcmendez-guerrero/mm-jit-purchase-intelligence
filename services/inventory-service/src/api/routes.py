@@ -186,6 +186,7 @@ def build_router(app: FastAPI, history_days: int = 90) -> APIRouter:
                                                                                     stock_snapshots.c.snapshot_date == latest)).all()} if latest else {}
         segs = {r.variant_id: r for r in conn.execute(select(product_segments)).all()}
         crit = {r.external_id for r in conn.execute(select(products.c.external_id).where(products.c.clinical_critical)).all()}
+        gone = set(conn.execute(select(products.c.external_id).where(products.c.status == "discontinued")).scalars())
         lots: dict[int, list[dict[str, Any]]] = {}
         for r in conn.execute(select(stock_lots).order_by(stock_lots.c.variant_id, stock_lots.c.expiry_date)).all():
             lots.setdefault(r.variant_id, []).append({"warehouse_id": r.warehouse_id, "batch_number": r.batch_number, "quantity": r.quantity,
@@ -196,7 +197,7 @@ def build_router(app: FastAPI, history_days: int = 90) -> APIRouter:
             pid = v.product_id or 0
             out.append({
                 "variant_id": v.external_id, "product_id": v.product_id, "sku": v.sku, "name": v.name, "pack_size": v.pack_size,
-                "on_hand": snap.on_hand if snap else 0, "available": snap.available if snap else 0, "lots": lots.get(v.external_id, []),
+                "status": "discontinued" if v.product_id in gone else "active", "on_hand": snap.on_hand if snap else 0, "available": snap.available if snap else 0, "lots": lots.get(v.external_id, []),
                 "segment": None if seg is None else {"abc": seg.abc, "pattern": seg.pattern, "forecast_eligible": seg.forecast_eligible},
                 "clinical_critical": v.product_id in crit,
                 "service_level": str(effective_target(conn, pid, seg.abc if seg else "C", seg.pattern if seg else "intermittent", v.product_id in crit, now))})

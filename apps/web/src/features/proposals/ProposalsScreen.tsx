@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, Proposal, errorMessage } from "../../api/client";
+import { api, ApiError, CoveredOrder, Proposal, errorMessage } from "../../api/client";
 import { formatCurrencyEUR, formatDate } from "../../i18n/formatters";
 import { BudgetNotice } from "./BudgetNotice";
 import { VersionsUsed } from "./VersionsUsed";
+import { canRegister } from "../orders/ordersModel";
+import { OrderLink } from "./OrderLink";
 import { ProposalLineExplanation } from "./ProposalLineExplanation";
-import { canApprove, canEditLines, canExport, canSubmit, groupLinesBySupplier, pageLineGroups, parseQty } from "./proposalModel";
+import { SupplierOrderForm } from "./SupplierOrderForm";
+import { canApprove, canConfirmOrder, canEditLines, canExport, canSubmit, groupLinesBySupplier, pageLineGroups, parseQty } from "./proposalModel";
 import { renderScreenState, ScreenState } from "../../ui/ScreenState";
 import { useScreenLoad } from "../../ui/useScreenLoad";
 import { EmptyState } from "../../ui/EmptyState";
@@ -35,10 +38,12 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
   const load = screen.retry;
   const [current, setCurrent] = useState<Proposal | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uncovered, setUncovered] = useState<{ sku: string | null | undefined; orders: CoveredOrder[] }>({ sku: null, orders: [] });
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<"submit" | "approve" | null>(null);
   const [linePage, setLinePage] = useState(0);
+  const [ordering, setOrdering] = useState<string | null>(null);      // the supplier whose order is being confirmed
 
   const fail = useCallback((err: unknown) => setError(errorMessage(err, t("common.error"))), [t]);
 
@@ -49,6 +54,7 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
         setDrafts({});
         setOpen(null);
         setLinePage(0);
+        setOrdering(null);
       } catch (err) {
         fail(err);
       }
@@ -85,10 +91,14 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
     act((p) => {
       const qty = parseQty(drafts[lineId] ?? "");
       if (qty === null) return Promise.reject(new ApiError(422, "invalid_quantity"));
-      return api.editProposalLine(p.id, lineId, qty, p.version);
+      return api.editProposalLine(p.id, lineId, qty, p.version).then((res) => {
+        setUncovered({ sku: p.lines.find((l) => l.id === lineId)?.sku, orders: res.uncovered_special_orders ?? [] });
+        return res;
+      });
     });
 
   const editable = current ? canEditLines(userRoles, current.status) : false;
+  const orderGroup = current && canConfirmOrder(userRoles, current.status) ? current.supplier_groups.find((g) => g.supplier_id === ordering && !g.confirmed_at) : undefined;
   const newer = current && current.status === "superseded" ? list.find((p) => p.week === current.week && p.status !== "superseded") : undefined;
   const shownLines = current ? (skuFilter ? current.lines.filter((l) => l.sku === skuFilter) : current.lines) : [];
   const pagedLines = pageLineGroups(current ? groupLinesBySupplier(shownLines, current.supplier_groups) : [], linePage, LINES_PER_PAGE);
@@ -126,6 +136,17 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
         <h2 id="proposals-title">{t("proposals.title")}</h2>
         <p className="mmi-muted">{t("proposals.subtitle")}</p>
         {error && <ScreenState state="error" errorHint={error} onRetry={() => void load()} />}
+        {uncovered.orders.length > 0 && (
+          <p role="alert" className="mmi-warning">
+            {t("proposals.uncovered_orders")}{" "}
+            {uncovered.orders.map((u, i) => (
+              <React.Fragment key={u.order_id}>
+                {i > 0 && "; "}
+                <OrderLink order={u} sku={uncovered.sku} canOpen={canRegister(userRoles)} />
+              </React.Fragment>
+            ))}
+          </p>
+        )}
         {!error && list.length === 0 && <EmptyState title={t("proposals.empty")} hint="" />}
         {list.length > 0 && (
           <div role="group" aria-label={t("proposals.title")}>
@@ -219,10 +240,32 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
                       <>
                         {g.free_delivery && <span>{t("proposals.group.free_delivery")} </span>}
                         {g.minimum_status === "shortfall" && <span role="note">{t("proposals.group.minimum_shortfall")}</span>}
+                        {g.confirmed_at && <span>{t("proposals.order.confirmed", { date: formatDate(new Date(g.confirmed_at)) })}</span>}
                       </>
                     ),
                   },
                 ]}
+              />
+            )}
+            {canConfirmOrder(userRoles, current.status) &&
+              current.supplier_groups
+                .filter((g) => !g.confirmed_at && g.supplier_id !== ordering)
+                .map((g) => (
+                  <Button key={g.supplier_id} variant="secondary" onClick={() => setOrdering(g.supplier_id)}>
+                    {t("proposals.order.confirm_for", { supplier: g.supplier_name ?? "" })}
+                  </Button>
+                ))}
+            {orderGroup && (
+              <SupplierOrderForm
+                key={orderGroup.supplier_id}
+                proposalId={current.id}
+                group={orderGroup}
+                lines={current.lines.filter((l) => l.supplier_id === orderGroup.supplier_id)}
+                onConfirmed={() => {
+                  setOrdering(null);
+                  void act(() => Promise.resolve());
+                }}
+                onCancel={() => setOrdering(null)}
               />
             )}
 
@@ -284,7 +327,7 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
                       {open === l.id && (
                         <tr>
                           <td colSpan={6}>
-                            <ProposalLineExplanation line={l} />
+                            <ProposalLineExplanation line={l} canOpenOrders={canRegister(userRoles)} />
                           </td>
                         </tr>
                       )}

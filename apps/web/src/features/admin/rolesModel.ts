@@ -1,11 +1,11 @@
 import type { RoleMirrorStatus } from "../../api/client";
 
-/** Roles an admin can assign; "viewer" is implicit for every user and cannot be removed. */
-export const ASSIGNABLE_ROLES = ["buyer", "approver", "admin"] as const;
+/** Roles an admin can assign. "viewer" is implicit for every user except a shop-only one ("Tienda", feature 022), who sees only "Pedidos". */
+export const ASSIGNABLE_ROLES = ["buyer", "approver", "admin", "shop"] as const;
 
 export function toggleRole(current: string[], role: string): string[] {
-  const next = current.includes(role) ? current.filter((r) => r !== role) : [...current, role];
-  if (!next.includes("viewer")) next.push("viewer");
+  const next = (current.includes(role) ? current.filter((r) => r !== role) : [...current, role]).filter((r) => r !== "viewer");
+  if (!(next.length === 1 && next[0] === "shop")) next.push("viewer");
   return [...new Set(next)].sort();
 }
 

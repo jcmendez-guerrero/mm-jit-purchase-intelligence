@@ -95,3 +95,52 @@ def test_bad_sign_ins_are_refused_without_a_session(env, monkeypatch, why):
 def test_a_provider_error_returns_to_the_login_page(env):
     res = client().get("/api/auth/callback", params={"error": "access_denied"})
     assert res.headers["location"] == "/?login_error=denied"
+
+
+def _signed_in(env_monkeypatch, c, **claims):
+    state, nonce = start(c)
+    env_monkeypatch.setattr(entra, "exchange_code", lambda cfg, code, verifier: id_token(nonce, **claims))
+    c.get("/api/auth/callback", params={"code": "c", "state": state})
+    return c.get("/api/me").json()
+
+
+def _renew(env_monkeypatch, c, **claims):
+    res = c.get("/api/auth/login?renew=1")
+    q = parse_qs(urlparse(res.headers["location"]).query)
+    assert q["prompt"] == ["login"] and q["max_age"] == ["0"]
+    nonce = q["nonce"][0]
+    env_monkeypatch.setattr(entra, "exchange_code", lambda cfg, code, verifier: id_token(nonce, **claims))
+    return c.get("/api/auth/callback", params={"code": "c", "state": q["state"][0]})
+
+
+def test_a_normal_sign_in_does_not_force_a_new_one(env):
+    q = parse_qs(urlparse(client().get("/api/auth/login").headers["location"]).query)
+    assert "prompt" not in q and "max_age" not in q
+
+
+def test_renewing_refreshes_the_second_factor_and_keeps_the_page_token(env, monkeypatch):
+    c = client()
+    old = _signed_in(monkeypatch, c, auth_time=int(time.time()) - 3600)
+    res = _renew(monkeypatch, c, auth_time=int(time.time()) - 1)
+    assert res.headers["location"] == "/segundo-factor"
+    new = c.get("/api/me").json()
+    assert new["mfa_auth_time"] > old["mfa_auth_time"] and new["csrf_token"] == old["csrf_token"]
+
+
+@pytest.mark.parametrize("claims", [{"oid": "oid-synthetic-2", "auth_time": "now"}, {"auth_time": "old"}, {}])
+def test_another_account_or_no_fresh_factor_leaves_the_session_as_it_was(env, monkeypatch, claims):
+    c = client()
+    old = _signed_in(monkeypatch, c, auth_time=int(time.time()) - 3600)
+    times = {"now": int(time.time()) - 1, "old": int(time.time()) - 3600}
+    res = _renew(monkeypatch, c, **{k: times.get(v, v) for k, v in claims.items()})
+    assert res.headers["location"] == "/segundo-factor?error=1"
+    assert c.get("/api/me").json() == old
+
+
+def test_a_cancelled_renewal_keeps_the_session_and_one_without_session_signs_in(env, monkeypatch):
+    c = client()
+    old = _signed_in(monkeypatch, c, auth_time=int(time.time()) - 3600)
+    c.get("/api/auth/login?renew=1")
+    assert c.get("/api/auth/callback", params={"error": "access_denied"}).headers["location"] == "/segundo-factor?error=1"
+    assert c.get("/api/me").json() == old
+    assert _renew(monkeypatch, client(), auth_time=int(time.time()) - 1).headers["location"] == "/"

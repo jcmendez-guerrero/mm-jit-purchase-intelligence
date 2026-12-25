@@ -1,5 +1,35 @@
 <!--
 Sync Impact Report
+Version change: 1.5.0 -> 1.6.0 (MINOR: customer creation documented as the first further Siweb
+  update, a purpose-limited contact read, and a new customer personal-data clause)
+Modified principles:
+  - I. Least-Privilege Integrations (on-demand customer lookup; customer creation for a special
+    order, with stricter rules than other further operations: recent second factor, review by the
+    person registering the order, and no personal data in the audit)
+  - II. Privacy and Synthetic Data (adds purpose, minimisation, visibility and retention limits
+    for customer personal data)
+  - III. Explainable and Human-Controlled Purchasing (a special order never approves a purchase)
+Added sections: none
+Removed sections: none
+Rationale: feature MMI 022 (specs/022-customer-special-orders, clarification session
+  2026-12-20). Products bought on request must reach the weekly proposal and be linked to the
+  customer who asked. The owner chose Siweb as the only customer list, for lookup and creation.
+Compatibility: the rules of 1.5.0 are unchanged. This text was drafted as 1.4.0 on the feature 022
+  branch, which was never merged on its own, and is reconciled here with 1.5.0.
+Follow-up TODOs:
+  - Resolved 2026-12-20 (owner): the recent second factor also applies when a shop employee
+    creates a customer
+  - Resolved 2026-12-21 (owner): customer data is blocked when the order closes or on an erasure
+    request, and deleted 5 years after the order closes. Basis: the general limitation period for
+    civil claims (Spanish Civil Code, art. 1964.2). Privacy adviser to confirm before real data is
+    used: that basis, and the moment of blocking
+  - Gate 0: confirm the contact lookup and creation operations, whether customers can be told
+    apart from suppliers, and whether a name with a phone or e-mail is enough; verify creation
+    on a non-production record. Until then no customer creation is permitted
+  - TODO(RATIFICATION_DATE): still open (see 1.2.0 note)
+-->
+<!--
+Sync Impact Report
 Version change: 1.3.0 -> 1.5.0 (MINOR: materially expanded guidance; whatever complied with 1.3.0
   still complies. 1.4.0 is skipped because the unmerged feature 022 branch already uses it)
 Modified principles:
@@ -108,7 +138,8 @@ Siweb updates MUST go through the separate writer, never the connector. The writ
 (1) the supplier-cost update on a product (the Siweb
 `PUT /inventory/products/{id}/suppliers/{contact_id}` operation);
 (2) the update of the app-owned conditions block in a supplier's note; and
-(3) any other create or update operation documented under the rules below.
+(3) any other create or update operation documented under the rules below. Creating a customer
+contact for a special order is one of these, with stricter rules of its own, defined below.
 All of them are human-initiated and human-reviewed.
 
 An operation of type (3) MUST NOT be sent until all of these hold:
@@ -153,13 +184,34 @@ note and MUST:
 - be limited to the operation and field confirmed in Gate 0 and verified on a non-production
   record before any write reaches the real ERP; until then it MUST NOT be sent.
 
+Customer contacts MAY be read only to find, or show the contact details of, the customer of a
+special order, on request of a signed-in person allowed to manage special orders. Such reads
+MUST be limited to the contact lookup paths documented in the GET allowlist, MUST NOT run as a
+bulk or scheduled collection, and MUST NOT offer suppliers as customers.
+
+The customer-creation write is permitted only while a person allowed to manage special orders
+(shop employee, buyer or admin) is registering or editing one. It MUST:
+- create a single customer contact per request, holding only a name and at least one of phone
+  or e-mail;
+- be preceded by a check for an existing customer with the same phone or e-mail, whose result
+  is shown to that person;
+- after an unclear outcome, be repeated only once a new lookup shows that the customer was not
+  created;
+- never update, merge or delete an existing contact, and never create a supplier;
+- be limited to the operation and fields confirmed in Gate 0 and verified on a non-production
+  record before any write reaches the real ERP; until then it MUST NOT be sent.
+
 Every Siweb write MUST:
 - use an identity and permissions separate from the read-only collection;
 - pass through a closed allowlist containing only the documented operations, refusing by default;
-- be shown to the buyer or admin for review before it is sent;
-- pass the writer's own pre-write checks and, for a cost update, override or note block, require
-  a second factor authenticated recently; operations of type (3) do not require it;
-- leave an audit record of who, when, previous value, new value, and outcome;
+- be shown for review before it is sent: to the buyer or admin or, for a customer creation, to
+  the person registering the order;
+- pass the writer's own pre-write checks and, for a cost update, override, note block or
+  customer creation, require a second factor authenticated recently; other operations of type (3)
+  do not require it;
+- leave an audit record of who, when, previous value, new value, and outcome; for a customer
+  creation the record MUST hold the resulting contact reference instead of the values, so that
+  no personal data is copied into the audit;
 - be retried visibly on failure and never silently dropped.
 
 Any other Siweb write MUST be refused before a request is built. Secrets MUST be stored in
@@ -174,6 +226,17 @@ records MUST NOT be committed or used as fixtures. Collection and retention MUST
 to documented business needs; fields not required for those needs MUST be discarded before
 storage. Sanitized contract examples and aggregate patterns MAY inform synthetic fixtures,
 but real rows and identifiers MUST never be copied.
+
+Customer personal data MAY be processed only to manage special orders. Siweb is the only
+customer list. The application MUST store no more than the customer's Siweb reference and name
+with the order, MUST discard every other contact field after use, and MUST NOT request or store
+customer tax identifiers, addresses, prescriptions or animal health data. Customer data MUST be
+visible only to people allowed to manage special orders, MUST NOT appear in exports, logs,
+queues or forecasts. It MUST be blocked when the order closes or, in all of that customer's
+orders, when the customer asks for its erasure under the applicable data-protection law (GDPR and
+the Spanish LOPDGDD). Blocked data MUST be hidden from daily use and opened only by an
+administrator, with a recorded reason, for a legal claim or a request from a competent authority.
+It MUST be deleted from an order 5 years after the order closes.
 
 The owner's real exports (inventory, stock movements, suppliers) MAY be loaded only on a
 local machine, through a local-only loader (a command, and a screen upload available only in
@@ -192,7 +255,8 @@ block and to read that block for discrepancy detection, with only a "has note" i
 retained. The system MUST explain recommendations and require human approval for
 purchase actions. It MUST NOT autonomously write to Siweb, approve its own proposals, or
 perform any Siweb write other than the human-initiated, reviewed writes permitted by
-Principle I. Approval controls
+Principle I. A special order is a request: it MUST NOT approve a purchase or change a
+submitted or approved proposal. Approval controls
 MUST separate proposal creation from approval.
 
 ### IV. Contract-First Service Boundaries
@@ -264,4 +328,4 @@ clarification or non-semantic wording changes. Pull request authors and reviewer
 assess compliance during planning and review; unresolved violations require an explicit
 exception documented with rationale, owner, and review date.
 
-**Version**: 1.5.0 | **Ratified**: TODO(RATIFICATION_DATE): confirm formal adoption date | **Last Amended**: 2026-12-22
+**Version**: 1.6.0 | **Ratified**: TODO(RATIFICATION_DATE): confirm formal adoption date | **Last Amended**: 2026-12-22

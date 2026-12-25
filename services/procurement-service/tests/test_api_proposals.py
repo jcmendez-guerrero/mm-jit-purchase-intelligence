@@ -109,9 +109,9 @@ def test_full_flow_submit_approve_export_confirm(api):
     assert c.get(f"/proposals/{pid}/export?format=xlsx", headers=h("buyer")).status_code == 200
     assert c.get(f"/proposals/{pid}/export?format=pdf", headers=h("buyer")).status_code == 422
     line = p["lines"][0]
-    done = c.post(f"/proposals/{pid}/orders/{sid}/confirm", json={"lines": [{"variant_id": 1, "qty": line["qty"], "cost_with_recargo": "1.20"}]}, headers=h("buyer"))
+    done = c.post(f"/proposals/{pid}/orders/{sid}/confirm", json={"lines": [{"line_id": line["id"], "qty": line["qty"], "cost_with_recargo": "1.20"}]}, headers=h("buyer"))
     assert done.status_code == 201 and done.json()["cost_writes"] == []        # the ERP update is requested at receipt matching, from the median of the lots
-    assert c.post(f"/proposals/{pid}/orders/{sid}/confirm", json={"lines": [{"variant_id": 1, "qty": 1, "cost_with_recargo": "1"}]}, headers=h("buyer")).status_code == 409
+    assert c.post(f"/proposals/{pid}/orders/{sid}/confirm", json={"lines": [{"line_id": line["id"], "qty": 1, "cost_with_recargo": "1"}]}, headers=h("buyer")).status_code == 409
 
 
 def test_the_creator_with_both_roles_still_cannot_approve_their_own_proposal(api):

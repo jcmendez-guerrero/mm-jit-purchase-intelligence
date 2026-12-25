@@ -156,3 +156,14 @@ Codes are snake_case identifiers (the repo convention enforced by `mmi_common.er
 | policy_overlap | 422 | A revision of this policy or budget cap is already scheduled after the chosen date (feature 011) |
 | budget_scope_unsupported | 422 | Budget caps by product category are not applied yet; use the global cap or a supplier cap (feature 011) |
 | exclusion_reason_invalid | 422 | The exclusion reason is not in the list, or its detail is too long (feature 011) |
+| special_order_conflict | 409 | The special order changed since it was read (reload and retry) (feature 022) |
+| special_order_line_locked | 409 | The special-order line does not allow this step: it is already ordered, or the quantity is below the units ordered or in an approved proposal (feature 022) |
+| special_order_already_ordered | 409 | Some lines are already ordered from the supplier; confirm to cancel them anyway (feature 022) |
+| special_order_invalid_line | 422 | A special-order line needs a SKU or a short product name, and a whole quantity of at least 1 (feature 022) |
+| customers_unavailable | 503 | Siweb customer lookup and creation are not available (disabled or not reachable) (feature 022) |
+| unknown_customer | 404 | Siweb no longer has this customer; the order asks for a new link (feature 022) |
+| customer_probable_duplicate | 409 | A Siweb customer with the same phone or e-mail already exists; confirm before creating another (feature 022) |
+| customer_blocked | 403 | The customer data of this order is blocked and can only be opened by an administrator with a reason (feature 022) |
+| proposal_not_approved | 409 | The proposal is not approved in its current version, so it cannot be exported or ordered |
+| already_confirmed | 409 | The order to this supplier was already confirmed for the proposal |
+| line_not_in_proposal | 409 | A confirmed line does not belong to this supplier in the proposal |

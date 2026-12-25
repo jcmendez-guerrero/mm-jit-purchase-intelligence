@@ -27,7 +27,7 @@ param keyVaultId string
 param postgresHost string = ''
 @description('Directory (tenant) id; builds the issuer and JWKS URL used to validate service tokens.')
 param entraTenantId string
-@description('Application (client) id of the Entra app registration used for human sign-in (web redirect URI: <public URL>/api/auth/callback; app roles viewer, buyer, approver, admin).')
+@description('Application (client) id of the Entra app registration used for human sign-in (web redirect URI: <public URL>/api/auth/callback; app roles viewer, buyer, approver, admin, shop).')
 param entraClientId string
 @description('Key Vault secret holding that app registration\'s client secret.')
 param entraClientSecretName string = 'mmi-bff-entra-client-secret'
@@ -43,6 +43,10 @@ param siwebReaderSecretName string
 param siwebWriterSecretName string = ''
 @description('Deploy the supplier-cost writer. Keep false until T135 has verified the PUT on a non-production record.')
 param deployCostWriter bool = false
+@description('Feature 022: deploy the internal contacts app (writer image). It answers customers_unavailable until customersEnabled is true and Gate 0 records the contact paths.')
+param deployContacts bool = false
+@description('Feature 022: turn on customer search and creation. Keep false until Gate 0 has confirmed the contact operations on a non-production record.')
+param customersEnabled bool = false
 
 // --- Key Vault secret names (values are created out of band, see docs/runbooks/azure-bootstrap.md) -----------------------
 @description('Per-service connection secrets are named "<prefix>-<service>": connector, inventory, forecast, procurement, bff, costwrite.')
@@ -142,7 +146,7 @@ var secretGrants = concat(
     { principalId: idForecast.properties.principalId, secret: bffSigningPubPrevSecretName }
     { principalId: idProcurement.properties.principalId, secret: bffSigningPubPrevSecretName }
   ],
-  deployCostWriter ? [
+  deployCostWriter || deployContacts ? [
     { principalId: idCostWriter.properties.principalId, secret: siwebWriterSecretName }
     { principalId: idCostWriter.properties.principalId, secret: '${dbUrlPrefix}-costwrite' }
   ] : []
@@ -246,11 +250,15 @@ var forecastEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_SEED_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
   { name: 'MMI_SEED_CONTAINER', value: 'seed-quarantine' }
 ])
+var contactsUrl = 'https://${appPrefix}-contacts.${internalDomain}'
+var customersFlag = deployContacts && customersEnabled ? '1' : '0'
 var procurementEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_BLOB_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
   { name: 'MMI_BLOB_CONTAINER', value: 'raw-payloads' }
   { name: 'MMI_INVENTORY_URL', value: inventoryUrl }
   { name: 'MMI_FORECAST_URL', value: forecastUrl }
+  { name: 'MMI_CUSTOMERS_ENABLED', value: customersFlag }
+  { name: 'MMI_WRITER_URL', value: contactsUrl }
 ])
 var bffEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_ALERT_EMAIL_CONFIGURED', value: empty(alertEmail) ? '0' : '1' }
@@ -447,6 +455,28 @@ module costWriter 'modules/costWriter.bicep' = if (deployCostWriter) {
     storageAccountName: storageName
     siwebBaseUrl: siwebBaseUrl
     procurementUrl: procurementUrl
+  }
+}
+
+// Feature 022: the writer's internal contact routes (search, detail, create one customer). Same image and identity as the
+// cost writer, internal ingress only, scale to zero; procurement-service is its only caller (role contacts-caller).
+module contactsApp 'modules/containerApp.bicep' = if (deployContacts) {
+  name: 'app-contacts'
+  dependsOn: [registryAccess, secretAccess]
+  params: {
+    name: '${appPrefix}-contacts'
+    location: location
+    environmentId: caEnvironment.outputs.id
+    image: images.costWriter
+    identityId: idCostWriter.id
+    registryServer: registryServer
+    secrets: dbSecret(vaultUri, dbUrlPrefix, 'costwrite', idCostWriter.id)
+    env: concat(commonEnv, dbEnv, [
+      { name: 'MMI_SIWEB_BASE_URL', value: siwebBaseUrl }
+      { name: 'MMI_KEYVAULT_URL', value: vaultUri }
+      { name: 'MMI_SIWEB_WRITER_SECRET', value: siwebWriterSecretName }
+      { name: 'MMI_CUSTOMERS_ENABLED', value: customersFlag }
+    ])
   }
 }
 

@@ -145,7 +145,7 @@ def build_lines(inputs: ProposalInputs) -> list[LineSpec]:
             risk -= 1 if preferred else 0          # a preferred supplier wins a tie, and only a tie (1 tick = 0.0001 EUR)
             cands.append(Cand(v.variant_id, o.supplier_id, qty, unit, unit * qty, o.lead_time_days, risk, o, tgt))
         urgent = 2 if cands and cands[0].target.inventory_position <= 0 else 1
-        lines.append(LineSpec(v.variant_id, mandatory, tuple(cands), ov.fixed_supplier.get(v.variant_id), fixed_qty, tuple(rejected), v.clinical_critical, urgent))
+        lines.append(LineSpec(v.variant_id, mandatory, tuple(cands), ov.fixed_supplier.get(v.variant_id), fixed_qty, tuple(rejected), v.clinical_critical or v.special_qty > 0, urgent))
     return lines
 
 

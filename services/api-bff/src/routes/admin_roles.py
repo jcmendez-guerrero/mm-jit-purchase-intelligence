@@ -28,6 +28,7 @@ DEV_USERS: dict[str, list[str]] = {
     "approver-1": ["viewer", "approver"],
     "approver-2": ["viewer", "approver"],
     "admin-1": ["viewer", "admin"],
+    "shop-1": ["shop"],                 # "Tienda" (feature 022): special orders only
 }
 
 _store: RoleStore | None = None
@@ -74,7 +75,7 @@ def has_at_least_two_eligible_approvers() -> bool:
 
 
 class RoleUpdateRequest(BaseModel):
-    roles: list[str] = Field(..., description="List of roles: viewer, buyer, approver, admin")
+    roles: list[str] = Field(..., description="List of roles: viewer, buyer, approver, admin, shop")
     active: bool = True
     expected_revision: int | None = Field(None, ge=0, description="When set and different from the stored revision the call fails with 409 roles_conflict.")
 

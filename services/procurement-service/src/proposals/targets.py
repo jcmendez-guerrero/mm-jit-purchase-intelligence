@@ -98,6 +98,7 @@ def compute_target(v: VariantInput, lead_time_days: int) -> Target:
         need, floor_reason = v.floor_units - position, "always_stocked_floor"
     elif v.monthly_check and need == 0:                               # nothing bought for a month: at least one unit
         need, floor_reason = 1, "always_stocked_monthly"
+    need += v.special_qty                                             # feature 022: what customers asked for comes on top of every stock rule
     return Target(
         v.variant_id, horizon, lead_time_days, mean, up_to, reorder, None if mean is None else max(0, up_to - math.ceil(mean)),
         v.on_hand, v.expiring_qty, usable, inbound, position, need, fc.policy, not fc.eligible, v.service_level, floor_reason, fc.eligible and "seed_used" in fc.reasons)

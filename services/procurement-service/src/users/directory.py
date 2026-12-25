@@ -13,7 +13,7 @@ from db.tables import user_roles
 from sqlalchemy import insert, select, update
 from sqlalchemy.engine import Connection, Engine
 
-ROLES = ("viewer", "buyer", "approver", "admin")
+ROLES = ("viewer", "buyer", "approver", "admin", "shop")    # shop: "Tienda", special orders only (feature 022)
 
 
 class DirectoryError(Exception):

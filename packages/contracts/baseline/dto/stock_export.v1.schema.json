@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/stock_export.v1",
+  "title": "StockExport",
+  "description": "Service-to-service read: per-variant stock position, lots, segment, product status and service-level target. inventory-service produces it at GET /export/stock; procurement-service consumes it. Not a gateway route. Feature 022 adds status (additive).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["snapshot_date", "count", "variants"],
+  "properties": {
+    "snapshot_date": {
+      "type": ["string", "null"],
+      "format": "date"
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "variants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "variant_id",
+          "product_id",
+          "sku",
+          "name",
+          "pack_size",
+          "status",
+          "on_hand",
+          "available",
+          "lots",
+          "segment",
+          "clinical_critical",
+          "service_level"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "integer"
+          },
+          "product_id": {
+            "type": ["integer", "null"]
+          },
+          "sku": {
+            "type": ["string", "null"]
+          },
+          "name": {
+            "type": ["string", "null"]
+          },
+          "pack_size": {
+            "type": ["integer", "null"]
+          },
+          "status": {
+            "enum": ["active", "discontinued"],
+            "description": "Product status as synchronised from the ERP; a discontinued product is never proposed for a special order"
+          },
+          "on_hand": {
+            "type": "integer"
+          },
+          "available": {
+            "type": "integer"
+          },
+          "lots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "warehouse_id",
+                "batch_number",
+                "quantity",
+                "expiry_date"
+              ],
+              "properties": {
+                "warehouse_id": {
+                  "type": ["integer", "null"]
+                },
+                "batch_number": {
+                  "type": ["string", "null"]
+                },
+                "quantity": {
+                  "type": "integer"
+                },
+                "expiry_date": {
+                  "type": ["string", "null"],
+                  "format": "date"
+                }
+              }
+            }
+          },
+          "segment": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["abc", "pattern", "forecast_eligible"],
+                "properties": {
+                  "abc": {
+                    "type": ["string", "null"]
+                  },
+                  "pattern": {
+                    "type": ["string", "null"]
+                  },
+                  "forecast_eligible": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            ]
+          },
+          "clinical_critical": {
+            "type": "boolean"
+          },
+          "service_level": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]+)?$"
+          }
+        }
+      }
+    }
+  }
+}

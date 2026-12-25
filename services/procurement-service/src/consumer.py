@@ -12,16 +12,17 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any, Protocol
 
-from costs.lot_lookup import LotsSource
+from costs.lot_lookup import LotsSource, fetch_lots
 from costs.median_suggestion import request_median_write
 from costs.pvp import PvpSource
 from costs.recargo import load_table
 from costs.rules import load_rules
 from costs.siweb_import import import_supplier_rows
 from costs.writes import WriteError, apply_outcome
-from db.tables import forecast_runs_seen, inbox, product_refs, receipt_cursor
+from db.tables import forecast_runs_seen, inbound_order_lines, inbox, product_refs, receipt_cursor
 from mmi_common.bus import MessageBus
 from mmi_common.dispatch import BlobReader, DispatchStats, Handler, RejectMessageError, consume_queue
 from orders.reconcile import Receipt, reconcile_receipts
@@ -85,6 +86,24 @@ class ReceiptSource(Protocol):
     def fetch_after(self, after_id: int) -> list[dict[str, Any]]: ...
 
 
+def _read_ahead(conn: Connection, lots: Any, pvp: Any, variant_ids: set[int]) -> tuple[Any, Any]:
+    """The same two sources with the answers for these variants, when ordered, already read: matching locks the live proposals, and the inventory
+    service may take seconds (feature 022, T108). Anything else, such as an order confirmed meanwhile, is asked for as before."""
+    products = select(product_refs.c.product_id).where(product_refs.c.variant_id.in_(select(inbound_order_lines.c.variant_id).where(inbound_order_lines.c.variant_id.in_(variant_ids))))
+    groups: dict[int, list[int]] = {}
+    for r in conn.execute(select(product_refs.c.product_id, product_refs.c.variant_id).where(product_refs.c.product_id.in_(products))).all():
+        groups.setdefault(r.product_id, []).append(int(r.variant_id))
+    known = {v for g in groups.values() for v in g}
+    stock = [x for g in groups.values() for x in fetch_lots(lots, g)]
+    ahead = SimpleNamespace(in_stock=lambda ids: [x for x in stock if x["variant_id"] in ids] if known.issuperset(ids) else lots.in_stock(ids))
+    if pvp is None:
+        return ahead, None
+    name = "quotes" if hasattr(pvp, "quotes") else "prices"
+    ask = getattr(pvp, name)
+    found = {k: v for g in groups.values() for k, v in ask(g).items()}
+    return ahead, SimpleNamespace(**{name: lambda ids: {k: v for k, v in found.items() if k in ids} if known.issuperset(ids) else ask(ids)})
+
+
 def sync_receipts(conn: Connection, source: ReceiptSource, now: datetime | None = None, writer: BlobWriter | None = None,
                   lots: LotsSource | None = None, pvp: PvpSource | None = None) -> dict[str, int]:
     """Poll inventory-service for supplier receipts after the cursor, match them to confirmed orders, advance the cursor."""
@@ -93,6 +112,8 @@ def sync_receipts(conn: Connection, source: ReceiptSource, now: datetime | None 
     items = source.fetch_after(after)
     if not items:
         return {"fetched": 0, "matched": 0, "unmatched": 0, "excess": 0}
+    if writer is not None and lots is not None:
+        lots, pvp = _read_ahead(conn, lots, pvp, {int(x["variant_id"]) for x in items})
     res = reconcile_receipts(conn, [Receipt(int(x["movement_id"]), int(x["variant_id"]), int(x["qty"]), x.get("reference"), x.get("batch_number")) for x in items], now, writer)
     requests = 0
     if writer is not None and lots is not None:

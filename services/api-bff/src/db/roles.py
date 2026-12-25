@@ -18,7 +18,7 @@ from sqlalchemy.engine import Connection, Engine
 
 from .tables import audit_events, role_mirror_outbox, user_roles
 
-ROLES = ("viewer", "buyer", "approver", "admin")
+ROLES = ("viewer", "buyer", "approver", "admin", "shop")    # shop: "Tienda", special orders only (feature 022)
 BACKOFF_BASE_SECONDS = 30
 BACKOFF_CAP_SECONDS = 3600
 

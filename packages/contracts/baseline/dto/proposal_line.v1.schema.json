@@ -46,6 +46,12 @@
     "manual_override": {
       "type": "boolean"
     },
+    "special_order_qty": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "Units of the line that come from open special orders (feature 022); qty stays the total"
+    },
     "explanation": {
       "type": "object",
       "description": "Structured explanation; es-ES text is rendered from it",

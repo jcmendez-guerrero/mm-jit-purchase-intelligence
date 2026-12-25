@@ -38,7 +38,7 @@ test.describe("navigation collapses below 1024 px", () => {
     await expect(menu).toBeVisible();
     await menu.click();
     const nav = page.getByRole("dialog").getByRole("navigation", { name: "Menú principal de navegación" });
-    await expect(nav.getByRole("link")).toHaveCount(9);
+    await expect(nav.getByRole("link")).toHaveCount(10); // feature 022 added "Pedidos"
     await nav.getByRole("link", { name: "Escenarios", exact: true }).click();
     await expect(page).toHaveURL(/\/escenarios$/);
     await expect(page.getByRole("dialog")).toHaveCount(0);
