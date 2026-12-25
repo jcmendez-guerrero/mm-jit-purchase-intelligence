@@ -16,6 +16,7 @@ All tables live in the procurement-service schema (migration `0015_special_order
 | customer_state | string(12) | `none`, `active`, `blocked`, `deleted`, `needs_review` |
 | blocked_at | timestamptz, null | set when the order closes or on an erasure request |
 | closed_at | timestamptz, null | set when every line is handed over or cancelled |
+| idempotency_key, idempotency_hash | string(80), string(64), null | the key of the registration and the SHA-256 of its request; the same key with other content is refused (migration `0017`) |
 | updated_by, updated_at | string(120), timestamptz | |
 
 Indexes: `(customer_ref)` for erasure, `(closed_at)` for retention, `(customer_state)`.
@@ -30,7 +31,7 @@ Rules: `customer_ref` and `customer_name` are both set or both null. With `custo
 | order_id | FK special_orders | |
 | variant_id | int, null | null while the product is uncatalogued |
 | description | string(120), null | short product name, only when `variant_id` is null; cleared when a SKU is linked; never logged, exported, sent in events or used in decisions |
-| qty | int | at least 1; editable until the line is ordered |
+| qty | int | at least 1; editable until the line is ordered, never below the units ordered or in an approved proposal |
 | state | string(14) | see transitions |
 | ordered_qty, received_qty, handed_over_qty | int | default 0; each never above `qty` |
 | flags | json | stored: `uncovered`, `partly_ordered`; computed on read: `product_inactive` (from `product_refs.status`), `customer_review` (from `customer_state` `needs_review`) |
@@ -45,6 +46,7 @@ pending_link --link SKU--> pending
 pending --included in a draft--> in_proposal
 in_proposal --line reduced or draft superseded--> pending
 in_proposal --supplier order confirmed--> ordered
+pending or in_proposal --quantity lowered to the units ordered--> ordered, or received when they are here
 ordered --receipt matched, or marked by a user--> received
 received --handed over--> handed_over
 any state before handed_over --cancel--> cancelled
@@ -70,6 +72,7 @@ A unit is allocated to at most one non-superseded proposal; once `inbound_order_
 
 | Table | Change |
 |---|---|
+| `inbound_order_lines` | add `manual_qty int not null default 0` and `manual_at timestamptz null` (migration `0017`): received units a person marked by hand that no stock movement has confirmed yet. `received_qty` includes them. A movement in the next 14 days confirms them first and gives those units to no other order |
 | `proposal_lines` | add `special_order_qty int not null default 0`; `qty` stays the total |
 | `proposals` | add `edited_by json not null default []`: every user who edited the proposal; approval excludes them all (research R4) |
 | `user_roles` (mirror) | accepts the role value `shop` |
@@ -78,7 +81,7 @@ A unit is allocated to at most one non-superseded proposal; once `inbound_order_
 
 ## Audit entries (`audit_events`)
 
-`entity = special_order`. Actions: `created`, `edited`, `received`, `uncovered_released`, `customer_missing`, `line_linked`, `state_changed`, `cancelled`, `customer_linked`, `customer_created`, `customer_blocked`, `customer_viewed` (with reason), `customer_deleted` (retention, with count). `before` and `after` may hold `customer_ref`, never the name, phone or e-mail.
+`entity = special_order`. Actions: `created`, `edited`, `received`, `uncovered_released`, `customer_missing`, `line_linked`, `state_changed`, `cancelled`, `customer_linked`, `customer_blocked`, `customer_viewed` (with reason), `customer_deleted` (retention, with count). `before` and `after` may hold `customer_ref`, never the name, phone or e-mail. The creation of a customer in Siweb is recorded by siweb-cost-writer, which makes the call: action `contact.created`, with the contact reference only.
 
 ## Relationships
 

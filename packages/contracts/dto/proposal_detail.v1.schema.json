@@ -113,7 +113,8 @@
           "expected_delivery_date": { "type": ["string", "null"] },
           "minimum_status": {},
           "free_delivery": {},
-          "shortfall_options": {}
+          "shortfall_options": {},
+          "confirmed_at": { "type": ["string", "null"], "description": "When the buyer confirmed the order placed with this supplier; null while it is not confirmed" }
         }
       }
     }

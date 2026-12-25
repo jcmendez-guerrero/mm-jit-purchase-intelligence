@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
+import { ActionError } from "../../ui/ActionError";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import {
@@ -19,7 +20,7 @@ export const CustomerErasure: React.FC<{
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   const erase = async () => {
     if (!customer) return;
@@ -33,7 +34,7 @@ export const CustomerErasure: React.FC<{
       onDone?.();
     } catch (err) {
       setOpen(false);
-      setError(errorMessage(err, t("common.error")));
+      setError(err);
     } finally {
       setBusy(false);
     }
@@ -42,11 +43,7 @@ export const CustomerErasure: React.FC<{
     <section aria-labelledby="erasure-title">
       <h3 id="erasure-title">{t("orders.erasure.title")}</h3>
       <p>{t("orders.erasure.help")}</p>
-      {error && (
-        <p role="alert" className="mmi-error">
-          {error}
-        </p>
-      )}
+      <ActionError error={error} />
       {result && (
         <p role="status">
           {result} {t("orders.erasure.siweb")}

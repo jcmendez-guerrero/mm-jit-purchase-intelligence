@@ -766,10 +766,25 @@
       "kind": "request",
       "meaning": "The special order changed since it was read (reload and retry) (feature 022)"
     },
+    "proposal_not_approved": {
+      "http": 409,
+      "kind": "request",
+      "meaning": "The proposal is not approved in its current version, so it cannot be exported or ordered"
+    },
+    "already_confirmed": {
+      "http": 409,
+      "kind": "request",
+      "meaning": "The order to this supplier was already confirmed for the proposal"
+    },
+    "line_not_in_proposal": {
+      "http": 409,
+      "kind": "request",
+      "meaning": "A confirmed line does not belong to this supplier in the proposal"
+    },
     "special_order_line_locked": {
       "http": 409,
       "kind": "request",
-      "meaning": "The special-order line is already ordered from the supplier, so its quantity cannot change (feature 022)"
+      "meaning": "The special-order line does not allow this step: it is already ordered, or the quantity is below the units ordered or in an approved proposal (feature 022)"
     },
     "special_order_already_ordered": {
       "http": 409,

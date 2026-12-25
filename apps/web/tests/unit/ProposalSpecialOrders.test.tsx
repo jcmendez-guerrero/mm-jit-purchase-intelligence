@@ -56,7 +56,7 @@ describe("special orders in the purchase proposal (feature 022, US4)", () => {
       { order_id: "o3", line_id: "x3", sku: "SYN-004", qty: 2, reason: "no_customer" },
     ] });
     const open = vi.fn();
-    render(<AttentionList onOpen={open} />);
+    render(<AttentionList onOpen={open} changes={0} />);
     fireEvent.click(await screen.findByRole("button", { name: /SYN-003 · Champú sintético · 3 uds\. · Sin proveedor o sin coste/ }));
     expect(screen.getByText(/estas unidades no tienen cliente/)).toBeTruthy();
     expect(screen.getByText(/Sin SKU: hay que vincular el producto/)).toBeTruthy();

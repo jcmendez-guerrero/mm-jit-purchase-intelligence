@@ -22,7 +22,7 @@ export const OrderEdit: React.FC<{
   );
   const [date, setDate] = useState(order.date_needed ?? "");
   const [customer, setCustomer] = useState<ChosenCustomer | null>(null);
-  const canLinkCustomer = ["none", "needs_review"].includes(
+  const canLinkCustomer = !["blocked", "deleted"].includes(
     order.customer_state,
   );
 
@@ -39,7 +39,9 @@ export const OrderEdit: React.FC<{
   );
   const changes = {
     ...(Object.keys(quantities).length ? { quantities } : {}),
-    ...(date && date !== order.date_needed ? { date_needed: date } : {}),
+    ...(date !== (order.date_needed ?? "")
+      ? { date_needed: date || null } // emptied: no longer needed by a day
+      : {}),
     ...(customer ? { customer_ref: customer.customer_ref } : {}),
   };
   const valid = lines.every((l) => validQty(qty[l.id]!));
@@ -66,7 +68,12 @@ export const OrderEdit: React.FC<{
         onChange={setDate}
       />
       {canLinkCustomer && (
-        <CustomerPicker id="edit" value={customer} onChange={setCustomer} />
+        <CustomerPicker
+          id="edit"
+          value={customer}
+          onChange={setCustomer}
+          current={order.customer_name}
+        />
       )}
       <Button
         loading={busy}

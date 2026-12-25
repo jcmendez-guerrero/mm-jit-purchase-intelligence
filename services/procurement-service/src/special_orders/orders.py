@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -14,8 +16,19 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
-from special_orders import CANCELLED, DESCRIPTION_MAX, FINAL, IN_PROPOSAL, PENDING, PENDING_LINK, SpecialOrderError
-from special_orders.draft_sync import apply_line_change
+from special_orders import (
+    CANCELLED,
+    DESCRIPTION_MAX,
+    FINAL,
+    IN_PROPOSAL,
+    ORDERED,
+    PENDING,
+    PENDING_LINK,
+    RECEIVED,
+    SpecialOrderError,
+    committed_qty,
+)
+from special_orders.draft_sync import apply_line_change, lock_proposals
 
 INVALID = "special_order_invalid_line"
 
@@ -43,28 +56,36 @@ def _checked(conn: Connection, ln: NewLine) -> tuple[int | None, str | None]:
     return (resolve_sku(conn, ln.sku), None) if ln.sku else (None, desc)
 
 
-def _by_key(conn: Connection, key: str | None) -> str | None:
-    return conn.execute(select(special_orders.c.id).where(special_orders.c.idempotency_key == key)).scalar() if key else None
+def _by_key(conn: Connection, key: str | None, digest: str) -> str | None:
+    """The order this key created. The same key with other content is refused: answering with the first order would drop the change (T102)."""
+    row = conn.execute(select(special_orders.c.id, special_orders.c.idempotency_hash).where(special_orders.c.idempotency_key == key)).first() if key else None
+    if row is None:
+        return None
+    if row.idempotency_hash not in (None, digest):
+        raise SpecialOrderError("idempotency_key_reuse", 422)
+    return str(row.id)
 
 
 def create_order(conn: Connection, actor: str, lines: list[NewLine], date_needed: date | None = None, idempotency_key: str | None = None,
                  now: datetime | None = None) -> str:
     """A new order; the same idempotency key returns the order it created the first time. Catalogued lines reach the current draft."""
     now = now or datetime.now(UTC)
+    digest = hashlib.sha256(json.dumps([[astuple(ln) for ln in lines], _iso(date_needed)]).encode()).hexdigest()
     if idempotency_key:
-        done = _by_key(conn, idempotency_key)
+        done = _by_key(conn, idempotency_key, digest)
         if done:
             return done
     if not lines:
         raise SpecialOrderError(INVALID, 422)
     checked = [(_checked(conn, ln), ln.qty) for ln in lines]
+    lock_proposals(conn)
     oid = str(uuid.uuid4())
     try:
         with conn.begin_nested():
             conn.execute(sql_insert(special_orders).values(id=oid, version=1, registered_by=actor, registered_at=now, date_needed=date_needed, customer_state="none",
-                                                           idempotency_key=idempotency_key, updated_by=actor, updated_at=now))
+                                                           idempotency_key=idempotency_key, idempotency_hash=digest if idempotency_key else None, updated_by=actor, updated_at=now))
     except IntegrityError:                                   # the same key arrived twice at once: answer with the order the other request created
-        first = _by_key(conn, idempotency_key)
+        first = _by_key(conn, idempotency_key, digest)
         if first is None:
             raise
         return first
@@ -101,27 +122,42 @@ def bump(conn: Connection, o: Any, expected_version: int, actor: str, now: datet
 
 
 def edit_order(conn: Connection, order_id: str, actor: str, expected_version: int, quantities: dict[str, int] | None = None,
-               date_needed: date | None = None, now: datetime | None = None) -> int:
-    """Change line quantities or the date needed before the lines are ordered from a supplier."""
+               date_needed: date | None = None, now: datetime | None = None, clear_date: bool = False) -> int:
+    """Change line quantities or the date needed before the lines are ordered from a supplier. A line never asks for less than is already bought for it."""
     now = now or datetime.now(UTC)
+    lock_proposals(conn)
     o = get_order(conn, order_id)
+    if o.closed_at is not None:                              # closed since the person opened it
+        raise SpecialOrderError("special_order_conflict")
     lines = {r.id: r for r in conn.execute(select(special_order_lines).where(special_order_lines.c.order_id == order_id)).all()}
+    committed = committed_qty(conn)
     for lid, qty in (quantities or {}).items():
         ln = lines.get(lid)
         if ln is None or not isinstance(qty, int) or qty < 1:
             raise SpecialOrderError(INVALID, 422)
-        if ln.state not in (PENDING_LINK, PENDING, IN_PROPOSAL):
+        if ln.state not in (PENDING_LINK, PENDING, IN_PROPOSAL) or qty < int(ln.ordered_qty) + committed.get(lid, 0):
             raise SpecialOrderError("special_order_line_locked")
-    version = bump(conn, o, expected_version, actor, now, **({"date_needed": date_needed} if date_needed is not None else {}))
+    needed = date_needed if date_needed is not None or clear_date else o.date_needed
+    version = bump(conn, o, expected_version, actor, now, date_needed=needed)
     changed = []
     for lid, qty in (quantities or {}).items():
         if lines[lid].qty != qty:
             conn.execute(update(special_order_lines).where(special_order_lines.c.id == lid).values(qty=qty))
             changed.append({"line_id": lid, "before": int(lines[lid].qty), "after": qty})
             apply_line_change(conn, lid, actor, now)
+            if qty == int(lines[lid].ordered_qty):
+                _fully_bought(conn, lid, actor, now)
     audit(conn, actor, "special_order.edited", "special_order", order_id, before={"version": o.version, "date_needed": _iso(o.date_needed)},
-          after={"version": version, "lines": changed, "date_needed": _iso(date_needed or o.date_needed)}, now=now)
+          after={"version": version, "lines": changed, "date_needed": _iso(needed)}, now=now)
     return version
+
+
+def _fully_bought(conn: Connection, line_id: str, actor: str, now: datetime) -> None:
+    """A line lowered to the units its supplier orders cover has nothing left to propose: ordered, or received when they are already here."""
+    from special_orders.states import _move  # states imports this module
+
+    ln = conn.execute(select(special_order_lines).where(special_order_lines.c.id == line_id)).one()
+    _move(conn, ln, RECEIVED if int(ln.received_qty) >= int(ln.qty) else ORDERED, actor, now, flags=[])
 
 
 def _iso(d: date | None) -> str | None:

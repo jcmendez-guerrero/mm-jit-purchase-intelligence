@@ -94,6 +94,12 @@ class SupplierGroup(BaseModel):
     minimum_status: Any | None = None
     free_delivery: Any | None = None
     shortfall_options: Any | None = None
+    confirmed_at: Annotated[
+        str | None,
+        Field(
+            description='When the buyer confirmed the order placed with this supplier; null while it is not confirmed'
+        ),
+    ] = None
 
 
 class ProposalDetail(BaseModel):

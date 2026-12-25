@@ -15,7 +15,8 @@ export const BudgetNotice: React.FC<{ flags: ProposalFlags | null | undefined }>
   const over = Number(flags?.over_budget ?? "0");
   const bound = (flags?.notes ?? []).filter((n) => n.startsWith(BOUND)).map((n) => n.slice(BOUND.length));
   const criticalExcess = (flags?.notes ?? []).includes("critical_over_budget");
-  if (deferred.length === 0 && over <= 0 && bound.length === 0) return null;
+  const ordersExcess = (flags?.notes ?? []).includes("special_orders_over_budget"); // feature 022 (FR-007)
+  if (deferred.length === 0 && over <= 0 && bound.length === 0 && !ordersExcess) return null;
 
   const capName = (c: { kind: string; supplier_name?: string | null }) =>
     c.kind === "supplier" ? t("proposals.budget.cap.supplier", { name: c.supplier_name ?? "—" }) : t(`proposals.budget.cap.${c.kind}`, { defaultValue: c.kind });
@@ -42,6 +43,7 @@ export const BudgetNotice: React.FC<{ flags: ProposalFlags | null | undefined }>
       )}
       {over > 0 && <p role="status">{t("proposals.budget.over", { amount: formatCurrencyEUR(over) })}</p>}
       {criticalExcess && <p role="alert">{t("proposals.budget.critical_excess")}</p>}
+      {ordersExcess && <p role="alert">{t("proposals.budget.orders_excess")}</p>}
     </section>
   );
 };

@@ -1100,6 +1100,8 @@ export interface SupplierGroup {
   expected_delivery_date: string | null;
   minimum_status: string;
   free_delivery: boolean;
+  /** When the buyer confirmed the order placed with this supplier; null or absent while it is not confirmed. */
+  confirmed_at?: string | null;
 }
 
 export type ProposalStatus = "draft" | "submitted" | "approved" | "exported" | "confirmed" | "superseded";
@@ -1470,6 +1472,10 @@ export class ApiClient {
     return this.request<JsonRecord>(`/proposals/${proposalId}/approve`, { method: "POST", headers: { "If-Match": `"${version}"` } });
   }
 
+  /** The order a buyer already placed with one supplier, with the real quantities and costs. */
+  async confirmSupplierOrder(proposalId: string, supplierId: string, lines: Array<{ line_id: string; qty: number; cost_with_recargo: string }>): Promise<JsonRecord> {
+    return this.request<JsonRecord>(`/proposals/${encodeURIComponent(proposalId)}/orders/${encodeURIComponent(supplierId)}/confirm`, { method: "POST", body: JSON.stringify({ lines }) });
+  }
 
   async getPolicyConsole(): Promise<PolicyConsole> {
     return this.request<PolicyConsole>("/policy-console");
@@ -1787,7 +1793,7 @@ export class ApiClient {
     return this.request("/customers", { method: "POST", body: JSON.stringify(body) });
   }
 
-  async editSpecialOrder(id: string, body: { version: number; customer_ref?: number; quantities?: Record<string, number>; date_needed?: string }): Promise<SpecialOrder> {
+  async editSpecialOrder(id: string, body: { version: number; customer_ref?: number; quantities?: Record<string, number>; date_needed?: string | null }): Promise<SpecialOrder> {
     return this.request<SpecialOrder>(`/special-orders/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) });
   }
 
@@ -1973,7 +1979,7 @@ export interface AttentionLine {
   sku: string | null;
   product_name?: string | null;
   qty: number;
-  reason: "pending_link" | "no_supplier_or_cost" | "product_inactive" | "uncovered" | "no_customer";
+  reason: "pending_link" | "no_supplier_or_cost" | "product_inactive" | "uncovered" | "not_confirmed" | "no_customer";
 }
 /** customer_match.v1: a Siweb customer found by name, phone or e-mail; phone and e-mail are masked. */
 export interface CustomerMatch {

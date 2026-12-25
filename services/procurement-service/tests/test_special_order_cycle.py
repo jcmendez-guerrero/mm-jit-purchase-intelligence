@@ -178,7 +178,8 @@ def test_a_replaced_draft_returns_its_orders_to_pending(conn):
     _oid, (lid,) = add_special_order(conn, [(1, 5, "pending")])
     _store(conn, sid, "2026-W45", 5)
     assert conn.execute(select(special_order_lines.c.state)).scalar_one() == "in_proposal"
-    _store(conn, sid, "2026-W45", 0)                                     # replaces it and buys nothing for the order
+    conn.execute(update(product_refs).where(product_refs.c.variant_id == 1).values(status="discontinued"))
+    _store(conn, sid, "2026-W45", 0)                                     # replaces it and buys nothing for the order: the product is inactive now
     assert conn.execute(select(special_order_lines.c.state)).scalar_one() == "pending" and held_qty(conn).get(lid, 0) == 0
 
 
@@ -293,9 +294,9 @@ def test_the_losing_request_of_a_double_click_gets_the_first_order(api, engine, 
     first = c.post("/special-orders", json=body, headers=h("shop", **{"Idempotency-Key": "k1"})).json()
     real, calls = orders._by_key, []
 
-    def blind_once(conn, key):                                           # the other request had not committed when this one looked
+    def blind_once(conn, key, digest):                                           # the other request had not committed when this one looked
         calls.append(key)
-        return None if len(calls) == 1 else real(conn, key)
+        return None if len(calls) == 1 else real(conn, key, digest)
 
     monkeypatch.setattr(orders, "_by_key", blind_once)
     again = c.post("/special-orders", json=body, headers=h("shop", **{"Idempotency-Key": "k1"}))

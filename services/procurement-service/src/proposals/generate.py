@@ -230,7 +230,10 @@ def _expected_delivery(inputs: ProposalInputs, supplier_id: str, lead_days: int)
 
 def store(conn: Connection, draft: Draft, created_by: str, week: str, budget: Decimal | None = None, now: datetime | None = None) -> str:
     """Persist a draft. Same week and inputs -> the existing proposal; an approved/exported week is never overwritten."""
+    from special_orders.draft_sync import allocate_on_store, lock_proposals, sync_draft
+
     now = now or datetime.now(UTC)
+    lock_proposals(conn)
     existing = conn.execute(select(proposals).where(proposals.c.week == week, proposals.c.status != "superseded")).all()
     for p in existing:
         if p.inputs_hash == draft.inputs_hash:
@@ -263,8 +266,7 @@ def store(conn: Connection, draft: Draft, created_by: str, week: str, budget: De
         conn.execute(insert(supplier_order_groups).values(
             proposal_id=pid, supplier_id=g.supplier_id, subtotal=g.subtotal, delivery_charge=g.delivery_charge, total_cost=g.total, expected_delivery_date=g.expected_delivery,
             minimum_status=g.minimum_status, free_delivery=g.free_delivery, shortfall_options=list(g.options), discount=g.discount))
-    from special_orders.draft_sync import allocate_on_store
-
     allocate_on_store(conn, pid, now, created_by)           # feature 022: which orders each line covers (no customer data)
     audit(conn, created_by, "proposal.generated", "proposal", pid, after={"week": week, "lines": len(draft.lines), "inputs_hash": draft.inputs_hash}, now=now)
+    sync_draft(conn, pid, now)                              # orders registered or raised while it was calculated (T111)
     return pid

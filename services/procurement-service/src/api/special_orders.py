@@ -186,18 +186,31 @@ def build_router(app: FastAPI) -> APIRouter:
             raise fail(exc) from exc
 
     @router.patch("/special-orders/{order_id}")
-    def patch(order_id: str, body: OrderPatch, conn: Connection = Depends(conn_dep), principal: Any = Depends(order_role)) -> dict[str, Any]:
+    def patch(order_id: str, body: OrderPatch, engine: Engine = Depends(get_engine), principal: Any = Depends(order_role)) -> dict[str, Any]:
         try:
-            version = edit_order(conn, order_id, principal.subject, body.version, body.quantities, body.date_needed)
-            if body.customer_ref is not None:                      # the name comes from Siweb, never from the browser
-                found = customers.detail(contacts(), body.customer_ref)
-                customers.link(conn, order_id, version, body.customer_ref, str(found["name"]), principal.subject)
-            return order_json(conn, get_order(conn, order_id))
+            # The name comes from Siweb, never from the browser. Read first: the edit locks the proposals, and Siweb may take seconds (T103).
+            found = read_customer(engine, body.customer_ref, principal.subject) if body.customer_ref is not None else None
+            with engine.begin() as conn:
+                version = edit_order(conn, order_id, principal.subject, body.version, body.quantities, body.date_needed,
+                                     clear_date="date_needed" in body.model_fields_set and body.date_needed is None)
+                if found is not None and body.customer_ref is not None:
+                    customers.link(conn, order_id, version, body.customer_ref, str(found["name"]), principal.subject)
+                return order_json(conn, get_order(conn, order_id))
         except SpecialOrderError as exc:
             raise fail(exc) from exc
 
     def contacts() -> Any:
         return getattr(app.state, "contacts", None)
+
+    def read_customer(engine: Engine, ref: int, actor: str) -> dict[str, Any]:
+        """One contact from Siweb; when it is no longer there, its open orders ask for a new link (research R9)."""
+        try:
+            return customers.detail(contacts(), ref)
+        except SpecialOrderError as exc:
+            if exc.code == "unknown_customer":
+                with engine.begin() as conn:                        # its own transaction: the refusal must not undo it
+                    flag_missing_customer(conn, ref, actor)
+            raise
 
     @router.get("/customers/search")
     def customer_search(q: str = Query(min_length=2, max_length=80), _p: Any = Depends(order_role)) -> dict[str, Any]:
@@ -213,11 +226,8 @@ def build_router(app: FastAPI) -> APIRouter:
     @router.get("/customers/{ref}")
     def customer_detail(ref: int, engine: Engine = Depends(get_engine), principal: Any = Depends(order_role)) -> dict[str, Any]:
         try:
-            return customers.detail(contacts(), ref)                # phone and e-mail for this answer only; never stored
+            return read_customer(engine, ref, principal.subject)    # phone and e-mail for this answer only; never stored
         except SpecialOrderError as exc:
-            if exc.code == "unknown_customer":
-                with engine.begin() as conn:                        # its own transaction: the refusal below must not undo it
-                    flag_missing_customer(conn, ref, principal.subject)
             raise fail(exc) from exc
 
     @router.post("/customers", status_code=201)

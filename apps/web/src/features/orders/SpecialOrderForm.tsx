@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, errorMessage, SpecialOrder } from "../../api/client";
+import { api, ApiError, errorMessage, SpecialOrder } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { FormField } from "../../ui/FormField";
@@ -17,7 +17,7 @@ import {
 
 /** Feature 022 (US1): register a customer special order for one or more products. Its units join the current draft or the next proposal. */
 export const SpecialOrderForm: React.FC<{
-  onRegistered?: (order: SpecialOrder) => void;
+  onRegistered?: () => void;
 }> = ({ onRegistered }) => {
   const { t } = useTranslation();
   const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
@@ -92,8 +92,15 @@ export const SpecialOrderForm: React.FC<{
       setFound({});
       setDateNeeded("");
       setKey(crypto.randomUUID());
-      onRegistered?.(order);
+      onRegistered?.();
     } catch (err) {
+      if (err instanceof ApiError && err.code === "idempotency_key_reuse") {
+        // An earlier attempt did arrive, with other content: show it in the list; pressing again registers this as another order.
+        setError(t("orders.already_registered"));
+        setKey(crypto.randomUUID());
+        onRegistered?.();
+        return;
+      }
       setError(errorMessage(err, t("common.error"))); // what was typed stays, so the employee can retry
     } finally {
       setBusy(false);

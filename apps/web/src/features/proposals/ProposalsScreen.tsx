@@ -7,7 +7,8 @@ import { VersionsUsed } from "./VersionsUsed";
 import { canRegister } from "../orders/ordersModel";
 import { OrderLink } from "./OrderLink";
 import { ProposalLineExplanation } from "./ProposalLineExplanation";
-import { canApprove, canEditLines, canExport, canSubmit, groupLinesBySupplier, pageLineGroups, parseQty } from "./proposalModel";
+import { SupplierOrderForm } from "./SupplierOrderForm";
+import { canApprove, canConfirmOrder, canEditLines, canExport, canSubmit, groupLinesBySupplier, pageLineGroups, parseQty } from "./proposalModel";
 import { renderScreenState, ScreenState } from "../../ui/ScreenState";
 import { useScreenLoad } from "../../ui/useScreenLoad";
 import { EmptyState } from "../../ui/EmptyState";
@@ -42,6 +43,7 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
   const [open, setOpen] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<"submit" | "approve" | null>(null);
   const [linePage, setLinePage] = useState(0);
+  const [ordering, setOrdering] = useState<string | null>(null);      // the supplier whose order is being confirmed
 
   const fail = useCallback((err: unknown) => setError(errorMessage(err, t("common.error"))), [t]);
 
@@ -52,6 +54,7 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
         setDrafts({});
         setOpen(null);
         setLinePage(0);
+        setOrdering(null);
       } catch (err) {
         fail(err);
       }
@@ -95,6 +98,7 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
     });
 
   const editable = current ? canEditLines(userRoles, current.status) : false;
+  const orderGroup = current && canConfirmOrder(userRoles, current.status) ? current.supplier_groups.find((g) => g.supplier_id === ordering && !g.confirmed_at) : undefined;
   const newer = current && current.status === "superseded" ? list.find((p) => p.week === current.week && p.status !== "superseded") : undefined;
   const shownLines = current ? (skuFilter ? current.lines.filter((l) => l.sku === skuFilter) : current.lines) : [];
   const pagedLines = pageLineGroups(current ? groupLinesBySupplier(shownLines, current.supplier_groups) : [], linePage, LINES_PER_PAGE);
@@ -236,10 +240,32 @@ export const ProposalsScreen: React.FC<Props> = ({ userRoles, skuFilter, onClear
                       <>
                         {g.free_delivery && <span>{t("proposals.group.free_delivery")} </span>}
                         {g.minimum_status === "shortfall" && <span role="note">{t("proposals.group.minimum_shortfall")}</span>}
+                        {g.confirmed_at && <span>{t("proposals.order.confirmed", { date: formatDate(new Date(g.confirmed_at)) })}</span>}
                       </>
                     ),
                   },
                 ]}
+              />
+            )}
+            {canConfirmOrder(userRoles, current.status) &&
+              current.supplier_groups
+                .filter((g) => !g.confirmed_at && g.supplier_id !== ordering)
+                .map((g) => (
+                  <Button key={g.supplier_id} variant="secondary" onClick={() => setOrdering(g.supplier_id)}>
+                    {t("proposals.order.confirm_for", { supplier: g.supplier_name ?? "" })}
+                  </Button>
+                ))}
+            {orderGroup && (
+              <SupplierOrderForm
+                key={orderGroup.supplier_id}
+                proposalId={current.id}
+                group={orderGroup}
+                lines={current.lines.filter((l) => l.supplier_id === orderGroup.supplier_id)}
+                onConfirmed={() => {
+                  setOrdering(null);
+                  void act(() => Promise.resolve());
+                }}
+                onCancel={() => setOrdering(null)}
               />
             )}
 

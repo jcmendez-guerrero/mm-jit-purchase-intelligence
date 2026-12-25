@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, SpecialOrder } from "../../src/api/client";
+import { api, ApiError, SpecialOrder } from "../../src/api/client";
 import { SpecialOrderForm } from "../../src/features/orders/SpecialOrderForm";
 import { lineError, toRequest } from "../../src/features/orders/ordersModel";
 import { specialSplit } from "../../src/features/proposals/proposalModel";
@@ -162,6 +162,27 @@ describe("SpecialOrderForm", () => {
       await screen.findByText("Escribe una cantidad entera de 1 o más."),
     ).toBeTruthy();
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it("says that an earlier attempt was registered, and lets a different order be saved (T102)", async () => {
+    const create = vi
+      .spyOn(api, "createSpecialOrder")
+      .mockRejectedValueOnce(new ApiError(422, "idempotency_key_reuse"))
+      .mockResolvedValue(ORDER);
+    const registered = vi.fn();
+    render(<SpecialOrderForm onRegistered={registered} />);
+    fireEvent.change(
+      screen.getByLabelText("Nombre del producto si no está en el catálogo"),
+      { target: { value: "Champú 250 ml" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Registrar pedido" }));
+    expect(
+      await screen.findByText(/ese pedido ya está registrado/),
+    ).toBeTruthy();
+    expect(registered).toHaveBeenCalledTimes(1); // the list shows it
+    fireEvent.click(screen.getByRole("button", { name: "Registrar pedido" }));
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    expect(create.mock.calls[1]![1]).not.toBe(create.mock.calls[0]![1]);
   });
 
   it("keeps what was typed when the server refuses", async () => {

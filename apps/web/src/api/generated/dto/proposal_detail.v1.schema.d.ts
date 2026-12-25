@@ -84,5 +84,9 @@ export interface ProposalDetail {
     minimum_status?: unknown;
     free_delivery?: unknown;
     shortfall_options?: unknown;
+    /**
+     * When the buyer confirmed the order placed with this supplier; null while it is not confirmed
+     */
+    confirmed_at?: string | null;
   }[];
 }

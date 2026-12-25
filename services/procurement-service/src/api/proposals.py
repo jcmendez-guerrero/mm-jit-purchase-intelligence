@@ -20,7 +20,15 @@ from costs.writes import (
     set_override,
     writer_view,
 )
-from db.tables import approvals, product_refs, proposal_lines, proposals, supplier_order_groups, suppliers
+from db.tables import (
+    approvals,
+    inbound_orders,
+    product_refs,
+    proposal_lines,
+    proposals,
+    supplier_order_groups,
+    suppliers,
+)
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from mmi_common.errors import error_code
@@ -51,7 +59,7 @@ class LineEdit(BaseModel):
 
 
 class ConfirmLineBody(BaseModel):
-    variant_id: int = Field(ge=1)
+    line_id: str = Field(min_length=1, max_length=36)        # the proposal line: the browser never sends a Siweb id
     qty: int = Field(ge=0)
     cost_with_recargo: Decimal = Field(ge=0)
 
@@ -135,6 +143,7 @@ def proposal_json(conn: Connection, p: Any) -> dict[str, Any]:
     lines = conn.execute(select(proposal_lines).where(proposal_lines.c.proposal_id == p.id).order_by(proposal_lines.c.variant_id)).all()
     groups = conn.execute(select(supplier_order_groups).where(supplier_order_groups.c.proposal_id == p.id).order_by(supplier_order_groups.c.supplier_id)).all()
     last = conn.execute(select(approvals).where(approvals.c.proposal_id == p.id).order_by(approvals.c.id.desc()).limit(1)).first()
+    confirmed = {r.supplier_id: r.confirmed_at for r in conn.execute(select(inbound_orders).where(inbound_orders.c.proposal_id == p.id)).all()}
     s = lambda v: str(Decimal(str(v)))  # noqa: E731
     names = {r.variant_id: (r.sku, r.name) for r in conn.execute(select(product_refs.c.variant_id, product_refs.c.sku, product_refs.c.name)).all()}
     supplier_names = {r.id: r.name for r in conn.execute(select(suppliers.c.id, suppliers.c.name)).all()}
@@ -154,7 +163,8 @@ def proposal_json(conn: Connection, p: Any) -> dict[str, Any]:
         "supplier_groups": [{"supplier_id": g.supplier_id, "supplier_name": supplier_names.get(g.supplier_id), "subtotal": s(g.subtotal),
                              "discount": s(g.discount), "delivery_charge": s(g.delivery_charge), "total_cost": s(g.total_cost),
                              "expected_delivery_date": g.expected_delivery_date.isoformat() if g.expected_delivery_date else None, "minimum_status": g.minimum_status,
-                             "free_delivery": g.free_delivery, "shortfall_options": g.shortfall_options} for g in groups],
+                             "free_delivery": g.free_delivery, "shortfall_options": g.shortfall_options,
+                             "confirmed_at": confirmed[g.supplier_id].isoformat() if g.supplier_id in confirmed else None} for g in groups],
     }
 
 
@@ -263,8 +273,12 @@ def build_router(app: FastAPI) -> APIRouter:
     def confirm(proposal_id: str, supplier_id: str, body: OrderConfirmation, conn: Connection = Depends(conn_dep),
                 principal: Any = Depends(require("buyer"))) -> dict[str, Any]:
         writer: BlobWriter = _need(app, "blob_writer")
+        variants = {r.id: int(r.variant_id) for r in conn.execute(select(proposal_lines.c.id, proposal_lines.c.variant_id).where(
+            proposal_lines.c.proposal_id == proposal_id, proposal_lines.c.supplier_id == supplier_id)).all()}
+        if any(x.line_id not in variants for x in body.lines):
+            raise HTTPException(409, "line_not_in_proposal")
         try:
-            res = confirm_order(conn, proposal_id, supplier_id, [ConfirmLine(x.variant_id, x.qty, x.cost_with_recargo) for x in body.lines],
+            res = confirm_order(conn, proposal_id, supplier_id, [ConfirmLine(variants[x.line_id], x.qty, x.cost_with_recargo) for x in body.lines],
                                 principal.subject, writer, erp_purchase_ref=body.erp_purchase_ref)
         except (OrderError, ProposalStateError) as exc:
             raise HTTPException(409, error_code(exc)) from exc

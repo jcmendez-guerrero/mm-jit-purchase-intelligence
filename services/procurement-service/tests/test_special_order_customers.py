@@ -78,3 +78,28 @@ def test_siweb_down_keeps_the_order_without_a_customer(api, engine):
         oid, _ = add_special_order(conn, [(None, 1, "pending_link", "x")])
     r = c.patch(f"/special-orders/{oid}", json={"version": 1, "customer_ref": 501}, headers=h("shop"))
     assert r.status_code == 503 and r.json()["detail"] == "customers_unavailable"
+
+
+def test_a_duplicate_found_by_phone_and_by_email_is_listed_once(api):
+    c, _ = api
+    c.app.state.contacts = FakeContacts()
+    r = c.post("/customers", json={"name": "Ana S.", "phone": "600000001", "email": "ana@example.invalid"}, headers=h("shop"))
+    assert r.status_code == 409 and [m["customer_ref"] for m in r.json()["matches"]] == [501]
+
+
+def test_a_customer_missing_while_linking_marks_its_other_orders(api, engine):
+    c, _ = api
+
+    class Gone(FakeContacts):
+        def detail(self, ref):
+            raise SpecialOrderError("unknown_customer", 404)
+
+    c.app.state.contacts = Gone()
+    with engine.begin() as conn:
+        known, _ = add_special_order(conn, [(None, 1, "pending_link", "x")], customer=(501, "Ana Sintetica"))
+        new, _ = add_special_order(conn, [(None, 1, "pending_link", "x")])
+    r = c.patch(f"/special-orders/{new}", json={"version": 1, "customer_ref": 501}, headers=h("shop"))
+    assert (r.status_code, r.json()["detail"]) == (404, "unknown_customer")
+    assert c.get(f"/special-orders/{known}", headers=h("shop")).json()["customer_state"] == "needs_review"
+    out = c.get(f"/special-orders/{new}", headers=h("shop")).json()
+    assert (out["customer_state"], out["version"]) == ("none", 1)

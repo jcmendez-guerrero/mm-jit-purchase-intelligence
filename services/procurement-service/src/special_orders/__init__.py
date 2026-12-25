@@ -7,8 +7,9 @@ note, but it is never logged, exported, sent in events or used in a decision.
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import datetime
 
-from db.tables import product_refs, proposals, special_order_allocations, special_order_lines
+from db.tables import approvals, product_refs, proposals, special_order_allocations, special_order_lines
 from sqlalchemy import select
 from sqlalchemy.engine import Connection
 
@@ -18,8 +19,8 @@ LINE_STATES = (PENDING_LINK, PENDING, IN_PROPOSAL, ORDERED, RECEIVED, HANDED_OVE
 FINAL = (HANDED_OVER, CANCELLED)
 TRANSITIONS: dict[str, frozenset[str]] = {
     PENDING_LINK: frozenset({PENDING, CANCELLED}),
-    PENDING: frozenset({IN_PROPOSAL, CANCELLED}),
-    IN_PROPOSAL: frozenset({PENDING, ORDERED, CANCELLED}),
+    PENDING: frozenset({IN_PROPOSAL, ORDERED, RECEIVED, CANCELLED}),        # ordered or received: lowered to the units already bought
+    IN_PROPOSAL: frozenset({PENDING, ORDERED, RECEIVED, CANCELLED}),
     ORDERED: frozenset({RECEIVED, CANCELLED}),
     RECEIVED: frozenset({HANDED_OVER, CANCELLED}),
     HANDED_OVER: frozenset(),
@@ -48,6 +49,19 @@ def held_qty(conn: Connection, exclude: str | None = None, week: str | None = No
                           .where(special_order_allocations.c.inbound_order_id.is_(None), proposals.c.status != "superseded")).all():
         if r.proposal_id == exclude or (r.status == "draft" and not drafts) or (r.status == "submitted" and r.week == week):
             continue
+        out[r.line_id] += int(r.qty)
+    return out
+
+
+def committed_qty(conn: Connection, approved_before: datetime | None = None) -> dict[str, int]:
+    """Units per order line in an approved or exported proposal whose supplier order is not confirmed yet: a person already decided to buy them.
+    ``approved_before`` keeps only proposals approved before that moment."""
+    q = (select(special_order_allocations.c.line_id, special_order_allocations.c.qty).join(proposals, proposals.c.id == special_order_allocations.c.proposal_id)
+         .where(special_order_allocations.c.inbound_order_id.is_(None), proposals.c.status.in_(("approved", "exported"))))
+    if approved_before is not None:
+        q = q.where(proposals.c.id.in_(select(approvals.c.proposal_id).where(approvals.c.decision == "approved", approvals.c.decided_at < approved_before)))
+    out: dict[str, int] = defaultdict(int)
+    for r in conn.execute(q).all():
         out[r.line_id] += int(r.qty)
     return out
 

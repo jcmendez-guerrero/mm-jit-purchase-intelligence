@@ -12,6 +12,7 @@ from auth.session import (
     SessionData,
     clear_session_cookie,
     create_session,
+    get_current_session,
     set_session_cookie,
 )
 from clients.inventory import InventoryClient
@@ -26,6 +27,7 @@ logger = logging.getLogger("mmi.api_bff.routes")
 
 router = APIRouter()
 SKU_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$"      # one rule for every route that takes a SKU: no `..`, no slash (httpx would collapse dot-segments)
+RENEWED_PATH = "/segundo-factor"                  # the web page that ends a renewal
 EXPORT_ROLES = ("buyer", "approver", "admin")        # FR-010: the roles that may download a proposal or a scenario file
 
 _inventory_client = InventoryClient()
@@ -61,18 +63,19 @@ def auth_config() -> dict[str, Any]:
     return {"mode": "entra" if entra.entra_config() else "none"}
 
 
-def _login_failed(code: str) -> RedirectResponse:
-    resp = RedirectResponse(f"/?login_error={code}", status_code=303)
+def _login_failed(code: str, renewing: bool = False) -> RedirectResponse:
+    resp = RedirectResponse(f"{RENEWED_PATH}?error=1" if renewing else f"/?login_error={code}", status_code=303)
     resp.delete_cookie(entra.STATE_COOKIE, path="/api/auth")
     return resp
 
 
 @router.get("/auth/login")
-def entra_login() -> Response:
+def entra_login(renew: bool = False) -> Response:
+    """``renew=1``: a signed-in person verifies the second factor again in another tab (feature 022, T100)."""
     cfg = entra.entra_config()
     if cfg is None or dev_login_enabled():
         raise HTTPException(status_code=404, detail="not_found")
-    url, cookie = entra.begin(cfg)
+    url, cookie = entra.begin(cfg, renew)
     resp = RedirectResponse(url, status_code=303)
     secure = os.environ.get("MMI_ENV", "dev") == "prod" or os.environ.get("MMI_COOKIE_SECURE", "").lower() in ("1", "true")
     resp.set_cookie(entra.STATE_COOKIE, cookie, max_age=entra.STATE_TTL_SECONDS, httponly=True, samesite="lax", secure=secure, path="/api/auth")
@@ -84,21 +87,27 @@ def entra_callback(request: Request, code: str = "", state: str = "", error: str
     cfg = entra.entra_config()
     if cfg is None or dev_login_enabled():
         raise HTTPException(status_code=404, detail="not_found")
+    current = get_current_session(request)
+    renewing = current is not None and entra.is_renewal(request.cookies.get(entra.STATE_COOKIE))      # with the session gone it is an ordinary sign-in
     if error or not code or not state:
-        return _login_failed("denied")
+        return _login_failed("denied", renewing)
     try:
         user_id, email, token_roles, mfa_time, name = entra.complete(cfg, request.cookies.get(entra.STATE_COOKIE), state, code)
     except entra.EntraError as exc:
         logger.warning("entra sign-in refused: %s", exc.code)
-        return _login_failed(exc.code)
+        return _login_failed(exc.code, renewing)
     from routes.admin_roles import get_store
 
     rec = get_store().get(user_id)                         # the in-app registry wins; otherwise the token's app roles
     if rec is not None and not rec.active:
-        return _login_failed("forbidden")
+        return _login_failed("forbidden", renewing)
     roles = list(rec.roles) if rec else (token_roles or ["viewer"])
     session = create_session(user_id=user_id, email=email, roles=roles, mfa_auth_time=mfa_time or datetime(1970, 1, 1, tzinfo=UTC), name=name)
-    resp = RedirectResponse("/", status_code=303)
+    if renewing and current is not None:
+        if user_id != current.user_id or not session.is_mfa_fresh():
+            return _login_failed("denied", True)           # another account, or no proof of a new second factor: the open session stays as it was
+        session.csrf_token = current.csrf_token            # the page left open in the other tab goes on working
+    resp = RedirectResponse(RENEWED_PATH if renewing else "/", status_code=303)
     set_session_cookie(resp, session)
     resp.delete_cookie(entra.STATE_COOKIE, path="/api/auth")
     return resp

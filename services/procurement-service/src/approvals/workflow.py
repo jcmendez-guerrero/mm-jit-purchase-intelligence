@@ -53,7 +53,10 @@ def _authors(p: Any) -> set[str]:
 
 
 def submit(conn: Connection, proposal_id: str, actor: str, expected_version: int, users: UserDirectory, now: datetime | None = None) -> None:
+    from special_orders.draft_sync import lock_proposals
+
     now = now or datetime.now(UTC)
+    lock_proposals(conn)                          # an order saved at the same moment changes the version first (T107)
     p = _get(conn, proposal_id)
     if p.status == "superseded":
         raise ProposalSupersededError("a superseded proposal cannot be submitted")
@@ -70,7 +73,10 @@ def submit(conn: Connection, proposal_id: str, actor: str, expected_version: int
 
 
 def decide(conn: Connection, proposal_id: str, principal: Principal, expected_version: int, approve: bool = True, now: datetime | None = None) -> None:
+    from special_orders.draft_sync import lock_proposals
+
     now = now or datetime.now(UTC)
+    lock_proposals(conn)
     p = _get(conn, proposal_id)
     if "approver" not in principal.roles:
         raise ApprovalError("not_an_approver")

@@ -26,12 +26,18 @@ from db.tables import (
     supplier_order_groups,
     suppliers,
 )
-from proposals.edit import _group_totals
+from proposals.edit import _group_totals, refresh_budget_flags
 from proposals.generate import NAMESPACE
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.engine import Connection
 
 from special_orders import IN_PROPOSAL, PENDING, held_qty
+
+
+def lock_proposals(conn: Connection) -> None:
+    """People changing orders or live proposals at the same time take turns (T093). Call it first, before anything is read to decide or written to the audit
+    chain, which also makes writers wait: with one order for both, neither can wait for the other. SQLite ignores the lock."""
+    conn.execute(select(proposals.c.id).where(proposals.c.status != "superseded").order_by(proposals.c.id).with_for_update()).all()
 
 
 def current_draft(conn: Connection) -> Any:
@@ -147,10 +153,6 @@ def _set_units(conn: Connection, p: Any, ln: Any, wanted: int, actor: str, now: 
             explanation={"version": 1, "policy": "special_order", "need": 0, "supplier": {"chosen": sid, "reason": "special_order"}},
             alternatives_compared=[], manual_override=False, topup=False, special_order_qty=0))
         row = conn.execute(line_of).first()
-    _res, eff = _offer(conn, int(row.product_id), row.supplier_id, vid, load_rules(conn), now)
-    pack, moq = (eff.pack_multiple or 1, eff.min_qty_units or 0) if eff else (1, 0)
-    new_qty, base, units = _line_qty(row, delta, pack, moq)
-    special = max(int(row.special_order_qty) + delta, 0)
     if alloc and wanted == 0:
         conn.execute(delete(special_order_allocations).where(where))
     elif alloc:
@@ -159,6 +161,17 @@ def _set_units(conn: Connection, p: Any, ln: Any, wanted: int, actor: str, now: 
         conn.execute(insert(special_order_allocations).values(line_id=ln.id, proposal_id=p.id, variant_id=vid, qty=wanted))
     if wanted:
         _covered(conn, ln, actor, now)
+    _add_units(conn, p, row, delta, actor, now)
+    return True
+
+
+def _add_units(conn: Connection, p: Any, row: Any, delta: int, actor: str, now: datetime) -> None:
+    """Add special units to a proposal line, or take them away, with its rounding, totals, notices and history."""
+    vid = int(row.variant_id)
+    _res, eff = _offer(conn, int(row.product_id), row.supplier_id, vid, load_rules(conn), now)
+    pack, moq = (eff.pack_multiple or 1, eff.min_qty_units or 0) if eff else (1, 0)
+    new_qty, base, units = _line_qty(row, delta, pack, moq)
+    special = max(int(row.special_order_qty) + delta, 0)
     explanation = {**(row.explanation or {}), "special_qty": special, "special_orders": _orders_of(conn, p.id, vid), "special_base": base}
     if explanation.get("need") is not None:
         explanation["need"] = max(int(explanation["need"]) + delta, 0)
@@ -167,10 +180,10 @@ def _set_units(conn: Connection, p: Any, ln: Any, wanted: int, actor: str, now: 
     conn.execute(update(proposal_lines).where(proposal_lines.c.id == row.id).values(
         qty=new_qty, line_total=unit * new_qty, special_order_qty=special, explanation=explanation, constraints_applied=constraints))
     _write_group(conn, p.id, row.supplier_id, now)
+    refresh_budget_flags(conn, conn.execute(select(proposals).where(proposals.c.id == p.id)).one())      # read again: p may be older than the last change
     version = mark_edited(conn, p, actor, now)
     audit(conn, actor, "proposal.special_order_applied", "proposal", p.id, before={"variant_id": vid, "qty": int(row.qty), "version": p.version},
           after={"variant_id": vid, "qty": new_qty, "special_qty": special, "version": version}, now=now)
-    return True
 
 
 def apply_line_change(conn: Connection, line_id: str, actor: str, now: datetime) -> bool:
@@ -178,6 +191,7 @@ def apply_line_change(conn: Connection, line_id: str, actor: str, now: datetime)
 
     The draft that already buys for the line, or else the current one. Units in any other live proposal are not bought again (FR-012).
     """
+    lock_proposals(conn)
     p = conn.execute(select(proposals).join(special_order_allocations, special_order_allocations.c.proposal_id == proposals.c.id)
                      .where(special_order_allocations.c.line_id == line_id, proposals.c.status == "draft")).first() or current_draft(conn)
     if p is None:
@@ -226,6 +240,9 @@ def allocate_on_store(conn: Connection, proposal_id: str, now: datetime, actor: 
             left -= take
         conn.execute(update(proposal_lines).where(proposal_lines.c.id == row.id).values(
             explanation={**(row.explanation or {}), "special_orders": _orders_of(conn, proposal_id, row.variant_id)}))
+        if left > 0:                                             # cancelled or lowered while the proposal was calculated: nobody wants them (T111)
+            p = conn.execute(select(proposals).where(proposals.c.id == proposal_id)).one()
+            _add_units(conn, p, conn.execute(select(proposal_lines).where(proposal_lines.c.id == row.id)).one(), -left, actor, now)
 
 
 def _release_superseded(conn: Connection, now: datetime, actor: str) -> None:

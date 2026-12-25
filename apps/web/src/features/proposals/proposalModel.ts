@@ -18,6 +18,11 @@ export function canExport(roles: string[], status: ProposalStatus): boolean {
   return (status === "approved" || status === "exported") && canDownload(roles);
 }
 
+/** The buyer records what was really ordered from a supplier once the proposal is approved. */
+export function canConfirmOrder(roles: string[], status: ProposalStatus): boolean {
+  return roles.includes("buyer") && (status === "approved" || status === "exported");
+}
+
 /** Only approvers decide; an admin role alone does not approve. */
 export function canApprove(roles: string[], status: ProposalStatus): boolean {
   return roles.includes("approver") && status === "submitted";

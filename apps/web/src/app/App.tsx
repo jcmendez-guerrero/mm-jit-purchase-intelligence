@@ -25,6 +25,7 @@ import { LoginScreen } from "./LoginScreen";
 import { NoAccess } from "./NoAccess";
 import { NotFound } from "./NotFound";
 import { homePath } from "./routes";
+import { SecondFactorResult } from "./SecondFactorResult";
 
 /** The selected warehouse lives in the address (?almacen=), so a link reproduces the view (FR-002). */
 const DashboardRoute: React.FC<{ userRoles: string[] }> = ({ userRoles }) => {
@@ -171,6 +172,7 @@ export const App: React.FC = () => {
   return (
     <NoticeProvider>
     <Routes>
+      <Route path="segundo-factor" element={<SecondFactorResult />} />
       <Route element={<AppShell session={session} roles={userRoles} sessionExpired={sessionExpired} onLogout={handleLogout} features={features} />}>
         <Route index element={<Navigate to={homePath(userRoles)} replace />} />
         <Route path="panel" element={<DashboardRoute userRoles={userRoles} />} />

@@ -36,6 +36,11 @@ export const OrdersScreen: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => api.getSpecialOrders(applied), [applied]);
   const screen = useScreenLoad(load);
+  const [changes, setChanges] = useState(0);
+  const refresh = () => {
+    void screen.retry();
+    setChanges((n) => n + 1);
+  };
   const canLink = ["buyer", "admin"].some((r) => userRoles.includes(r));
 
   const openOrder = useCallback(
@@ -60,15 +65,24 @@ export const OrdersScreen: React.FC<{
   const orders = screen.data?.orders ?? [];
   const total = screen.data?.total ?? 0;
   const pages = Math.max(Math.ceil(total / PAGE_SIZE), 1);
+  const pastTheEnd = orders.length === 0 && total > 0 && applied.page > pages;
+  useEffect(() => {
+    if (pastTheEnd) setApplied((a) => ({ ...a, page: pages })); // the last order of this page is gone: show the last page left
+  }, [pastTheEnd, pages]);
 
   return (
     <section aria-labelledby="orders-title">
       <h2 id="orders-title">{t("orders.title")}</h2>
       <p>{t("orders.subtitle")}</p>
       {canRegister(userRoles) && (
-        <SpecialOrderForm onRegistered={() => void screen.retry()} />
+        <SpecialOrderForm onRegistered={refresh} />
       )}
-      {canLink && <AttentionList onOpen={(id) => void openOrder(id)} />}
+      {canLink && (
+        <AttentionList
+          onOpen={(id) => void openOrder(id)}
+          changes={changes}
+        />
+      )}
       <form
         className="mmi-filterbar"
         onSubmit={(e) => {
@@ -201,7 +215,7 @@ export const OrdersScreen: React.FC<{
           onClose={() => setDetail(null)}
           onChanged={(o) => {
             setDetail(o);
-            void screen.retry();
+            refresh();
           }}
         />
       )}
@@ -217,7 +231,7 @@ export const OrdersScreen: React.FC<{
           }
           onDone={() => {
             setDetail(null);
-            void screen.retry();
+            refresh();
           }}
         />
       )}

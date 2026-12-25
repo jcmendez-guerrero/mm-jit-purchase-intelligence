@@ -50,7 +50,7 @@ class ConfirmResult:
 def confirm_order(conn: Connection, proposal_id: str, supplier_id: str, lines: list[ConfirmLine], actor: str, writer: BlobWriter,
                   now: datetime | None = None, erp_purchase_ref: int | None = None, expected_delivery: date | None = None) -> ConfirmResult:
     now = now or datetime.now(UTC)
-    p = conn.execute(select(proposals).where(proposals.c.id == proposal_id)).first()
+    p = conn.execute(select(proposals).where(proposals.c.id == proposal_id).with_for_update()).first()     # two confirmations at once: the second is refused
     if p is None:
         raise ProposalStateError("unknown proposal")
     if p.status not in ("approved", "exported") or not is_approval_valid(conn, proposal_id):

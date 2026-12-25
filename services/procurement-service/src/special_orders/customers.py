@@ -89,7 +89,7 @@ def create(api: ContactsApi | None, name: str, phone: str | None, email: str | N
     if auth_time is None or now - (auth_time if auth_time.tzinfo else auth_time.replace(tzinfo=UTC)) > FRESH:
         raise SpecialOrderError("auth_mfa_stale", 403)
     c = _api(api)
-    matches = [m for q in (phone, email) if q for m in c.search(q)]
+    matches = list({m["customer_ref"]: m for q in (phone, email) if q for m in c.search(q)}.values())      # found by both: listed once
     if matches and not confirm_no_duplicate:
         err = SpecialOrderError("customer_probable_duplicate", 409)
         err.matches = [{k: m.get(k) for k in ("customer_ref", "name", "phone_masked", "email_masked")} for m in matches]  # type: ignore[attr-defined]

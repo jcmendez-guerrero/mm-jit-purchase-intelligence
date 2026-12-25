@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, errorMessage } from "../../api/client";
+import { ActionError } from "../../ui/ActionError";
 import { Button } from "../../ui/Button";
 
 /** Phone and e-mail read from Siweb when somebody asks, to call when the goods arrive. Kept only while they are on screen (FR-015). */
@@ -52,7 +53,7 @@ export const BlockedCustomer: React.FC<{ orderId: string }> = ({ orderId }) => {
   const { t } = useTranslation();
   const [reason, setReason] = useState<(typeof REASONS)[number] | "">("");
   const [shown, setShown] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const show = async () => {
     if (!reason) return;
     setError(null);
@@ -65,16 +66,12 @@ export const BlockedCustomer: React.FC<{ orderId: string }> = ({ orderId }) => {
         }),
       );
     } catch (err) {
-      setError(errorMessage(err, t("common.error")));
+      setError(err);
     }
   };
   return (
     <div>
-      {error && (
-        <p role="alert" className="mmi-error">
-          {error}
-        </p>
-      )}
+      <ActionError error={error} />
       <label htmlFor="blocked-reason">{t("orders.blocked_view.reason")}</label>{" "}
       <select
         id="blocked-reason"

@@ -9,6 +9,7 @@ import "../../src/i18n";
 
 beforeEach(() => {
   vi.spyOn(api, "getCustomersStatus").mockResolvedValue({ enabled: true });
+  vi.spyOn(api, "getAuthConfig").mockResolvedValue({ mode: "entra" });
 });
 afterEach(() => {
   cleanup();
@@ -74,6 +75,27 @@ describe("CustomerPicker", () => {
     confirm();
     expect(await screen.findByText(/volver a verificar tu segundo factor/)).toBeTruthy();
     expect((screen.getByLabelText("Nombre del cliente") as HTMLInputElement).value).toBe("Ana S.");
+    // T100: a new verification in another tab, so the page and what was typed stay
+    const link = await screen.findByRole("link", { name: "Verificar de nuevo (se abre en otra pestaña)" });
+    expect(link.getAttribute("href")).toBe("/api/auth/login?renew=1");
+    expect(link.getAttribute("target")).toBe("_blank");
+  });
+
+  it("verifies again in place with the local sign-in, and the customer can then be created (T100)", async () => {
+    vi.spyOn(api, "getAuthConfig").mockResolvedValue({ mode: "dev" });
+    vi.spyOn(api, "getMe").mockResolvedValue({ user_id: "shop-1", roles: ["shop"] } as never);
+    const login = vi.spyOn(api, "devLogin").mockResolvedValue({} as never);
+    vi.spyOn(api, "createCustomer").mockRejectedValueOnce(new ApiError(403, "auth_mfa_stale")).mockResolvedValue({ customer_ref: 777, name: "Ana S." });
+    render(<Harness />);
+    await fillNew();
+    fireEvent.click(screen.getByRole("button", { name: "Crear cliente en Siweb" }));
+    confirm();
+    fireEvent.click(await screen.findByRole("button", { name: "Verificar de nuevo" }));
+    expect(await screen.findByText(/Verificado\. Repite la acción/)).toBeTruthy();
+    expect(login).toHaveBeenCalledWith("shop-1", ["shop"]);
+    fireEvent.click(screen.getByRole("button", { name: "Crear cliente en Siweb" }));
+    confirm();
+    expect(await screen.findByText("Cliente: Ana S.")).toBeTruthy();
   });
 
   it("hides the customer controls while customers are switched off (T084)", async () => {
@@ -114,6 +136,15 @@ describe("CustomerErasure", () => {
     await erase();
     expect(await screen.findByText(/Datos bloqueados en 2 pedidos\. .*gestiona su supresión directamente en Siweb/)).toBeTruthy();
     expect(call).toHaveBeenCalledWith(501);
+  });
+
+  it("offers to verify again when the second factor is stale (T100)", async () => {
+    vi.spyOn(api, "eraseCustomer").mockRejectedValue(new ApiError(403, "auth_mfa_stale"));
+    render(<CustomerErasure fromOrder={{ customer_ref: 501, name: "Ana Sintética" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Elegir el cliente del pedido abierto: Ana Sintética" }));
+    await erase();
+    expect(await screen.findByRole("link", { name: /Verificar de nuevo/ })).toBeTruthy();
+    expect(screen.getByText("Cliente: Ana Sintética")).toBeTruthy();
   });
 
   it("offers the customer of the open order, also when Siweb is switched off (T080)", async () => {

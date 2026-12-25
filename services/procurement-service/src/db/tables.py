@@ -251,6 +251,9 @@ inbound_order_lines = Table(
     Column("qty", Integer, nullable=False),
     Column("confirmed_cost_with_recargo", MONEY, nullable=False),
     Column("received_qty", Integer, nullable=False, default=0),
+    # MMI 022 (migration 0017): received units a person marked by hand and no stock movement confirmed yet, and when
+    Column("manual_qty", Integer, nullable=False, default=0, server_default="0"),
+    Column("manual_at", DateTime(timezone=True)),
 )
 receipt_matches = Table(
     "receipt_matches", metadata,
@@ -528,6 +531,7 @@ special_orders = Table(
     Column("blocked_at", DateTime(timezone=True)),
     Column("closed_at", DateTime(timezone=True), index=True),
     Column("idempotency_key", String(80), unique=True),
+    Column("idempotency_hash", String(64)),                                    # the request behind the key (migration 0017); null in older orders
     Column("updated_by", String(120), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
 )

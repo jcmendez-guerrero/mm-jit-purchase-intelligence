@@ -139,4 +139,40 @@ describe("ProposalsScreen", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Otra persona ha modificado");
     await waitFor(() => expect(api.getProposal).toHaveBeenCalledTimes(2));
   });
+
+  it("lets the buyer confirm the supplier order with the real quantities and costs (022, T092)", async () => {
+    const approved = proposal({ status: "approved" });
+    const get = vi.spyOn(api, "getProposal").mockResolvedValue(approved);
+    const send = vi.spyOn(api, "confirmSupplierOrder").mockRejectedValueOnce(new ApiError(409, "already_confirmed")).mockResolvedValue({});
+    render(<ProposalsScreen userRoles={["viewer", "buyer"]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar pedido a Proveedor Sintético A" }));
+    const cost = screen.getByLabelText(/Coste por unidad con recargo de SYN-001/) as HTMLInputElement;
+    expect(cost.value).toBe("10");
+    fireEvent.change(cost, { target: { value: "x" } });
+    const confirm = screen.getByRole("button", { name: "Confirmar pedido" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(cost, { target: { value: "9,75" } });
+    fireEvent.change(screen.getByLabelText(/Cantidad pedida de SYN-001/), { target: { value: "8" } });
+    fireEvent.click(confirm);
+    confirmAction();
+    expect(await screen.findByText(/ya está confirmado/)).toBeTruthy();
+    expect((screen.getByLabelText(/Cantidad pedida de SYN-001/) as HTMLInputElement).value).toBe("8"); // what was typed stays
+    get.mockResolvedValue(proposal({ status: "approved", supplier_groups: [{ ...approved.supplier_groups[0]!, confirmed_at: "2026-11-09T10:00:00Z" }] }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar pedido" }));
+    confirmAction();
+    expect(await screen.findByText("Pedido confirmado el 09/11/2026")).toBeTruthy();
+    expect(send).toHaveBeenLastCalledWith("p1", "s1", [{ line_id: "l1", qty: 8, cost_with_recargo: "9.75" }]);
+    expect(screen.queryByRole("button", { name: /Confirmar pedido/ })).toBeNull();
+  });
+
+  it("offers the supplier order only to a buyer and only once approved (022, T092)", async () => {
+    render(<ProposalsScreen userRoles={["viewer", "buyer"]} />);
+    await screen.findByText(/SYN-001/);
+    expect(screen.queryByRole("button", { name: /Confirmar pedido/ })).toBeNull();
+    cleanup();
+    vi.spyOn(api, "getProposal").mockResolvedValue(proposal({ status: "approved" }));
+    render(<ProposalsScreen userRoles={["viewer", "approver"]} />);
+    await screen.findByText(/SYN-001/);
+    expect(screen.queryByRole("button", { name: /Confirmar pedido/ })).toBeNull();
+  });
 });

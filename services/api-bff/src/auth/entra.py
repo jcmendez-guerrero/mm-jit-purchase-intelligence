@@ -98,16 +98,22 @@ def _unsign(value: str) -> dict[str, Any] | None:
         return None
 
 
-def begin(cfg: EntraConfig) -> tuple[str, str]:
-    """Return (authorize URL, signed state cookie value). State, nonce and PKCE verifier live only in the cookie."""
+def begin(cfg: EntraConfig, renew: bool = False) -> tuple[str, str]:
+    """Return (authorize URL, signed state cookie value). State, nonce and PKCE verifier live only in the cookie. ``renew`` asks for a new sign-in even with an
+    open Entra session: ``max_age=0`` also makes the provider return ``auth_time``."""
     state, nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
-    cookie = _sign({"s": state, "n": nonce, "v": verifier, "exp": int(datetime.now(UTC).timestamp()) + STATE_TTL_SECONDS})
+    cookie = _sign({"s": state, "n": nonce, "v": verifier, "r": renew, "exp": int(datetime.now(UTC).timestamp()) + STATE_TTL_SECONDS})
     query = urlencode({
         "client_id": cfg.client_id, "response_type": "code", "redirect_uri": cfg.redirect_uri, "response_mode": "query",
         "scope": "openid profile email", "state": state, "nonce": nonce,
         "code_challenge": pkce_challenge(verifier), "code_challenge_method": "S256",
+        **({"prompt": "login", "max_age": "0"} if renew else {}),
     })
     return f"{cfg.authorize_url}?{query}", cookie
+
+
+def is_renewal(state_cookie: str | None) -> bool:
+    return bool((_unsign(state_cookie or "") or {}).get("r"))
 
 
 def exchange_code(cfg: EntraConfig, code: str, verifier: str) -> str:

@@ -289,6 +289,31 @@ describe("OrdersScreen", () => {
     );
   });
 
+  it("clears the date needed and reads the buyer's list again (T104, T105)", async () => {
+    await open(PENDING, ["buyer"]);
+    const attention = vi.spyOn(api, "getOrderAttention");
+    const before = attention.mock.calls.length;
+    const edit = vi
+      .spyOn(api, "editSpecialOrder")
+      .mockResolvedValue({ ...ORDER, version: 2, date_needed: null });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Cambiar cantidades, fecha o cliente" }),
+    );
+    fireEvent.change(
+      screen.getByLabelText("Fecha en que lo necesita (opcional)", {
+        selector: "#edit-date",
+      }),
+      { target: { value: "" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await vi.waitFor(() =>
+      expect(edit).toHaveBeenCalledWith("o1", { version: 1, date_needed: null }),
+    );
+    await vi.waitFor(() =>
+      expect(attention.mock.calls.length).toBe(before + 1),
+    );
+  });
+
   it("offers to reload an order somebody else changed (T073)", async () => {
     const get = await open(PENDING);
     vi.spyOn(api, "editSpecialOrder").mockRejectedValue(
@@ -374,5 +399,109 @@ describe("OrdersScreen", () => {
       await screen.findByText("Cliente: Ana Sintética · referencia 501"),
     ).toBeTruthy();
     expect(view).toHaveBeenCalledWith("o1", "legal_claim");
+  });
+
+  it("receives part of a line, never more than what is on its way (T094)", async () => {
+    const partly = {
+      ...PENDING,
+      lines: [
+        { ...PENDING.lines[0]!, qty: 10, ordered_qty: 4, received_qty: 0 },
+      ],
+    };
+    await open(partly);
+    const action = vi.spyOn(api, "specialOrderAction").mockResolvedValue({
+      ...partly,
+      lines: [{ ...partly.lines[0]!, received_qty: 3 }],
+    });
+    const input = screen.getByLabelText("Unidades recibidas (máximo 4)");
+    const mark = screen.getByRole("button", { name: "Marcar recibido" });
+    fireEvent.change(input, { target: { value: "5" } });
+    expect((mark as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "3" } });
+    fireEvent.click(mark);
+    await vi.waitFor(() =>
+      expect(action).toHaveBeenCalledWith(
+        "o1",
+        { line: "l1", step: "received" },
+        { qty: 3 },
+      ),
+    );
+    const left = await screen.findByLabelText("Unidades recibidas (máximo 1)");
+    expect((left as HTMLInputElement).value).toBe("1");
+  });
+
+  it("replaces a wrongly linked customer (T095)", async () => {
+    await open(ORDER);
+    vi.spyOn(api, "searchCustomers").mockResolvedValue({
+      matches: [
+        {
+          customer_ref: 502,
+          name: "Bea Sintética",
+          phone_masked: null,
+          email_masked: null,
+        },
+      ],
+    });
+    const edit = vi
+      .spyOn(api, "editSpecialOrder")
+      .mockResolvedValue({ ...ORDER, version: 2 });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Cambiar cantidades, fecha o cliente" }),
+    );
+    expect(
+      screen.getByText(/Cliente actual: Ana Sintética\. El que elijas/),
+    ).toBeTruthy();
+    const field = await vi.waitFor(() => {
+      const el = document.querySelector("#edit-q");
+      if (!el) throw new Error("not yet");
+      return el;
+    });
+    const picker = within(field.closest("fieldset")!);
+    fireEvent.change(field, { target: { value: "bea" } });
+    fireEvent.click(picker.getByRole("button", { name: "Buscar cliente" }));
+    fireEvent.click(
+      await picker.findByRole("button", { name: "Elegir Bea Sintética" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await vi.waitFor(() =>
+      expect(edit).toHaveBeenCalledWith("o1", { version: 1, customer_ref: 502 }),
+    );
+  });
+
+  it("goes back to the last page when the current one is empty (T097)", async () => {
+    const list = vi
+      .spyOn(api, "getSpecialOrders")
+      .mockResolvedValueOnce({ orders: [SUMMARY], total: 51, page: 1 })
+      .mockResolvedValueOnce({ orders: [], total: 50, page: 2 })
+      .mockResolvedValue({ orders: [SUMMARY], total: 50, page: 1 });
+    render(<OrdersScreen userRoles={["shop"]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Siguiente" }));
+    expect(
+      await screen.findByText(/Página 1 de 1 · 50 pedidos/),
+    ).toBeTruthy();
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+
+  it("tells the buyer about approved units nobody ordered (T091)", async () => {
+    vi.spyOn(api, "getSpecialOrders").mockResolvedValue({
+      orders: [SUMMARY],
+      total: 1,
+      page: 1,
+    });
+    vi.spyOn(api, "getOrderAttention").mockResolvedValue({
+      lines: [
+        {
+          order_id: "o1",
+          line_id: "l1",
+          sku: "SYN-1",
+          qty: 2,
+          reason: "not_confirmed",
+        },
+      ],
+    });
+    render(<OrdersScreen userRoles={["buyer"]} />);
+    expect(
+      await screen.findByText(/SYN-1 · 2 uds\. · Aprobado hace más de 7 días/),
+    ).toBeTruthy();
   });
 });

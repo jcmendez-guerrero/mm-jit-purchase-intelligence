@@ -8,6 +8,18 @@ import { BlockedCustomer, CustomerContact } from "./OrderCustomer";
 import { OrderEdit } from "./OrderEdit";
 import { customerText, day } from "./ordersModel";
 
+type Line = SpecialOrder["lines"][number];
+/** Units ordered from the supplier and not received yet; also on a line ordered only in part. */
+const onTheWay = (l: Line) =>
+  ["pending", "in_proposal", "ordered"].includes(l.state)
+    ? l.ordered_qty - l.received_qty
+    : 0;
+const receivable = (l: Line, typed: string | undefined) =>
+  typed === undefined ||
+  (/^\d+$/.test(typed.trim()) &&
+    Number(typed) >= 1 &&
+    Number(typed) <= onTheWay(l));
+
 /** One order with its lines and the steps left: receive by hand, hand over, cancel (feature 022, US3). */
 export const OrderDetail: React.FC<{
   order: SpecialOrder;
@@ -24,6 +36,7 @@ export const OrderDetail: React.FC<{
     null | { kind: "hand"; line: string } | { kind: "cancel"; ordered: boolean }
   >(null);
   const [sku, setSku] = useState<Record<string, string>>({});
+  const [got, setGot] = useState<Record<string, string>>({}); // units typed as received, per line
 
   const act = async (fn: () => Promise<SpecialOrder>) => {
     setBusy(true);
@@ -32,6 +45,7 @@ export const OrderDetail: React.FC<{
     try {
       onChanged(await fn());
       setConfirm(null);
+      setGot({}); // fewer units are left now
     } catch (err) {
       if (
         err instanceof ApiError &&
@@ -127,23 +141,44 @@ export const OrderDetail: React.FC<{
                       {t("orders.detail.hand_over")}
                     </Button>
                   )}
-                  {l.state === "ordered" && (
-                    <Button
-                      small
-                      variant="secondary"
-                      loading={busy}
-                      onClick={() =>
-                        act(() =>
-                          api.specialOrderAction(
-                            order.id,
-                            { line: l.id, step: "received" },
-                            { qty: l.qty - l.received_qty },
-                          ),
-                        )
-                      }
-                    >
-                      {t("orders.detail.mark_received")}
-                    </Button>
+                  {onTheWay(l) > 0 && (
+                    <>
+                      <label htmlFor={`got-${l.id}`}>
+                        {t("orders.detail.received_input", {
+                          max: onTheWay(l),
+                        })}
+                      </label>
+                      <input
+                        id={`got-${l.id}`}
+                        className="mmi-input"
+                        inputMode="numeric"
+                        aria-invalid={
+                          receivable(l, got[l.id]) ? undefined : true
+                        }
+                        maxLength={6}
+                        value={got[l.id] ?? String(onTheWay(l))}
+                        onChange={(e) =>
+                          setGot({ ...got, [l.id]: e.target.value })
+                        }
+                      />
+                      <Button
+                        small
+                        variant="secondary"
+                        loading={busy}
+                        disabled={!receivable(l, got[l.id])}
+                        onClick={() =>
+                          act(() =>
+                            api.specialOrderAction(
+                              order.id,
+                              { line: l.id, step: "received" },
+                              { qty: Number(got[l.id] ?? onTheWay(l)) },
+                            ),
+                          )
+                        }
+                      >
+                        {t("orders.detail.mark_received")}
+                      </Button>
+                    </>
                   )}
                   {l.state === "pending_link" && canLink && (
                     <>

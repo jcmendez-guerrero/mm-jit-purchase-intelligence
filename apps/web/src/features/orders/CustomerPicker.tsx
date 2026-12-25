@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, CustomerMatch, errorMessage } from "../../api/client";
+import { api, ApiError, CustomerMatch } from "../../api/client";
+import { ActionError } from "../../ui/ActionError";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FormField } from "../../ui/FormField";
@@ -21,7 +22,15 @@ export const CustomerPicker: React.FC<{
   id?: string;
   /** Only find a customer: no creation, and no "optional" wording. */
   searchOnly?: boolean;
-}> = ({ value, onChange, id = "customer", searchOnly = false }) => {
+  /** The customer the order already has: the one chosen here replaces it. */
+  current?: string | null;
+}> = ({
+  value,
+  onChange,
+  id = "customer",
+  searchOnly = false,
+  current = null,
+}) => {
   const { t } = useTranslation();
   const [q, setQ] = useState("");
   const [matches, setMatches] = useState<CustomerMatch[] | null>(null);
@@ -30,7 +39,7 @@ export const CustomerPicker: React.FC<{
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ name: "", phone: "", email: "" });
   const [duplicates, setDuplicates] = useState<CustomerMatch[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -44,8 +53,7 @@ export const CustomerPicker: React.FC<{
     };
   }, []);
 
-  // A temporary failure keeps the controls and what was typed, so the person can try again.
-  const fail = (err: unknown) => setError(errorMessage(err, t("common.error")));
+  // A failure keeps the controls and what was typed, so the person can try again.
   const type = (patch: Partial<typeof form>) => {
     setForm({ ...form, ...patch });
     setDuplicates(null); // other data: the answer about duplicates no longer applies
@@ -61,7 +69,7 @@ export const CustomerPicker: React.FC<{
     try {
       setMatches((await api.searchCustomers(q.trim())).matches);
     } catch (err) {
-      fail(err);
+      setError(err);
     }
   };
   const create = async (confirmed: boolean) => {
@@ -84,7 +92,7 @@ export const CustomerPicker: React.FC<{
         err.code === "customer_probable_duplicate"
       )
         setDuplicates(err.matches ?? []);
-      fail(err); // what was typed stays, also after a stale second factor
+      setError(err); // what was typed stays, also after a stale second factor
     } finally {
       setBusy(false);
       setReviewing(false);
@@ -112,13 +120,15 @@ export const CustomerPicker: React.FC<{
       <legend>
         {t(searchOnly ? "orders.col.customer" : "orders.customer.title")}
       </legend>
-      {!searchOnly && <p>{t("orders.customer.none")}</p>}
-      {enabled === false && <p>{t("errors.customers_unavailable")}</p>}
-      {error && (
-        <p role="alert" className="mmi-error">
-          {error}
+      {!searchOnly && (
+        <p>
+          {current
+            ? t("orders.customer.replace", { name: current })
+            : t("orders.customer.none")}
         </p>
       )}
+      {enabled === false && <p>{t("errors.customers_unavailable")}</p>}
+      <ActionError error={error} />
       {enabled && (
         <>
           <FormField
