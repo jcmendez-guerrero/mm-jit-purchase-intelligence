@@ -5,10 +5,7 @@
   "description": "One Siweb customer returned by a lookup or duplicate check (feature 022). Phone and e-mail are masked; nothing else from Siweb is passed on.",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "customer_ref",
-    "name"
-  ],
+  "required": ["customer_ref", "name"],
   "properties": {
     "customer_ref": {
       "type": "integer",
@@ -20,18 +17,12 @@
       "maxLength": 120
     },
     "phone_masked": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "maxLength": 32,
       "description": "Last digits only, for example ******789"
     },
     "email_masked": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "maxLength": 128,
       "description": "Domain only, for example ***@example.org"
     }

@@ -94,7 +94,11 @@
           "alternatives_compared": {},
           "manual_override": {},
           "topup": {},
-          "special_order_qty": { "type": "integer", "minimum": 0, "description": "Units of the line that come from open special orders (feature 022)" }
+          "special_order_qty": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Units of the line that come from open special orders (feature 022)"
+          }
         }
       }
     },
@@ -114,7 +118,10 @@
           "minimum_status": {},
           "free_delivery": {},
           "shortfall_options": {},
-          "confirmed_at": { "type": ["string", "null"], "description": "When the buyer confirmed the order placed with this supplier; null while it is not confirmed" }
+          "confirmed_at": {
+            "type": ["string", "null"],
+            "description": "When the buyer confirmed the order placed with this supplier; null while it is not confirmed"
+          }
         }
       }
     }

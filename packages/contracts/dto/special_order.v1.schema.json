@@ -32,40 +32,22 @@
       "format": "date-time"
     },
     "date_needed": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "format": "date"
     },
     "customer_ref": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": 1
     },
     "customer_name": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "maxLength": 120
     },
     "customer_state": {
-      "enum": [
-        "none",
-        "active",
-        "blocked",
-        "deleted",
-        "needs_review"
-      ]
+      "enum": ["none", "active", "blocked", "deleted", "needs_review"]
     },
     "closed_at": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "format": "date-time"
     },
     "lines": {
@@ -74,35 +56,22 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "id",
-          "qty",
-          "state"
-        ],
+        "required": ["id", "qty", "state"],
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
           },
           "sku": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "description": "Shown to users; the Siweb variant id never leaves the services"
           },
           "product_name": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "description": "Catalogue name of the linked product"
           },
           "description": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "maxLength": 120,
             "description": "Short product name while the product is not linked to a SKU; not a note"
           },
