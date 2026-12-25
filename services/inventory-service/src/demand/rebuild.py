@@ -21,6 +21,7 @@ from db.tables import (
     stock_history,
     stock_movements,
     stock_snapshots,
+    variants,
 )
 from mmi_common.time import utc_now
 from projections.rules import Exclusions, censoring_resolver
@@ -82,14 +83,21 @@ def rebuild(conn: Connection, provider: DemandProvider | None = None, through_da
     result = RebuildResult(through_day)
     cutover = current_cutover(conn)
 
-    current: dict[int, int] = {}
+    current: dict[int, int] = {}                               # stock at the close of through_day
     earlier: dict[int, dict[date, int]] = defaultdict(dict)
     if latest is not None:
-        for r in conn.execute(select(stock_snapshots).where(stock_snapshots.c.warehouse_id == ALL_WAREHOUSES)).all():
-            if r.snapshot_date == latest:
-                current[r.variant_id] = r.on_hand
-            else:  # a snapshot taken on day S describes the close of S-1
+        unlimited = set(conn.execute(select(variants.c.external_id).where(variants.c.is_infinite_stock.is_(True))).scalars())
+        own_latest: dict[int, date] = {}
+        for r in conn.execute(select(stock_snapshots).where(stock_snapshots.c.warehouse_id == ALL_WAREHOUSES).order_by(stock_snapshots.c.snapshot_date)).all():
+            if r.variant_id in unlimited:                      # feature 022: no stock history, so no stock-out censoring
+                continue
+            current[r.variant_id], own_latest[r.variant_id] = r.on_hand, r.snapshot_date
+            if r.snapshot_date != latest:                      # a snapshot taken on day S describes the close of S-1
                 earlier[r.variant_id][r.snapshot_date - timedelta(days=1)] = r.on_hand
+        for m in movements:                                    # no figure on the newest date: its last known one plus what moved since
+            since = own_latest.get(m.variant_id)
+            if since is not None and since < latest and m.day is not None and since <= m.day <= through_day:
+                current[m.variant_id] += m.quantity
 
     excluded = Exclusions(conn)
     history = reconstruct(movements, current, through_day, earlier, censoring_resolver(conn, "min_zero_stock_days")) if through_day else []

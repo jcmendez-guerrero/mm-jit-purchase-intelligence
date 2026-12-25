@@ -46,11 +46,12 @@ class Variant(BaseModel):
     status: Annotated[
         Status,
         Field(
-            description='Product status as synchronised from the ERP; a discontinued product is never proposed for a special order'
+            description='discontinued: the product is discontinued, or the ERP marks the variant inactive or no longer lists it; never proposed, also not for a special order'
         ),
     ]
     on_hand: int
     available: int
+    as_of: date
     lots: list[Lot]
     segment: Segment | None
     clinical_critical: bool

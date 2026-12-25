@@ -8,9 +8,9 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from pathlib import Path
 
 from db.tables import outbox
+from mmi_common.blobs import blobs_from_env
 from mmi_common.busfactory import bus_from_env
 from mmi_common.logging import configure_logging
 from mmi_common.outbox import relay_once
@@ -18,7 +18,7 @@ from mmi_common.servicetoken import service_token
 from mmi_common.workerloop import run as run_loop
 from runs.consumer import consume_once
 from runs.runner import SUBSCRIPTIONS
-from runs.sources import InventoryHttpSource, LocalBlobWriter
+from runs.sources import InventoryHttpSource
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
@@ -52,10 +52,6 @@ def run_once(engine: Engine, bus, blobs, source, writer) -> dict[str, int]:  # t
     return {"applied": stats.applied, "duplicates": stats.duplicates, "rejected": stats.rejected, "failed": stats.failed, "relayed": sent, "imports": imports["processed"], "imports_failed": imports["failed"]}
 
 
-class FileBlobs:
-    def get(self, uri: str) -> bytes:
-        return Path(uri.removeprefix("file://")).read_bytes()
-
 
 def token_for(audience: str, subject: str, static_var: str):  # type: ignore[no-untyped-def]
     """A static token from the environment (tests, manual runs) or a fresh one from the issuer / managed identity on every call."""
@@ -69,8 +65,8 @@ def main() -> int:
     try:
         engine = create_engine(os.environ["MMI_DATABASE_URL"])
         source = InventoryHttpSource(os.environ["MMI_INVENTORY_URL"], token_for("api://mmi-inventory-service", "svc-forecast", "MMI_INVENTORY_TOKEN"))
-        writer = LocalBlobWriter(Path(os.environ.get("MMI_BLOB_ROOT", "/tmp/mmi-forecast")))  # noqa: S108 - local default only
-        result = run_once(engine, bus_from_env(), FileBlobs(), source, writer)
+        store = blobs_from_env(default_root="/tmp/mmi-forecast")  # noqa: S108 - local default only
+        result = run_once(engine, bus_from_env(), store, source, store)
     except Exception:
         log.exception("WORKER_FAILED")
         return 1

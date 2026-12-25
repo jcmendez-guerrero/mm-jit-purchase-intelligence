@@ -26,6 +26,8 @@ class MockConfig:
     allow_create: bool = True                    # the real PUT creates a missing product-supplier link (verified)
     fail_next_puts: int = 0
     fail_status: int = 503
+    # variant detail (feature 022): {variant_id: fields merged into the answer}, or {variant_id: None} to answer 404
+    detail_overrides: dict[int, dict[str, Any] | None] = field(default_factory=dict)
     fail_next_contacts: int = 0                  # feature 022: contact searches answering 503
     timeout_after_create: bool = False           # feature 022: the next contact creation succeeds but its answer is lost
 

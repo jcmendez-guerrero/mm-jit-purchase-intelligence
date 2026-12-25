@@ -18,7 +18,7 @@ select = ["E", "F", "I", "B", "UP", "S", "DTZ", "RUF"]
 # Justified ignores: S101 asserts in tests; B008 FastAPI Depends()/Header() defaults;
 # S311 seeded random in the synthetic generator; S603/S607 subprocess in tooling and smoke tests.
 ignore = ["B008", "E501"]  # E501: long literal lines are tolerated; no formatter gate
-per-file-ignores = { "**/tests/**" = ["S101", "S603", "S607"], "packages/testing/src/generator/**" = ["S311"], "packages/contracts/tools/**" = ["S603", "S607"] }
+per-file-ignores = { "**/tests/**" = ["S101", "S603", "S607"], "packages/testing/src/generator/**" = ["S311"], "packages/contracts/tools/**" = ["S603", "S607"], "packages/contracts/python/mmi_models/**" = ["S105"] }   # generated enums such as token_rejected
 
 [tool.mypy]
 python_version = "3.12"

@@ -31,17 +31,22 @@ export interface UserSession {
 export type JsonRecord = Record<string, unknown>;
 
 export interface CostRecord {
-  id: string;
+  /** Null, like the costs and the verification time, for an ERP link that has no cost (status `missing_cost`). */
+  id: string | null;
   product_id: number;
   supplier_id: string;
   sku?: string | null;
-  version: number;
+  version: number | null;
   cost_net: string | null;
-  cost_with_recargo: string;
+  cost_with_recargo: string | null;
   recargo_rate: string | null;
   source: string;
-  verified_at: string;
+  verified_at: string | null;
   status: string;
+  /** Feature 022: the ERP link details; absent from older answers. */
+  supplier_reference?: string | null;
+  is_preferred?: boolean;
+  link_removed_at?: string | null;
 }
 
 export interface CostWriteLot {
@@ -90,6 +95,16 @@ export interface ImportErrorItem {
   quantity: number;
   created_at: string;
   codes: string[];
+}
+
+/** One item of `sync_issues_page.v1` (feature 022): a catalogue or stock problem found while collecting from the ERP, by SKU only. */
+export interface SyncIssueItem {
+  sku: string | null;
+  kind: string;
+  entity: string;
+  code: string;
+  first_seen_at: string;
+  last_seen_at: string;
 }
 
 export interface ServiceLevelEntry {
@@ -400,8 +415,23 @@ export interface MappingInfo {
 
 export type StatusCard<T> = { ok: true; data: T } | { ok: false; error: string };
 
+/** Feature 022: collection state of one Siweb data kind (`GET /status/sources` → `sync`). Fixed codes only. */
+export interface SyncKindStatus {
+  kind: "warehouses" | "products" | "variants" | "movements" | "lots" | "supplier_costs";
+  state: "committed" | "partial" | "failed" | "blocked" | "never";
+  reason: "contract_drift" | "token_rejected" | "check_required" | "budget" | "few_rows" | "error" | null;
+  last_run_at: string | null;
+  last_success_at: string | null;
+  processed: number | null;
+  expected: number | null;
+  stored: number;
+  known: number;
+  in_review: number;
+  first_load_done: boolean;
+}
+
 export interface AdminStatus {
-  freshness: StatusCard<{ stock_snapshots: { latest_day: string | null; rows: number }; movements: { rows: number; quarantined: number; latest_at: string | null }; aggregates: { refreshed_at: string | null } }>;
+  freshness: StatusCard<{ stock_snapshots: { latest_day: string | null; rows: number }; movements: { rows: number; quarantined: number; latest_at: string | null }; aggregates: { refreshed_at: string | null }; sync?: SyncKindStatus[] }>;
   import_jobs: StatusCard<{ jobs: SeedJob[] }>;
   model_runs: StatusCard<{ runs: Array<{ id: string; started_at: string; status: string; through_day: string; total: number; eligible: number; dataset_version_id: string | null }> }>;
   policy_history: StatusCard<Array<{ id: string; status: string; sku: string | null; [k: string]: unknown }>>;
@@ -573,13 +603,14 @@ export interface SupplierInputDoc {
 export interface SupplierLinkRow {
   sku: string | null;
   name: string | null;
-  cost: string;
+  /** Null, like `verified_at`, for an ERP link that has no cost. */
+  cost: string | null;
   currency: string;
   cost_source: string;
   includes_recargo: boolean;
   pack_size: number | null;
   min_qty: number | null;
-  verified_at: string;
+  verified_at: string | null;
   erp_link: "no_link" | "link_without_cost" | "link_with_cost";
   /** Who set the current cost, and (when it is not the ERP's own) the latest ERP cost and the difference; older servers omit them. */
   created_by?: string | null;
@@ -980,6 +1011,8 @@ export interface DashboardSku {
   expiry_lots: Array<{ batch: string; quantity: number; expiry_date: string | null; band: "expired" | "d0_30" | "d31_60" | "later" | "none" }>;
   states: string[];
   cost?: { value: string | null; estimated: boolean; unit_cost: string | null };
+  /** Feature 022: the ERP marks the variant as unlimited stock; stock and coverage are then null. */
+  is_infinite_stock?: boolean;
 }
 
 export interface DrillResponse {
@@ -1007,6 +1040,7 @@ export interface VariantDetail {
     name: string;
     pack_size: number;
     uom: string;
+    is_infinite_stock?: boolean;
     product: { status?: string };
   };
   stock?: {
@@ -1361,6 +1395,10 @@ export class ApiClient {
 
   async getImportErrors(): Promise<{ count: number; items: ImportErrorItem[] }> {
     return this.request<{ count: number; items: ImportErrorItem[] }>("/data-quality/import-errors");
+  }
+
+  async getSyncIssues(limit = 50, offset = 0): Promise<{ total: number; items: SyncIssueItem[] }> {
+    return this.request<{ total: number; items: SyncIssueItem[] }>(`/data-quality/sync-issues?limit=${limit}&offset=${offset}`);
   }
 
   async resolveImportError(id: number, decision: "release" | "ignore"): Promise<void> {

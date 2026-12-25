@@ -58,3 +58,14 @@ def test_new_rules_watch_the_markers_the_services_log():
     for marker, source in emitters.items():
         assert marker in content, marker
         assert marker in (root / source).read_text(), f"{source} does not log {marker}"
+
+
+def test_a_planned_quota_pause_does_not_alert_and_the_schedule_is_hourly():
+    """Feature 022 (T056): hourly runs pause on the shared budget by design; only a run that made no request alerts."""
+    block = ALERTS_BICEP.read_text().split("key: 'quota-denied'", 1)[1].split("\n  }", 1)[0]
+    assert "QUOTA_DENIED" in block and "where used == 0" in block
+    main = (ALERTS_BICEP.parents[1] / "main.bicep").read_text()
+    assert "param connectorCron string = '0 23,0-4 * * *'" in main
+    assert "{ name: 'MMI_SIWEB_REQUESTS_PER_HOUR', value: deployCostWriter || deployContacts ? '450' : '500' }" in main
+    root = ALERTS_BICEP.parents[3]
+    assert 'QUOTA_DENIED kind=%s requests=%s' in (root / "services/siweb-connector/src/job.py").read_text()

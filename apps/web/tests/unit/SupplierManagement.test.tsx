@@ -288,6 +288,19 @@ describe("SupplierReview", () => {
     await waitFor(() => expect(resolve).toHaveBeenCalledWith("i1", "merge_into", "s1"));
   });
 
+  it("names the three ERP review kinds of feature 022 with the product they concern", async () => {
+    vi.spyOn(api, "getSupplierReviewItems").mockResolvedValue([
+      { id: "v1", kind: "vat_differs", supplier_id: null, detail: "Producto SYN-001", status: "open", created_at: "x" },
+      { id: "v2", kind: "vat_conflict", supplier_id: null, detail: "Producto SYN-002", status: "open", created_at: "x" },
+      { id: "v3", kind: "link_removed", supplier_id: "s1", detail: "Producto SYN-003", status: "open", created_at: "x" },
+    ]);
+    render(<SupplierReview suppliers={[sup()]} onChanged={() => undefined} />);
+    expect(await screen.findByText("El IVA del ERP no coincide con el que ha fijado")).toBeTruthy();
+    expect(screen.getByText("Las variantes tienen IVA distinto en el ERP")).toBeTruthy();
+    expect(screen.getByText("El ERP ya no lista este proveedor para el producto")).toBeTruthy();
+    expect(screen.getByText("(Producto SYN-003)")).toBeTruthy();
+  });
+
   it("shows an empty state", async () => {
     render(<SupplierReview suppliers={[]} onChanged={() => undefined} />);
     expect(await screen.findByText("No hay proveedores pendientes de revisión.")).toBeTruthy();

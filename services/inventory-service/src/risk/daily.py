@@ -12,6 +12,7 @@ from typing import Any
 from businessday import business_today
 from db.tables import (
     ALL_WAREHOUSES,
+    is_sold,
     products,
     stock_lots,
     stock_movements,
@@ -64,7 +65,8 @@ def evaluate_risks(
             & (stock_snapshots.c.snapshot_date == latest_snap_subq.c.max_date),
         )
         .join(variants, variants.c.external_id == stock_snapshots.c.variant_id)
-        .where(stock_snapshots.c.warehouse_id == target_wh)
+        .where(stock_snapshots.c.warehouse_id == target_wh, variants.c.is_infinite_stock.is_(False),   # feature 022: unlimited stock never runs out
+               variants.c.is_service.is_(False), is_sold())
     )
 
     for row in conn.execute(snap_stmt).all():
@@ -96,6 +98,8 @@ def evaluate_risks(
         .where(
             stock_lots.c.quantity > 0,
             stock_lots.c.expiry_date.isnot(None),
+            stock_lots.c.variant_id.not_in(select(variants.c.external_id).where(
+                variants.c.is_service | variants.c.is_infinite_stock | (variants.c.status == "discontinued"))),   # an inactive one may still have lots
         )
     )
     if warehouse_id is not None:
@@ -150,7 +154,7 @@ def evaluate_risks(
     vat_stmt = (
         select(variants.c.external_id, products.c.name)
         .join(products, products.c.external_id == variants.c.product_id)
-        .where(products.c.status == "active", products.c.vat_rate.is_(None), variants.c.is_service.is_(False))
+        .where(products.c.status == "active", products.c.vat_rate.is_(None), variants.c.is_service.is_(False), is_sold())
     )
     for v in conn.execute(vat_stmt).all():
         risks.append({

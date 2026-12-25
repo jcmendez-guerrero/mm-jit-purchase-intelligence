@@ -64,3 +64,12 @@ describe("SKU detail page", () => {
     expect(container.textContent).not.toMatch(/Existencias/);
   });
 });
+
+describe("SKU detail page for unlimited stock (feature 022)", () => {
+  it("says the stock is unlimited instead of showing a figure", async () => {
+    vi.spyOn(api, "getDashboardSku").mockResolvedValue(sku({ stock: { on_hand: null }, coverage: null, is_infinite_stock: true }));
+    show();
+    expect(await screen.findByText(/Ilimitado/)).toBeTruthy();
+    expect(screen.queryByText("Sin existencias registradas.")).toBeNull();
+  });
+});

@@ -51,7 +51,9 @@ def _aware(dt: datetime) -> datetime:
 
 
 def _link(conn: Connection, product_id: int, supplier_id: str) -> Row[Any] | None:
-    return conn.execute(select(erp_supplier_links).where(erp_supplier_links.c.product_id == product_id, erp_supplier_links.c.supplier_id == supplier_id)).first()
+    # a link the ERP no longer lists (feature 022) counts as no link: the write waits for the buyer to restore it in the ERP
+    return conn.execute(select(erp_supplier_links).where(erp_supplier_links.c.product_id == product_id, erp_supplier_links.c.supplier_id == supplier_id,
+                                                         erp_supplier_links.c.removed_at.is_(None))).first()
 
 
 def _previous_erp_value(conn: Connection, product_id: int, supplier_id: str) -> Decimal | None:

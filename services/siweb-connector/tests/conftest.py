@@ -3,7 +3,7 @@ from allowlist.allowlist import Allowlist
 from client.reader import ReaderClient
 from client.token import StaticTokenProvider
 from fastapi.testclient import TestClient
-from ratelimit.bucket import TokenBucket
+from ratelimit.bucket import SlidingAllowance
 from siweb_mock.app import create_app
 from siweb_mock.state import TOKEN, MockConfig
 
@@ -15,7 +15,7 @@ def make_reader():
         http = TestClient(app, base_url="http://mock.test")
         reader = ReaderClient(
             http=http, base_url="http://mock.test", allowlist=Allowlist("mock.test", allow_http=True),
-            bucket=TokenBucket(per_hour=per_hour), tokens=StaticTokenProvider(TOKEN), sleep=lambda s: None, **kw,
+            bucket=SlidingAllowance(per_hour=per_hour), tokens=StaticTokenProvider(TOKEN), sleep=lambda s: None, **kw,
         )
         return reader, app
 

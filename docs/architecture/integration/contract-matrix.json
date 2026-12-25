@@ -2236,6 +2236,104 @@
         "procurement-service"
       ],
       "status": "frozen"
+    },
+    {
+      "name": "siweb.sync.status",
+      "kind": "event",
+      "version": 1,
+      "schema_path": "events/siweb.sync.status.v1.schema.json",
+      "owner": "siweb-connector",
+      "consumers": [
+        "inventory-service"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "sync_issues_page",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/sync_issues_page.v1.schema.json",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "receipts_export",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/receipts_export.v1.schema.json",
+      "owner": "inventory-service",
+      "consumers": [
+        "procurement-service"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "cost_list",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/cost_list.v1.schema.json",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /sync-issues",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "sync_issues_page.v1",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /receipts",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "receipts_export.v1",
+      "owner": "inventory-service",
+      "consumers": [
+        "procurement-service"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /status/sources",
+      "kind": "service_endpoint",
+      "version": 1,
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /costs",
+      "kind": "service_endpoint",
+      "version": 1,
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft",
+      "response": "cost_list.v1"
+    },
+    {
+      "name": "GET /api/data-quality/sync-issues",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "agent-00",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
     }
   ]
 }

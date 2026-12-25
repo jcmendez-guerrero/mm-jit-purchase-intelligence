@@ -17,8 +17,10 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from client.reader import AuthExpiredError, BudgetExhaustedError, ReaderClient, siweb_total
+from client.reader import AuthExpiredError, BudgetExhaustedError, ReaderClient, ShapeError, SiwebError, siweb_total
+from contract.shapes import BLOCK, Judge, keep, whole
 from db.tables import import_errors, raw_payload_index, sync_checkpoints, sync_runs
+from mapping.normalise import strip_sensitive
 from mapping.quality import check_movement
 from mmi_common.time import ASSUMED_LOCAL_TZ, get_correlation_id, parse_siweb_timestamp, set_correlation_id
 from outbox.publisher import publish_sync_completed
@@ -44,10 +46,29 @@ class RunResult:
     reconciled: bool = False
     requests_used: int = 0
     record_ids: list[int] = field(default_factory=list)
+    issues: list[dict[str, Any]] = field(default_factory=list)   # status-event issues (feature 022): ids and fixed codes only
+    reason: str | None = None                                     # fixed code of sync_status when not the default (contract_drift, few_rows)
+
+
+def issue(kind: str, entity: str, ident: Any, code: str, variant_id: int | None = None) -> dict[str, Any]:
+    """A status-event issue: identifiers and a fixed code only (no names, values or text)."""
+    ext = str(int(ident)) if whole(ident) and int(ident) >= 0 else "-"
+    out: dict[str, Any] = {"kind": kind, "entity": entity, "external_id": ext, "code": code}
+    if variant_id is not None:
+        out["variant_id"] = variant_id
+    return out
 
 
 def _aware(dt: datetime | None) -> datetime | None:
     return None if dt is None else (dt if dt.tzinfo else dt.replace(tzinfo=UTC))
+
+
+def _readable(created_at: str) -> bool:
+    try:
+        parse_siweb_timestamp(created_at)
+    except ValueError:
+        return False
+    return True
 
 
 @dataclass
@@ -63,23 +84,21 @@ class MovementSync:
         now = self.clock()
         cid = get_correlation_id() or set_correlation_id()
         run_id = str(uuid.uuid4())
-        with self.engine.begin() as conn:
+        with self.engine.connect() as conn:
             cp = conn.execute(select(sync_checkpoints).where(sync_checkpoints.c.kind == MOVEMENTS)).first()
             last_id = cp.last_movement_id if cp and cp.last_movement_id is not None else None
             cursor: dict[str, Any] | None = cp.backfill_cursor if cp else None
             if cursor:
                 date_to, date_from = cursor["date_to"], cursor.get("date_from")
                 next_page, processed, total = cursor["next_page"], cursor["processed"], cursor.get("siweb_total")
+                cycle_started = datetime.fromisoformat(cursor["cycle_started_at"]) if cursor.get("cycle_started_at") else now
             else:
                 local_today = now.astimezone(ZoneInfo(ASSUMED_LOCAL_TZ)).date()
                 date_to = (local_today - timedelta(days=1)).isoformat()
                 date_from = None
                 if cp and cp.last_created_at is not None:
                     date_from = _aware(cp.last_created_at).astimezone(ZoneInfo(ASSUMED_LOCAL_TZ)).date().isoformat()
-                next_page, processed, total = 1, 0, None
-            conn.execute(insert(sync_runs).values(
-                id=run_id, kind=MOVEMENTS, frozen_date_to=date_to, status="running", started_at=now,
-                counts_fetched=0, counts_stored=0, counts_errors=0, reconciled=False, requests_used=0))
+                next_page, processed, total, cycle_started = 1, 0, None, now
 
         params: dict[str, Any] = {"date_to": date_to, **({"date_from": date_from} if date_from else {})}
         res = RunResult(run_id, "running")
@@ -89,46 +108,84 @@ class MovementSync:
         issues: list[tuple[str, str, str, str, bool]] = []
         start_requests = self.reader.requests_made
         finished_pages = False
-        auth_failed = False
+        failure: SiwebError | AuthExpiredError | None = None
+        no_list = False
+        without_id = 0
         page = next_page
+        new_rows: list[Any] = []
+        judge = Judge(MOVEMENTS)                          # new rows are judged in blocks before anything is stored (R9)
         try:
             for page, body, rows in self.reader.pages(MOVEMENTS_PATH, params, self.page_size, next_page):
                 total = siweb_total(body) if total is None else total
+                fresh = []
                 for raw in rows:
-                    rid = int(raw["id"])
-                    if rid in seen:  # a page shifted: dedupe by id
-                        continue
-                    seen.add(rid)
-                    if last_id is not None and rid <= last_id:
-                        res.known += 1
-                        continue
-                    records.append(raw)
-                    check = check_movement(raw)
-                    for i in check.issues:
-                        issues.append((i.entity, i.external_id, i.code, i.detail, i.blocking))
-                    if check.movement is not None:
-                        res.stored += 1
+                    rid = raw.get("id") if isinstance(raw, dict) and isinstance(raw.get("id"), int) else None
+                    if rid is not None:
+                        if rid in seen:  # a page shifted: dedupe by id
+                            continue
+                        seen.add(rid)
+                        if last_id is not None and rid <= last_id:
+                            res.known += 1
+                            continue
                     else:
-                        res.errors += 1
-                        quarantined[rid] = [i.code for i in check.issues if i.blocking]
+                        without_id += 1
+                    fresh.append(raw)
+                new_rows += fresh
+                if judge.add(fresh):                      # the ERP changed: ask for nothing more
+                    break
                 next_page = page + 1
-            finished_pages = True
+            else:
+                finished_pages = True
         except BudgetExhaustedError:
             pass
-        except AuthExpiredError:
-            auth_failed = True
+        except ShapeError:
+            no_list = True
+        except (AuthExpiredError, SiwebError) as exc:
+            failure = exc
 
-        res.fetched = len(seen)
+        verdict = judge.verdict()
+        bad = set(verdict.bad)
+        few = bool(new_rows) and len(new_rows) < BLOCK and len(bad) == len(new_rows)
+        for n, raw in enumerate(new_rows):
+            if n in bad:
+                ident, variant = (raw.get("id"), raw.get("variant_id")) if isinstance(raw, dict) else (None, None)
+                issues.append(("movement", str(ident), "malformed_record", "see code", True))
+                res.issues.append(issue(MOVEMENTS, "movement", ident, "malformed_record", variant if type(variant) is int else None))
+                res.errors += 1
+                continue
+            rid = int(raw["id"])
+            records.append({**keep(MOVEMENTS, raw), "has_note": strip_sensitive({"notes": raw.get("notes")}).get("has_note", False)})
+            check = check_movement(raw)
+            for i in check.issues:
+                issues.append((i.entity, i.external_id, i.code, i.detail, i.blocking))
+            if check.movement is not None:
+                res.stored += 1
+            else:
+                res.errors += 1
+                quarantined[rid] = [i.code for i in check.issues if i.blocking]
+        drift = no_list or bool(verdict.drift)
+        stop = drift or few or failure is not None
+        res.fetched = len(seen) + without_id
+        if drift or failure:                              # nothing of this run is kept; the next one reads the rows again
+            res.reason, records, issues, res.issues = "contract_drift" if drift else None, [], [], []
+            res.fetched, res.stored, res.errors = res.known, 0, 0
+        elif few:   # under one block and nothing usable: listed for review, read again tomorrow with newer rows (no movement is skipped)
+            res.reason, records = "few_rows", []
+
         res.requests_used = self.reader.requests_made - start_requests
         res.siweb_total = total
         res.record_ids = [int(r["id"]) for r in records]
         done = finished_pages
         res.reconciled = bool(done and total is not None and processed + res.fetched == total)
-        res.status = "failed" if auth_failed else ("committed" if done else "partial")
+        res.status = "failed" if failure or drift else ("partial" if few or not done else "committed")
 
         with self.engine.begin() as conn:
-            raw_payload = None
-            if records and not auth_failed:
+            conn.execute(insert(sync_runs).values(
+                id=run_id, kind=MOVEMENTS, frozen_date_to=date_to, status=res.status, started_at=now, finished_at=self.clock(),
+                counts_fetched=res.fetched, counts_stored=res.stored, counts_errors=res.errors, siweb_total=total,
+                reconciled=res.reconciled, requests_used=res.requests_used,
+                cycle_started_at=cycle_started, cycle_processed=processed + (0 if stop else res.fetched)))
+            if records and not stop:
                 document = {"run_id": run_id, "kind": MOVEMENTS, "window": {"date_from": date_from, "date_to": date_to},
                             "reconciled": res.reconciled, "counts_stored": res.stored, "records": records,
                             "quarantined": {str(k): v for k, v in quarantined.items()}}
@@ -137,25 +194,27 @@ class MovementSync:
                     blob_uri=raw_payload.uri, run_id=run_id, sha256=raw_payload.sha256, fetched_at=now, expires_at=raw_payload.expires_at))
                 publish_sync_completed(conn, run_id, raw_payload, cid)
             self._record_issues(conn, run_id, issues)
-            if not auth_failed:
+            if not stop:                                      # drift, an error or too few rows: the position stays where it was
+                reviewed = [r for n, r in enumerate(new_rows) if n in bad and isinstance(r, dict) and isinstance(r.get("id"), int)
+                            and isinstance(r.get("created_at"), str)]
                 self._save_checkpoint(conn, cp is not None, last_id, done, {
                     "date_to": date_to, "date_from": date_from, "next_page": next_page,
-                    "processed": processed + res.fetched, "siweb_total": total, **self._newest(cursor, records)})
-            conn.execute(update(sync_runs).where(sync_runs.c.id == run_id).values(
-                status=res.status, counts_fetched=res.fetched, counts_stored=res.stored, counts_errors=res.errors,
-                siweb_total=total, reconciled=res.reconciled, requests_used=res.requests_used,
-                finished_at=self.clock()))
-        if auth_failed:
-            raise AuthExpiredError("token rejected; run stopped")
+                    "processed": processed + res.fetched, "siweb_total": total, "cycle_started_at": cycle_started.isoformat(),
+                    **self._newest(cursor, records + reviewed)})
+        if failure:
+            raise failure
         return res
 
     @staticmethod
     def _newest(cursor: dict[str, Any] | None, records: list[dict[str, Any]]) -> dict[str, Any]:
         """Newest movement seen across every night of a backfill (the checkpoint must not take only the last batch)."""
-        best = {"max_id": (cursor or {}).get("max_id"), "max_created_at": (cursor or {}).get("max_created_at")}
+        best = {k: (cursor or {}).get(k) for k in ("max_id", "max_created_at", "max_created_id")}
         for r in records:
-            if best["max_id"] is None or int(r["id"]) > best["max_id"]:
-                best = {"max_id": int(r["id"]), "max_created_at": r["created_at"]}
+            rid = int(r["id"])
+            if best["max_id"] is None or rid > best["max_id"]:
+                best["max_id"] = rid
+            if (best["max_created_id"] is None or rid > best["max_created_id"]) and _readable(r["created_at"]):   # else a review case, not a position
+                best["max_created_at"], best["max_created_id"] = r["created_at"], rid
         return best
 
     @staticmethod
@@ -175,7 +234,9 @@ class MovementSync:
             values = {"backfill_cursor": None}
             max_id = cursor.get("max_id")
             if max_id is not None and (last_id is None or max_id > last_id):
-                values.update(last_movement_id=max_id, last_created_at=parse_siweb_timestamp(cursor["max_created_at"]).utc)
+                values["last_movement_id"] = max_id
+                if cursor.get("max_created_at"):               # none readable: the stored date stays
+                    values["last_created_at"] = parse_siweb_timestamp(cursor["max_created_at"]).utc
         else:
             values = {"backfill_cursor": cursor}
         if exists:

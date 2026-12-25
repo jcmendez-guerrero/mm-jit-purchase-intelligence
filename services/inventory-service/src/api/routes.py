@@ -15,17 +15,19 @@ from db.tables import (
     ALL_WAREHOUSES,
     demand_observations,
     flow_series,
+    is_sold,
     product_segments,
     products,
     stock_history,
     stock_lots,
     stock_movements,
     stock_snapshots,
+    sync_issues,
     variants,
 )
 from demand.provenance import provenance
 from demand.rebuild import rebuild
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from mmi_common.errors import error_code
 from projections.rules import rule_versions
 from pydantic import BaseModel, Field
@@ -107,9 +109,10 @@ def build_router(app: FastAPI, history_days: int = 90) -> APIRouter:
         return {
             "segment": {"abc": seg.abc, "xyz": seg.xyz, "pattern": seg.pattern, "forecast_eligible": seg.forecast_eligible,
                         "reasons": [r for r in seg.reason.split(",") if r], "metrics": seg.metrics, "computed_at": seg.computed_at.isoformat()} if seg else None,
-            "variant": {"id": v.external_id, "sku": v.sku, "name": v.name, "pack_size": v.pack_size, "uom": v.uom,
+            "variant": {"id": v.external_id, "sku": v.sku, "name": v.name, "pack_size": v.pack_size, "uom": v.uom, "is_infinite_stock": bool(v.is_infinite_stock),
                         "product": {"id": v.product_id, "status": prod.status if prod else None}},
-            "stock": {"on_hand": snap.on_hand, "available": snap.available, "reserved": snap.reserved, "as_of": snap.snapshot_date.isoformat()} if snap else None,
+            "stock": {"on_hand": snap.on_hand, "available": snap.available, "reserved": snap.reserved, "as_of": snap.snapshot_date.isoformat()}
+            if snap and not v.is_infinite_stock else None,                     # feature 022: unlimited stock has no figure
             "demand": [{"day": r.day.isoformat(), "warehouse_id": r.warehouse_id, "qty": r.demand_qty, "censored": r.censored} for r in dem],
             "flows": [{"day": r.day.isoformat(), "warehouse_id": r.warehouse_id, "flow": r.flow, "qty": r.qty} for r in flows],
             "history": [{"day": r.day.isoformat(), "on_hand": r.on_hand_reconstructed, "censored": r.censored} for r in hist],
@@ -181,27 +184,46 @@ def build_router(app: FastAPI, history_days: int = 90) -> APIRouter:
     def export_stock(conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
         """Per-variant stock, lots, classification and service-level target: the proposal inputs procurement-service cannot read directly."""
         now = datetime.now(UTC)
-        latest = conn.execute(select(func.max(stock_snapshots.c.snapshot_date)).where(stock_snapshots.c.warehouse_id == ALL_WAREHOUSES)).scalar()
-        snaps = {r.variant_id: r for r in conn.execute(select(stock_snapshots).where(stock_snapshots.c.warehouse_id == ALL_WAREHOUSES,
-                                                                                    stock_snapshots.c.snapshot_date == latest)).all()} if latest else {}
+        newest = (select(stock_snapshots.c.variant_id, func.max(stock_snapshots.c.snapshot_date).label("day"))
+                  .where(stock_snapshots.c.warehouse_id == ALL_WAREHOUSES).group_by(stock_snapshots.c.variant_id).subquery())
+        snaps = {r.variant_id: r for r in conn.execute(select(stock_snapshots).join(newest, (newest.c.variant_id == stock_snapshots.c.variant_id)
+                                                                                   & (newest.c.day == stock_snapshots.c.snapshot_date))
+                                                         .where(stock_snapshots.c.warehouse_id == ALL_WAREHOUSES)).all()}   # each variant's own latest
+        latest = max((s.snapshot_date for s in snaps.values()), default=None)
         segs = {r.variant_id: r for r in conn.execute(select(product_segments)).all()}
         crit = {r.external_id for r in conn.execute(select(products.c.external_id).where(products.c.clinical_critical)).all()}
-        gone = set(conn.execute(select(products.c.external_id).where(products.c.status == "discontinued")).scalars())
         lots: dict[int, list[dict[str, Any]]] = {}
-        for r in conn.execute(select(stock_lots).order_by(stock_lots.c.variant_id, stock_lots.c.expiry_date)).all():
+        for r in conn.execute(select(stock_lots).where(stock_lots.c.quantity > 0).order_by(stock_lots.c.variant_id, stock_lots.c.expiry_date)).all():
             lots.setdefault(r.variant_id, []).append({"warehouse_id": r.warehouse_id, "batch_number": r.batch_number, "quantity": r.quantity,
                                                       "expiry_date": r.expiry_date.isoformat() if r.expiry_date else None})
         out = []
-        for v in conn.execute(select(variants).where(variants.c.is_service.is_(False)).order_by(variants.c.external_id)).all():
+        for v in conn.execute(select(variants, is_sold().label("sold")).where(variants.c.is_service.is_(False), variants.c.is_infinite_stock.is_(False))
+                              .order_by(variants.c.external_id)).all():
             seg, snap = segs.get(v.external_id), snaps.get(v.external_id)
+            if snap is None:                                   # never measured: left out, never reported as 0
+                continue
             pid = v.product_id or 0
             out.append({
                 "variant_id": v.external_id, "product_id": v.product_id, "sku": v.sku, "name": v.name, "pack_size": v.pack_size,
-                "status": "discontinued" if v.product_id in gone else "active", "on_hand": snap.on_hand if snap else 0, "available": snap.available if snap else 0, "lots": lots.get(v.external_id, []),
+                "status": "active" if v.sold else "discontinued", "on_hand": snap.on_hand, "available": snap.available, "as_of": snap.snapshot_date.isoformat(),
+                "lots": lots.get(v.external_id, []),
                 "segment": None if seg is None else {"abc": seg.abc, "pattern": seg.pattern, "forecast_eligible": seg.forecast_eligible},
                 "clinical_critical": v.product_id in crit,
                 "service_level": str(effective_target(conn, pid, seg.abc if seg else "C", seg.pattern if seg else "intermittent", v.product_id in crit, now))})
         return {"snapshot_date": latest.isoformat() if latest else None, "count": len(out), "variants": out}
+
+    @router.get("/sync-issues")
+    def list_sync_issues(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), conn: Connection = Depends(conn_dep),
+                         _p: Any = Depends(require())) -> dict[str, Any]:
+        """Feature 022: open, confirmed catalogue and stock problems, newest first; products named by SKU, never by id."""
+        where = (sync_issues.c.resolved_at.is_(None), sync_issues.c.confirmed_at.is_not(None))
+        total = conn.execute(select(func.count()).select_from(sync_issues).where(*where)).scalar_one()
+        rows = conn.execute(select(sync_issues, variants.c.sku).outerjoin(variants, variants.c.external_id == sync_issues.c.variant_id).where(*where)
+                            .order_by(sync_issues.c.last_seen_at.desc(), sync_issues.c.kind, sync_issues.c.entity, sync_issues.c.external_id, sync_issues.c.code)
+                            .limit(limit).offset(offset)).all()
+        iso = lambda dt: (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).isoformat()   # noqa: E731
+        return {"total": total, "items": [{"sku": r.sku, "kind": r.kind, "entity": r.entity, "code": r.code,
+                                           "first_seen_at": iso(r.first_seen_at), "last_seen_at": iso(r.last_seen_at)} for r in rows]}
 
     @router.get("/receipts")
     def receipts(after_id: int = 0, limit: int = 1000, conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:

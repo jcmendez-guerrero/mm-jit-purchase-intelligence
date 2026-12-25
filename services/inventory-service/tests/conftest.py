@@ -5,8 +5,8 @@ import uuid
 import pytest
 from db.tables import metadata
 from mmi_common import pg_testing
+from mmi_common.blobs import FileBlobs
 from mmi_common.bus import InMemoryBus, new_envelope
-from projections.blob import LocalBlobReader
 from sqlalchemy import create_engine, event
 from sqlalchemy.pool import StaticPool
 
@@ -81,8 +81,8 @@ def publish_event(bus, tmp_path):
 
 
 @pytest.fixture
-def blobs():
-    return LocalBlobReader()
+def blobs(tmp_path):
+    return FileBlobs(tmp_path)
 
 
 class _Validator:

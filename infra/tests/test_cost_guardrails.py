@@ -61,3 +61,7 @@ def test_only_the_allowed_extra_storage_containers_exist_and_each_expires():
             name_var = re.search(rf"resource {c} '[^']+' = \{{.*?name: (\w+)", storage, re.S).group(1)
             assert f"prefixMatch: ['${{{name_var}}}/']" in storage, f"container {c} has no lifecycle rule"
     assert "publicAccess: 'None'" in storage
+
+
+def test_the_event_payload_container_is_an_allowed_extra_container():
+    assert "event-payloads" in G["storage"]["extra_private_containers_allowed"]

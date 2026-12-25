@@ -9,7 +9,7 @@
     "max_replica_timeout_seconds": 3600
   },
   "storage": {
-    "extra_private_containers_allowed": ["seed-quarantine"],
+    "extra_private_containers_allowed": ["seed-quarantine", "event-payloads"],
     "lifecycle_rule_required_for_extra_containers": true
   },
   "forbidden_resource_types": [

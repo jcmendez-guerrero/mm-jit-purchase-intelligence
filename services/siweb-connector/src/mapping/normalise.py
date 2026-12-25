@@ -12,6 +12,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+from contract.shapes import whole
 from mmi_common.money import Money
 from mmi_common.time import parse_siweb_timestamp
 
@@ -44,7 +45,7 @@ class NormalisedMovement:
     movement_type: str
     reason: str
     reference_type: str | None
-    reference_id: int | None
+    reference_id: str | None          # text in the ERP (feature 022); stored unchanged
     reference_number: str | None
     batch_number: str | None
     expiry_date: date | None
@@ -65,6 +66,8 @@ def parse_expiry(value: Any) -> date | None:
 
 
 def normalise_movement(raw: dict[str, Any]) -> NormalisedMovement:
+    if not whole(raw["quantity"]):
+        raise ValueError("quantity is not a whole number")
     ts = parse_siweb_timestamp(raw["created_at"])
     cost = raw.get("unit_cost_cents")
     warehouse = raw.get("warehouse_id")
@@ -80,7 +83,7 @@ def normalise_movement(raw: dict[str, Any]) -> NormalisedMovement:
         movement_type=str(raw.get("movement_type") or ""),
         reason=str(raw["reason"]),
         reference_type=raw.get("reference_type"),
-        reference_id=int(raw["reference_id"]) if raw.get("reference_id") is not None else None,
+        reference_id=str(raw["reference_id"]) if raw.get("reference_id") is not None else None,
         reference_number=raw.get("reference_number"),
         batch_number=raw.get("batch_number"),
         expiry_date=parse_expiry(raw.get("expiry_date")),

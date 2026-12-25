@@ -180,6 +180,17 @@ async def get_import_errors(
     return await client.get_review_items(roles=session.roles)
 
 
+@router.get("/data-quality/sync-issues")
+async def get_sync_issues(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    session: SessionData = Depends(require_roles("viewer", "buyer", "approver", "admin")),
+    client: InventoryClient = Depends(get_inventory_client),
+) -> dict[str, Any]:
+    """Feature 022: catalogue and stock problems found while collecting from the ERP, by SKU."""
+    return await client.get_sync_issues(limit=limit, offset=offset, roles=session.roles)
+
+
 class ResolveBody(BaseModel):
     decision: str = Field(..., pattern="^(release|ignore)$")
 

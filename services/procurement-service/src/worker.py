@@ -10,7 +10,6 @@ import os
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -20,12 +19,12 @@ from costs.lot_lookup import HttpLotsSource, LotsSource
 from costs.pvp import HttpPvpSource, PvpSource
 from db.tables import outbox
 from fx.rates import HttpRatesSource, RatesSource, purge, refresh_if_due
+from mmi_common.blobs import blobs_from_env
 from mmi_common.busfactory import bus_from_env
 from mmi_common.logging import configure_logging
 from mmi_common.outbox import relay_once
 from mmi_common.servicetoken import service_token
 from mmi_common.workerloop import run as run_loop
-from proposals.blob_store import FileWriter
 from proposals.publisher import SUBSCRIPTIONS, BlobWriter
 from special_orders.retention import delete_expired
 from sqlalchemy import create_engine
@@ -47,12 +46,6 @@ class HttpReceiptSource:
     def __repr__(self) -> str:
         return "HttpReceiptSource(token=***)"
 
-
-class FileBlobs:
-    def get(self, uri: str) -> bytes:
-        from pathlib import Path
-
-        return Path(uri.removeprefix("file://")).read_bytes()
 
 
 def run_once(engine: Engine, bus, blobs, receipts: ReceiptSource | None, writer: BlobWriter | None = None, lots: LotsSource | None = None, pvp: PvpSource | None = None,  # type: ignore[no-untyped-def]
@@ -99,9 +92,9 @@ def main() -> int:
         url = os.environ.get("MMI_INVENTORY_URL")
         src = HttpReceiptSource(url, token) if url else None
         lots = HttpLotsSource(url, token) if url else None
-        writer = FileWriter(Path(os.environ.get("MMI_BLOB_ROOT", "/tmp/mmi-procurement")))  # noqa: S108 - local default only
+        writer = blobs_from_env(default_root="/tmp/mmi-procurement")  # noqa: S108 - local default only
         rates = None if os.environ.get("MMI_FX_DISABLED") == "1" else HttpRatesSource()       # public ECB rates; set MMI_FX_DISABLED=1 for runs that must stay offline
-        result = run_once(engine, bus_from_env(), FileBlobs(), src, writer, lots, HttpPvpSource(url, token) if url else None, rates)
+        result = run_once(engine, bus_from_env(), writer, src, writer, lots, HttpPvpSource(url, token) if url else None, rates)
     except Exception:
         log.exception("WORKER_FAILED")
         return 1

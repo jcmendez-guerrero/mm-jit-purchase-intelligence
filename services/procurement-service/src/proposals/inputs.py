@@ -130,11 +130,12 @@ class InputsProvider:
         if not stock.get("variants"):
             raise InputsUnavailableError("no_stock_snapshot")
         refresh_product_refs(conn, stock["variants"])
+        sold = [v for v in stock["variants"] if v.get("status") != "discontinued"]          # known, so its open orders are flagged, but never proposed
         rules, now = load_rules(conn), datetime.now().astimezone()
         inbound = open_inbound(conn, today)
         names = {r.id for r in conn.execute(select(suppliers.c.id)).all()}
         blocked = {r.id for r in conn.execute(select(suppliers.c.id).where((suppliers.c.status != "active") | (suppliers.c.classification == "non_purchasing"))).all()}
-        report = InputsReport(variants=len(stock["variants"]))
+        report = InputsReport(variants=len(sold))
         out: list[VariantInput] = []
         stocking = stocking_map(conn)
         overrides = effective_overrides(conn)
@@ -152,7 +153,7 @@ class InputsProvider:
         policy_versions: dict[str, Any] = {}
         used_suppliers: set[str] = set()
         overrides_used: dict[str, dict[str, int]] = {}
-        for v in stock["variants"]:
+        for v in sold:
             vid, pid = int(v["variant_id"]), v.get("product_id")
             if pid is None:
                 continue

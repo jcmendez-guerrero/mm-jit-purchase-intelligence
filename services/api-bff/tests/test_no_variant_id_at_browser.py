@@ -24,7 +24,8 @@ def test_no_gateway_path_parameter_query_parameter_or_schema_is_named_after_the_
 
 def test_the_sku_keyed_routes_exist_and_the_id_keyed_ones_are_gone():
     paths = set(openapi()["paths"])
-    for path in ("/api/dashboard/skus/{sku}/forecast-basis", "/api/inventory/skus/{sku}", "/api/product-suppliers/{sku}/{supplier_id}/terms"):
+    for path in ("/api/dashboard/skus/{sku}/forecast-basis", "/api/inventory/skus/{sku}", "/api/product-suppliers/{sku}/{supplier_id}/terms",
+                 "/api/data-quality/sync-issues"):
         assert path in paths, path
     for gone in ("/api/dashboard/variants/{variant_id}/forecast-basis", "/api/inventory/variants/{variant_id}", "/api/product-suppliers/{variant_id}/{supplier_id}/terms"):
         assert gone not in paths, gone

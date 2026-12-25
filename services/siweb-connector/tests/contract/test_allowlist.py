@@ -5,7 +5,7 @@ import pytest
 from allowlist.allowlist import Allowlist, AllowlistViolation
 from client.reader import ReaderClient
 from client.token import StaticTokenProvider
-from ratelimit.bucket import TokenBucket
+from ratelimit.bucket import SlidingAllowance
 
 HOST = "siweb.example.test"
 ALLOWED = [
@@ -65,7 +65,7 @@ def test_refusals_are_recorded_without_query_strings():
 def _client(handler):
     return ReaderClient(
         http=httpx.Client(transport=httpx.MockTransport(handler)), base_url=f"https://{HOST}", allowlist=Allowlist(HOST),
-        bucket=TokenBucket(), tokens=StaticTokenProvider("t"), sleep=lambda s: None,
+        bucket=SlidingAllowance(), tokens=StaticTokenProvider("t"), sleep=lambda s: None,
     )
 
 

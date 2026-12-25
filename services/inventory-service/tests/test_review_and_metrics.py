@@ -15,8 +15,9 @@ from db.tables import (
     stock_snapshots,
 )
 from demand.common import Mov
-from demand.publisher import LocalBlobWriter, publish_demand_updated, publish_snapshot_created
+from demand.publisher import publish_demand_updated, publish_snapshot_created
 from demand.rebuild import rebuild
+from mmi_common.blobs import FileBlobs
 from mmi_common.bus import validate_envelope, verify_payload
 from quality.metrics import UNSPECIFIED_SHARE, unspecified_loss_share
 from quality.review import ReviewError, decide, list_open
@@ -105,7 +106,7 @@ def test_metric_is_stored_with_the_rebuild(engine):
 
 
 def test_events_are_published_with_valid_envelopes_and_checksums(engine, tmp_path):
-    w = LocalBlobWriter(tmp_path)
+    w = FileBlobs(tmp_path)
     with engine.begin() as c:
         publish_snapshot_created(c, w, date(2026, 11, 4), 1000, CID)
         publish_demand_updated(c, w, date(2026, 11, 3), 4200, CID)

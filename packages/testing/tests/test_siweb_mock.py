@@ -141,3 +141,38 @@ def test_request_log_records_writes(client):
     log = client.get("/__mock__/requests").json()
     assert [r["method"] for r in log].count("PUT") == 1
     assert len(client.mock.writes()) == 1
+
+
+REQUIRED = {  # contracts/erp-read-shapes.md (feature 022); the connector checks types in its own contract test
+    "/warehouses": {"id", "name"},
+    "/products": {"id", "name", "product_type"},
+    "/variants": {"id", "product_id", "sku", "total_on_hand", "is_infinite_stock"},
+    "/movements": {"id", "created_at", "variant_id", "quantity", "reason"},
+}
+
+
+def test_answers_have_the_documented_fields_and_the_cases_the_stories_need():
+    from generator import GenerationConfig, generate
+
+    data = generate(GenerationConfig(n_variants=60, months=2))
+    c = TestClient(create_app(data))
+    h = {"Authorization": f"Bearer {TOKEN}"}
+    for path, fields in REQUIRED.items():
+        rows = c.get(f"/api/public/inventory{path}?limit=100", headers=h).json()["data"]
+        assert rows and all(fields <= r.keys() for r in rows), path
+    details = [c.get(f"/api/public/inventory/variants/{v['id']}", headers=h).json()["data"] for v in data.variants]
+    assert all({"stock_levels", "price_tax_rate", "cost_tax_rate"} <= d.keys() for d in details)
+    assert all(d["stock_levels"] == [] for d in details if d["is_infinite_stock"])
+    levels = [lv for d in details for lv in d["stock_levels"]]
+    assert all({"warehouse_id", "on_hand", "batch_number", "expiry_date", "reserved", "allocated", "available"} <= lv.keys() for lv in levels)
+    planted = next(d for d in details if d["id"] == data.truth["planted_lot_variant"])
+    assert len(planted["stock_levels"]) >= 3 and len({lv["warehouse_id"] for lv in planted["stock_levels"]}) == 2
+    stock = c.get(f"/api/public/inventory/variants/{planted['id']}/stock", headers=h).json()["data"]
+    assert isinstance(stock, dict) and stock["total_on_hand"] == sum(lv["on_hand"] for lv in planted["stock_levels"])
+    lots = c.get(f"/api/public/inventory/variants/{planted['id']}/lots", headers=h).json()["data"]
+    assert lots and all("quantity" not in lot for lot in lots)
+    text_ref = data.truth["text_reference_ids"][0]
+    moves = c.get("/api/public/inventory/movements?limit=100&reason=sale_shipment", headers=h).json()["data"]
+    ref = next(m["reference_id"] for m in data.movements if m["id"] == text_ref)
+    assert c.get(f"/api/public/inventory/movements?reference_id={ref}", headers=h).json()["data"][0]["id"] == text_ref
+    assert moves and all(m["reference_id"] is None or isinstance(m["reference_id"], str) for m in moves)

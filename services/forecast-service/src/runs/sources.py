@@ -1,9 +1,8 @@
-"""Series sources: HTTP (inventory-service export) and a local writer for blobs."""
+"""Series sources: HTTP (inventory-service export) (payloads go through mmi_common.blobs)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -23,16 +22,3 @@ class InventoryHttpSource:
 
     def __repr__(self) -> str:
         return "InventoryHttpSource(token=***)"
-
-
-class LocalBlobWriter:
-    def __init__(self, root: Path) -> None:
-        self.root = Path(root)
-
-    def put(self, name: str, data: bytes) -> str:
-        path = (self.root / name).resolve()
-        if self.root.resolve() not in path.parents:
-            raise ValueError("blob name escapes the store")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        return path.as_uri()

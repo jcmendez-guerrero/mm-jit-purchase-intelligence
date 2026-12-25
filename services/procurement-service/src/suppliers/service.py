@@ -87,6 +87,15 @@ def add_review_item(conn: Connection, kind: str, supplier_id: str | None, detail
     return rid
 
 
+def review_once(conn: Connection, kind: str, supplier_id: str | None, detail: str, now: datetime, *, per_supplier: bool = True) -> None:
+    """One open item per kind and detail, and per supplier unless ``per_supplier`` is False (the item still names the supplier)."""
+    cond = (supplier_review_items.c.kind == kind) & (supplier_review_items.c.detail == detail[:200]) & (supplier_review_items.c.status == "open")
+    if per_supplier and supplier_id is not None:
+        cond &= supplier_review_items.c.supplier_id == supplier_id
+    if conn.execute(select(supplier_review_items.c.id).where(cond)).first() is None:
+        add_review_item(conn, kind, supplier_id, detail, now)
+
+
 def create_supplier(conn: Connection, data: SupplierInput, actor: str, *, confirm_duplicate: bool = False, now: datetime | None = None,
                     origin: str = "platform", external_contact_id: int | None = None, erp_link_state: str = "none", has_note: bool = False) -> Row[Any]:
     validate(data)

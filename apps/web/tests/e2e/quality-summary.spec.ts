@@ -34,6 +34,7 @@ async function mockQuality(page: Page, opts: { staleMfa?: boolean } = {}) {
   let decision: Decision = "pending";
   const decisions: unknown[] = [];
   await page.route("**/api/data-quality/import-errors**", (r) => r.fulfill(json({ items: [] })));
+  await page.route("**/api/data-quality/sync-issues**", (r) => r.fulfill(json({ total: 0, items: [] })));   // feature 022 section
   await page.route(/\/api\/quality\/products\/EJ-9104$/, (r) => r.fulfill(json(summary)));
   await page.route(/\/api\/quality\/products\/NOPE$/, (r) => r.fulfill(json({ detail: "quality_product_not_found" }, 404)));
   await page.route(/\/api\/quality\/products\/EJ-9104\/anomalies$/, (r) =>

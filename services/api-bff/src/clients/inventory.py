@@ -39,6 +39,11 @@ class InventoryClient(DownstreamClient):
         res.raise_for_status()
         return res.json()
 
+    async def get_sync_issues(self, limit: int, offset: int, roles: list[str] | None = None) -> dict[str, Any]:
+        res = await self.get("/sync-issues", params={"limit": limit, "offset": offset}, roles=roles)
+        res.raise_for_status()
+        return res.json()
+
     async def decide_review(self, ids: list[int], decision: str, user_id: str, roles: list[str] | None = None) -> dict[str, Any]:
         res = await self.post("/review/decisions", json={"ids": ids, "decision": decision}, user_id=user_id, roles=roles)
         res.raise_for_status()

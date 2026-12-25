@@ -16,6 +16,7 @@ dependencies = [
   "python-multipart>=0.0.9",
   "azure-storage-queue>=12.9",
   "azure-identity>=1.17",
+  "azure-storage-blob>=12.19",
   "mmi-contracts",
 ]
 

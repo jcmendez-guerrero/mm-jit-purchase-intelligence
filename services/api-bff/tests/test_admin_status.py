@@ -76,3 +76,16 @@ def test_policy_history_asks_procurement_for_the_20_rows_the_screen_shows(role_s
     i, f, p = clients()
     get(admin_headers(), i, f, p)
     assert p.forward.call_args.kwargs["params"] == {"status": "all", "limit": 20}
+
+
+def test_the_siweb_collection_section_is_passed_through_unchanged(role_store):
+    """Feature 022 (T076): `sync` from inventory reaches the screen as is, blocked kinds and fixed reasons included."""
+    sync = [{"kind": "warehouses", "state": "blocked", "reason": "check_required", "last_run_at": "2026-12-20T03:00:00+00:00",
+             "last_success_at": None, "processed": None, "expected": None, "stored": 0, "known": 0, "in_review": 0, "first_load_done": False},
+            {"kind": "lots", "state": "partial", "reason": "budget", "last_run_at": "2026-12-20T03:00:00+00:00",
+             "last_success_at": "2026-12-19T03:00:00+00:00", "processed": 120, "expected": 900, "stored": 118, "known": 0, "in_review": 2,
+             "first_load_done": False}]
+    inv = {"stock_snapshots": {"latest_day": None, "rows": 0}, "movements": {"rows": 0, "quarantined": 0, "latest_at": None},
+           "aggregates": {"refreshed_at": None}, "sync": sync}
+    body = get(admin_headers(), *clients(inv=inv)).json()
+    assert body["freshness"]["ok"] is True and body["freshness"]["data"]["sync"] == sync

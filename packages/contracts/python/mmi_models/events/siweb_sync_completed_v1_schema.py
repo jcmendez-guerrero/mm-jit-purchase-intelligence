@@ -3,7 +3,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from datetime import date
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,6 +19,26 @@ class SiwebSyncCompleted(EventEnvelope):
     ]
 
 
+class Window(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    date_from: date
+    date_to: date
+
+
+class VariantDetail(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    variant_id: int
+    product_id: int
+    sku: str | None = None
+    name: str | None = None
+    price_tax_rate: Annotated[str | None, Field(pattern='^\\d+(\\.\\d+)?$')] = None
+    cost_tax_rate: Annotated[str | None, Field(pattern='^\\d+(\\.\\d+)?$')] = None
+
+
 class Payload(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -26,3 +47,38 @@ class Payload(BaseModel):
     kind: str
     reconciled: bool
     counts_stored: int
+    records: Annotated[
+        list[dict[str, Any]] | None,
+        Field(
+            description="Normalised rows of the kind; only the fields of the connector's shapes table (feature 022)."
+        ),
+    ] = None
+    window: Window | None = None
+    quarantined: Annotated[
+        dict[str, list[str]] | None, Field(description='Movement id to review codes.')
+    ] = None
+    variant_details: Annotated[
+        list[VariantDetail] | None,
+        Field(
+            description='Kind lots only: tax rates per variant, read from the variant detail.'
+        ),
+    ] = None
+    products_read: Annotated[
+        list[int] | None,
+        Field(
+            description='Kind supplier_costs only: products whose supplier list was read successfully, also when empty.'
+        ),
+    ] = None
+    ids_in_review: Annotated[
+        list[int] | None,
+        Field(
+            description='Whole lists only (warehouses, products, variants): identifiers the ERP listed whose row went to review. They are not missing from the ERP.'
+        ),
+    ] = None
+    rows_without_id: Annotated[
+        int | None,
+        Field(
+            description='Whole lists only: rows in review without a usable identifier. Above 0, an identifier absent from the list proves nothing.',
+            ge=0,
+        ),
+    ] = None

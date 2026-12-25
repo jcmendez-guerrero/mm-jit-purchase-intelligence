@@ -80,3 +80,23 @@ def test_no_real_looking_values(data):
 
 def test_free_text_notes_include_injection_probe(data):
     assert any("IGNORE PREVIOUS INSTRUCTIONS" in m["notes"] for m in data.movements)
+
+
+def test_documented_erp_fields_are_present(data):
+    """Feature 022: product type, brand, unlimited stock, reserved and allocated stock, and text document identifiers."""
+    assert sum(p["product_type"] == "service" for p in data.products) >= 1 and all(p["product_type"] in {"product", "service"} for p in data.products)
+    assert any(p["brand"] for p in data.products) and any(p["brand"] is None for p in data.products)
+    assert sum(v["is_infinite_stock"] for v in data.variants) == 1
+    assert all({"reserved", "allocated"} <= lot.keys() for lot in data.lots) and any(lot["allocated"] for lot in data.lots)
+    assert all(m["reference_id"] is None or isinstance(m["reference_id"], str) for m in data.movements)
+    by_id = {m["id"]: m for m in data.movements}
+    assert all(not by_id[i]["reference_id"].isdigit() for i in data.truth["text_reference_ids"])
+
+
+def test_planted_lots_cover_two_warehouses_shared_codes_and_a_level_without_lot(data):
+    lots = [lot for lot in data.lots if lot["variant_id"] == data.truth["planted_lot_variant"]]
+    assert len(lots) >= 3 and len({lot["warehouse_id"] for lot in lots}) >= 2
+    assert len({lot["expiry_date"] for lot in lots if lot["batch_number"] == "LOT-SYN-DUP"}) == 2
+    assert any(lot["batch_number"] is None and lot["expiry_date"] is None for lot in lots)
+    for (vid, wh), qty in data.truth["final_stock"].items():
+        assert sum(lot["quantity"] for lot in data.lots if (lot["variant_id"], lot["warehouse_id"]) == (vid, wh)) == max(qty, 0)

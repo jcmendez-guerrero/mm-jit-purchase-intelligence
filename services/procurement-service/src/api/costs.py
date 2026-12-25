@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from sku_labels import with_skus
 from sqlalchemy import create_engine, select
 from sqlalchemy.engine import Connection, Engine
+from suppliers.links import links_without_cost
 from terms.service import current_terms, current_version
 
 from api.refusals import AuditedRoute
@@ -73,13 +74,30 @@ class VatBody(BaseModel):
     vat_rate: Decimal | None
 
 
-def cost_json(row: Any, rules: CostRules, now: datetime) -> dict[str, Any]:
+def _iso(dt: datetime | None) -> str | None:
+    return None if dt is None else (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).isoformat()
+
+
+def cost_json(row: Any, rules: CostRules, now: datetime, link: Any = None) -> dict[str, Any]:
+    """``link``: the ERP link row (reference, preferred mark, removal time), when one exists (feature 022)."""
     s = lambda v: None if v is None else str(Decimal(str(v)).quantize(Decimal("0.0001")))  # noqa: E731
     return {
         "id": row.id, "product_id": row.product_id, "supplier_id": row.supplier_id, "variant_id": row.variant_id, "version": row.version,
         "cost_net": s(row.cost_net), "cost_with_recargo": s(row.cost_with_recargo), "recargo_rate": s(row.recargo_rate), "source": row.source,
         "verified_at": (row.verified_at if row.verified_at.tzinfo else row.verified_at.replace(tzinfo=UTC)).isoformat(),
         "status": cost_status(row, rules, now), "lead_time_days": row.lead_time_days, "min_order_qty": row.min_order_qty, "pack_size": row.pack_size,
+        "supplier_reference": getattr(link, "supplier_reference", None), "is_preferred": bool(getattr(link, "is_preferred", False)),
+        "link_removed_at": _iso(getattr(link, "removed_at", None)),
+    }
+
+
+def missing_cost_json(link: Any) -> dict[str, Any]:
+    """An ERP link without a cost: same shape as ``cost_json``, with the cost missing."""
+    return {
+        "id": None, "product_id": link.product_id, "supplier_id": link.supplier_id, "variant_id": None, "version": None,
+        "cost_net": None, "cost_with_recargo": None, "recargo_rate": None, "source": "siweb_product_supplier", "verified_at": None,
+        "status": "missing_cost", "lead_time_days": link.lead_time_days, "min_order_qty": link.min_order_qty, "pack_size": None,
+        "supplier_reference": link.supplier_reference, "is_preferred": bool(link.is_preferred), "link_removed_at": None,
     }
 
 
@@ -157,7 +175,11 @@ def build_router(app: FastAPI) -> APIRouter:
             q = q.where(supplier_costs.c.product_id == product_id)
         if supplier_id is not None:
             q = q.where(supplier_costs.c.supplier_id == supplier_id)
-        rows = [cost_json(r, rules, now) for r in conn.execute(q).all()]
+        links = {(x.product_id, x.supplier_id): x for x in conn.execute(select(erp_supplier_links).where(
+            erp_supplier_links.c.product_id.in_(q.with_only_columns(supplier_costs.c.product_id).scalar_subquery()))).all()}
+        rows = [cost_json(r, rules, now, links.get((r.product_id, r.supplier_id))) for r in conn.execute(q).all()]
+        rows += [missing_cost_json(x) for x in links_without_cost(conn, supplier_id=supplier_id, product_id=product_id)]
+        rows.sort(key=lambda r: (r["product_id"], r["supplier_id"]))
         return with_skus(conn, [r for r in rows if r["status"] != "ok"] if only_issues else rows)
 
     @router.post("/costs", status_code=201)
@@ -181,7 +203,8 @@ def build_router(app: FastAPI) -> APIRouter:
                 raise HTTPException(422, "vat_unknown") from exc
             warnings.append("vat_unknown")
         link = conn.execute(select(erp_supplier_links.c.has_cost).where(erp_supplier_links.c.product_id == body.product_id,
-                                                                         erp_supplier_links.c.supplier_id == body.supplier_id)).first()
+                                                                         erp_supplier_links.c.supplier_id == body.supplier_id,
+                                                                         erp_supplier_links.c.removed_at.is_(None))).first()   # removed counts as no link
         if link is None:
             erp, write_case = "no_link", "pending_link"          # keep locally; the buyer creates the link in the ERP
         elif not link.has_cost:

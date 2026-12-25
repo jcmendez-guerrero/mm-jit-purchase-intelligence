@@ -134,7 +134,7 @@ def reject(conn: Connection, dataset_id: str, actor: str, now: datetime | None =
 
 def _announce(conn: Connection, writer: Any, ds: Row[Any], action: str) -> None:
     payload = json.dumps({"dataset_id": ds.id, "version": ds.version, "action": action}, sort_keys=True, separators=(",", ":")).encode()
-    uri = writer.put(f"events/seed/{ds.id}.{action}.json", payload)
+    uri = writer.put(f"events/seed/{ds.id}.{action}-{sha256_hex(payload)[:16]}.json", payload)   # a repeated action must not overwrite an unread payload
     enqueue(conn, outbox, new_envelope(EVENT_TYPE, f"{ds.id}.{action}", payload, uri, get_correlation_id() or set_correlation_id()))
 
 

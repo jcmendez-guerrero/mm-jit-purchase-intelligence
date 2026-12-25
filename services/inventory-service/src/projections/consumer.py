@@ -1,7 +1,7 @@
 """T044 / T148 / T150: the inventory-in queue consumer.
 
-Handles siweb.sync.completed.v1 (apply the payload, then run the pipeline) and procurement.order.confirmed.v1 (project the
-inbound order). Validation, dedup and poison handling are the shared dispatcher's.
+Handles siweb.sync.completed.v1 (apply the payload, then run the pipeline), siweb.sync.status.v1 (feature 022: kind states
+and issues) and procurement.order.confirmed.v1 (project the inbound order). Validation, dedup and poison handling are the shared dispatcher's.
 """
 
 from __future__ import annotations
@@ -22,11 +22,13 @@ from sqlalchemy.engine import Connection, Engine
 
 from projections.apply import TOMBSTONE_AFTER_DEFAULT, apply_payload
 from projections.lot_costs import apply_lot_cost
+from projections.status import apply_status
 
 QUEUE = "inventory-in"
 SYNC = "siweb.sync.completed.v1"
 ORDER = "procurement.order.confirmed.v1"
 LOT_COST = "procurement.lot_cost.changed.v1"
+STATUS = "siweb.sync.status.v1"
 Stats = DispatchStats
 
 
@@ -55,7 +57,7 @@ class InventoryConsumer:
             occurred = datetime.fromisoformat(env["occurred_at"].replace("Z", "+00:00"))
             day = occurred.astimezone(ZoneInfo(ASSUMED_LOCAL_TZ)).date()
             doc = json.loads(payload)
-            apply_payload(conn, doc, day, self.tombstone_after)
+            apply_payload(conn, doc, day, self.tombstone_after, occurred)
             if self.pipeline is not None:
                 self.pipeline.after_sync(conn, doc["kind"], day)
 
@@ -67,7 +69,10 @@ class InventoryConsumer:
             occurred = datetime.fromisoformat(env["occurred_at"].replace("Z", "+00:00"))
             apply_lot_cost(conn, json.loads(payload), occurred.astimezone(UTC))
 
-        return {SYNC: sync, ORDER: order, LOT_COST: lot_cost}
+        def status(conn: Connection, env: dict[str, Any], payload: bytes) -> None:
+            apply_status(conn, json.loads(payload))
+
+        return {SYNC: sync, ORDER: order, LOT_COST: lot_cost, STATUS: status}
 
 
 def consume_once(engine: Engine, bus: MessageBus, blobs: BlobReader, queue: str = QUEUE, batch: int = 10, tombstone_after: int = TOMBSTONE_AFTER_DEFAULT,

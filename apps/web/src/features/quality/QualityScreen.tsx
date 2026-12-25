@@ -13,6 +13,7 @@ import { Card } from "../../ui/Card";
 import { BacktestView } from "./BacktestView";
 import { PortfolioView } from "./PortfolioView";
 import { QualitySummary } from "./QualitySummary";
+import { SyncIssues } from "./SyncIssues";
 
 interface Props {
   userRoles: string[];
@@ -145,6 +146,7 @@ export const QualityScreen: React.FC<Props> = ({ userRoles, showLocalReview = fa
           />
         </>
       )}
+      <SyncIssues />
       <PortfolioView />
       <QualitySummary userRoles={userRoles} />
       <BacktestView userRoles={userRoles} />

@@ -66,6 +66,8 @@ module job 'containerAppJob.bicep' = {
       { name: 'MMI_KEYVAULT_URL', value: vaultUri }
       { name: 'MMI_SIWEB_WRITER_SECRET', value: writerSecretName }
       { name: 'MMI_QUEUE_URL', value: storage.properties.primaryEndpoints.queue }
+      { name: 'MMI_BLOB_ACCOUNT_URL', value: storage.properties.primaryEndpoints.blob }      // event payloads (ADR-026); the role is granted in storage.bicep
+      { name: 'MMI_EVENT_CONTAINER', value: 'event-payloads' }
       { name: 'MMI_DATABASE_URL', secretRef: 'db-url' }
     ]
   }

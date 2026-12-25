@@ -52,7 +52,13 @@ export const SkuDetailPage: React.FC = () => {
       {d && (
         <Card as="article" aria-label={t("dashboard.sku.title", { sku: d.sku })}>
           {d.name && <p>{d.name}</p>}
-          <p>{d.stock.on_hand === null ? t("dashboard.sku.stock_none") : t("dashboard.sku.stock", { on_hand: formatNumber(d.stock.on_hand) })}</p>
+          <p>
+            {d.is_infinite_stock
+              ? t("dashboard.sku.stock_unlimited")
+              : d.stock.on_hand === null
+                ? t("dashboard.sku.stock_none")
+                : t("dashboard.sku.stock", { on_hand: formatNumber(d.stock.on_hand) })}
+          </p>
           <p>{d.coverage ? t("dashboard.sku.coverage", { days: formatNumber(d.coverage.days, 1), basis: t(`dashboard.sku.basis.${d.coverage.basis}`) }) : t("dashboard.sku.coverage_none")}</p>
           <p>{t("dashboard.sku.demand", { units: formatNumber(d.demand.units), days: d.demand.days })}</p>
           <p>{d.forecast ? t("dashboard.sku.forecast", { mean: formatNumber(d.forecast.daily_mean, 2), days: d.forecast.days }) : t("dashboard.sku.forecast_none")}</p>

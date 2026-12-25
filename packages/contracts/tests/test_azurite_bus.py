@@ -69,9 +69,32 @@ def test_a_message_that_keeps_failing_is_poisoned_after_the_delivery_limit(bus):
 
 
 def test_stale_envelopes_are_still_rejected_by_validation_not_by_the_transport(bus):
-    old = new_envelope("forecast.completed.v1", "r", b"{}", "file:///x", str(uuid.uuid4()), occurred_at=datetime.now(UTC) - timedelta(days=3))
+    old = new_envelope("forecast.completed.v1", "r", b"{}", "file:///x", str(uuid.uuid4()), occurred_at=datetime.now(UTC) - timedelta(days=7))
     bus.send("queue-stale", old)
     got = bus.receive("queue-stale", 1)[0]
     assert json.loads(json.dumps(got.body)) == old
     with pytest.raises(Exception, match="freshness"):
         validate_envelope(got.body, now=datetime.now(UTC))
+
+
+def test_sent_and_poisoned_messages_never_expire(bus):
+    """Feature 022: the storage default would delete a message after 7 days without notice."""
+
+    bus.send("queue-expiry", env())
+    msg = bus._client("queue-expiry").peek_messages()[0]
+    assert msg.expires_on.year == 9999
+    got = bus.receive("queue-expiry", 1)[0]
+    bus.poison("queue-expiry", got.receipt)
+    assert bus._client("queue-expiry" + POISON_SUFFIX).peek_messages()[0].expires_on.year == 9999
+
+
+def test_a_deferred_message_comes_back_after_the_timeout_as_if_never_delivered(bus):
+    import time
+
+    e = env()
+    bus.send("queue-defer", e)
+    bus.defer("queue-defer", bus.receive("queue-defer", 1)[0].receipt)
+    assert bus.receive("queue-defer", 1) == []
+    time.sleep(2.5)
+    [again] = bus.receive("queue-defer", 10)
+    assert again.body == e and again.delivery_count == 1

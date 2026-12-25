@@ -133,3 +133,9 @@ class DashboardSku(BaseModel):
             description='Only for roles allowed to see costs (buyer, approver, admin)'
         ),
     ] = None
+    is_infinite_stock: Annotated[
+        bool | None,
+        Field(
+            description='Feature 022: the ERP marks this variant as unlimited stock. Stock, coverage and risk figures are then null; absent means false.'
+        ),
+    ] = None

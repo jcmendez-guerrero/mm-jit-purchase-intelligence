@@ -40,20 +40,12 @@ def engine():
     yield eng
 
 
-class Blobs:
-    def __init__(self, tmp):
-        self.tmp = tmp
-
-    def put(self, name, data):
-        p = self.tmp / name
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(data)
-        return p.as_uri()
-
 
 @pytest.fixture
 def blobs(tmp_path):
-    return Blobs(tmp_path)
+    from mmi_common.blobs import FileBlobs
+
+    return FileBlobs(tmp_path)
 
 
 @pytest.fixture

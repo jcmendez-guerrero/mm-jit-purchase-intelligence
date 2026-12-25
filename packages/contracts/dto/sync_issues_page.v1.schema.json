@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/sync_issues_page.v1",
+  "title": "SyncIssuesPage",
+  "description": "GET /sync-issues (inventory-service) and GET /api/data-quality/sync-issues (feature 022): catalogue and stock problems found while collecting from the ERP. Products are named by SKU only; no variant ids, values or free text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["total", "items"],
+  "properties": {
+    "total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sku",
+          "kind",
+          "entity",
+          "code",
+          "first_seen_at",
+          "last_seen_at"
+        ],
+        "properties": {
+          "sku": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "warehouses",
+              "products",
+              "variants",
+              "movements",
+              "lots",
+              "supplier_costs"
+            ]
+          },
+          "entity": {
+            "enum": [
+              "warehouse",
+              "product",
+              "variant",
+              "supplier_link",
+              "movement"
+            ]
+          },
+          "code": {
+            "enum": [
+              "missing_stock",
+              "unusable_stock_detail",
+              "stock_mismatch",
+              "negative_stock",
+              "malformed_record",
+              "malformed_expiry",
+              "detail_not_found"
+            ]
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  }
+}

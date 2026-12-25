@@ -23,6 +23,33 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("ERP link details (feature 022)", () => {
+  it("shows the supplier reference, the preferred mark and a removed link", async () => {
+    const base = { product_id: 1, supplier_id: "s1", sku: "SYN-001", version: 1, cost_net: "10.0000", cost_with_recargo: "10.5200", recargo_rate: "0.0520",
+      source: "siweb_product_supplier", verified_at: "2026-12-20T01:00:00+00:00", status: "ok" };
+    vi.spyOn(api, "getCosts").mockResolvedValue([
+      { ...base, id: "c1", supplier_reference: "REF-SYN-1", is_preferred: true, link_removed_at: null },
+      { ...base, id: "c2", supplier_reference: null, is_preferred: false, link_removed_at: "2026-12-21T01:00:00+00:00" },
+    ]);
+    render(<CostsScreen userRoles={["viewer"]} />);
+    expect(await screen.findByText("Ref. REF-SYN-1 · Preferente")).toBeTruthy();
+    expect(screen.getByText(/^Ya no figura en el ERP desde el /)).toBeTruthy();
+  });
+});
+
+describe("ERP links without a cost (feature 022)", () => {
+  it("lists the link with the cost shown as missing, never as zero", async () => {
+    vi.spyOn(api, "getCosts").mockResolvedValue([
+      { id: null, product_id: 2, supplier_id: "s1", version: null, cost_net: null, cost_with_recargo: null, recargo_rate: null, source: "siweb_product_supplier",
+        verified_at: null, status: "missing_cost", supplier_reference: "REF-SYN-2", is_preferred: false, link_removed_at: null },
+    ]);
+    render(<CostsScreen userRoles={["viewer"]} />);
+    expect(await screen.findByText("Sin coste")).toBeTruthy();
+    expect(screen.getByText("Ref. REF-SYN-2")).toBeTruthy();
+    expect(screen.queryByText(/^0,00/)).toBeNull();
+  });
+});
+
 describe("cost permissions", () => {
   it("blocks release below 15 % until an override exists and never lets the override's author release", () => {
     expect(canRelease(["buyer"], "b1", write())).toBe(false);

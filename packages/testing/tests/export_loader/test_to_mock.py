@@ -112,7 +112,9 @@ def test_movement_payload_shape_and_privacy(parsed, tmp_path):
         assert m["movement_type"] in {"in", "out"} and (m["quantity"] > 0) == (m["movement_type"] == "in")
         assert m["notes"] in {"", "nota"}
         assert m["unit_cost_cents"] is None
-    assert any(m["reference_type"] == "ticket" and isinstance(m["reference_id"], int) for m in ds.movements if m["reason"] == "sale_shipment")
+    assert any(m["reference_type"] == "ticket" and isinstance(m["reference_id"], str) for m in ds.movements if m["reason"] == "sale_shipment")
+    assert all(m["reference_id"] is None or isinstance(m["reference_id"], str) for m in ds.movements)        # document identifiers are text (feature 022)
+    assert {p["product_type"] for p in ds.products} <= {"product", "service"} and all(v["is_infinite_stock"] is False for v in ds.variants)
     assert any(m["reference_type"] == "purchase" for m in ds.movements if m["reason"] == "purchase_receipt")
 
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "mmi/dto/stock_export.v1",
   "title": "StockExport",
-  "description": "Service-to-service read: per-variant stock position, lots, segment, product status and service-level target. inventory-service produces it at GET /export/stock; procurement-service consumes it. Not a gateway route. Feature 022 adds status (additive).",
+  "description": "Service-to-service read: per-variant stock position, lots, segment, product status and service-level target. inventory-service produces it at GET /export/stock; procurement-service consumes it. Not a gateway route. Feature 022 adds status and as_of (additive): each variant carries its own latest snapshot and its date; unlimited-stock variants and variants never measured are left out, never reported as 0.",
   "type": "object",
   "additionalProperties": false,
   "required": ["snapshot_date", "count", "variants"],
@@ -29,6 +29,7 @@
           "status",
           "on_hand",
           "available",
+          "as_of",
           "lots",
           "segment",
           "clinical_critical",
@@ -52,13 +53,17 @@
           },
           "status": {
             "enum": ["active", "discontinued"],
-            "description": "Product status as synchronised from the ERP; a discontinued product is never proposed for a special order"
+            "description": "discontinued: the product is discontinued, or the ERP marks the variant inactive or no longer lists it; never proposed, also not for a special order"
           },
           "on_hand": {
             "type": "integer"
           },
           "available": {
             "type": "integer"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date"
           },
           "lots": {
             "type": "array",
