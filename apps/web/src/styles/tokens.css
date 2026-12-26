@@ -53,7 +53,7 @@
 
   /* Typography */
   --mmi-font-title:
-    "Bricolage Grotesque", Arial, "Liberation Sans", "Segoe UI", system-ui,
+    "Bricolage Grotesque", "Arial", "Liberation Sans", "Segoe UI", system-ui,
     sans-serif;
   --mmi-font-text:
     "Inter", "Inter Fallback", "Segoe UI", system-ui, -apple-system, sans-serif;
