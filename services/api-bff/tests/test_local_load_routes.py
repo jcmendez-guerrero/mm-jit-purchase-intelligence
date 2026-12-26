@@ -199,7 +199,7 @@ def test_the_review_and_the_differences_are_paged_when_asked():
         c = TestClient(app_with(loader))
         assert c.get(f"/api/local-load{path}", headers=buyer()).status_code == 200
         c.get(f"/api/local-load{path}?page=2&page_size=25&reason=zero_cost&sort=reason", headers=buyer())
-        assert loader.calls == [("GET", path, {}), ("GET", path, {"params": {"page": 2, "page_size": 25, "sort": "reason", "order": "asc", "reason": "zero_cost"}})]
+        assert loader.calls == [("GET", path, {"params": None, "files": None}), ("GET", path, {"params": {"page": 2, "page_size": 25, "sort": "reason", "order": "asc", "reason": "zero_cost"}, "files": None})]
         assert c.get(f"/api/local-load{path}?page=1&page_size=7", headers=buyer()).status_code == 422
         assert c.get(f"/api/local-load{path}?page=1", headers=viewer()).status_code == 403
         assert len(loader.calls) == 2

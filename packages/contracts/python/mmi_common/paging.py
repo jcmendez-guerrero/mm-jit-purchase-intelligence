@@ -18,7 +18,6 @@ PAGE_SIZES = (25, 50, 100, 200)
 UNLIMITED = object()          # returned by a sort key for unlimited stock: goes after the records without a value
 
 
-
 @dataclass(frozen=True)
 class PageQuery:
     q: str | None = None

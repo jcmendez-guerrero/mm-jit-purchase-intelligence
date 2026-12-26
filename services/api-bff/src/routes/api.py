@@ -87,7 +87,7 @@ def entra_login(renew: bool = False) -> Response:
     cfg = entra.entra_config()
     if cfg is None or dev_login_enabled():
         raise HTTPException(status_code=404, detail="not_found")
-    url, cookie = entra.begin(cfg, renew)
+    url, cookie = entra.begin(cfg, True) if renew else entra.begin(cfg)
     resp = RedirectResponse(url, status_code=303)
     secure = os.environ.get("MMI_ENV", "dev") == "prod" or os.environ.get("MMI_COOKIE_SECURE", "").lower() in ("1", "true")
     resp.set_cookie(entra.STATE_COOKIE, cookie, max_age=entra.STATE_TTL_SECONDS, httponly=True, samesite="lax", secure=secure, path="/api/auth")

@@ -68,9 +68,9 @@ def _answer(status: int, body: Any) -> Any:
     return JSONResponse(out, status_code=status)
 
 
-async def _call(loader: LoaderClient, method: str, path: str, **kw: Any) -> Any:
+async def _call(loader: LoaderClient, method: str, path: str, *, params: dict[str, Any] | None = None, files: Any = None) -> Any:
     try:
-        status, body = await loader.request(method, path, **kw)
+        status, body = await loader.request(method, path, params=params, files=files)
     except httpx.HTTPError as exc:
         raise HTTPException(502, "local_load_unreachable") from exc
     return _answer(status, body)
@@ -119,19 +119,19 @@ async def runs(_s: SessionData = Depends(require_roles("buyer", "admin")), loade
     return await _call(loader, "GET", "/runs")
 
 
-def _paged(page: PageQuery | None = Depends(optional_page_query), reason: str | None = Query(None, pattern=CODE_FILTER)) -> dict[str, Any]:
+def _paged(page: PageQuery | None = Depends(optional_page_query), reason: str | None = Query(None, pattern=CODE_FILTER)) -> dict[str, Any] | None:
     """The query to pass on: nothing without ``page``, when the loader answers with the whole list as before."""
-    return {} if page is None else {"params": {**page.params(), **({"reason": reason} if reason else {})}}
+    return None if page is None else {**page.params(), **({"reason": reason} if reason else {})}
 
 
 @router.get("/review")
-async def review(paged: dict[str, Any] = Depends(_paged), _s: SessionData = Depends(require_roles("buyer", "admin")), loader: LoaderClient = Depends(get_loader_client)) -> Any:
-    return await _call(loader, "GET", "/review", **paged)
+async def review(paged: dict[str, Any] | None = Depends(_paged), _s: SessionData = Depends(require_roles("buyer", "admin")), loader: LoaderClient = Depends(get_loader_client)) -> Any:
+    return await _call(loader, "GET", "/review", params=paged)
 
 
 @router.get("/differences")
-async def differences(paged: dict[str, Any] = Depends(_paged), _s: SessionData = Depends(require_roles("buyer", "admin")), loader: LoaderClient = Depends(get_loader_client)) -> Any:
-    return await _call(loader, "GET", "/differences", **paged)
+async def differences(paged: dict[str, Any] | None = Depends(_paged), _s: SessionData = Depends(require_roles("buyer", "admin")), loader: LoaderClient = Depends(get_loader_client)) -> Any:
+    return await _call(loader, "GET", "/differences", params=paged)
 
 
 @router.post("/differences/{diff_id}/{decision}", status_code=204)

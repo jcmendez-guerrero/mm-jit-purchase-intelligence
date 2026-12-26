@@ -420,8 +420,14 @@
   }
 
   /* Fixed without a top: it keeps the height of its icon and the scrolling panel does not cut it. */
-  :root[data-nav="collapsed"] .mmi-rail:not(.mmi-rail--labels-off) .mmi-nav__link:is(:hover, :focus-visible) .mmi-nav__label,
-  :root[data-nav="collapsed"] .mmi-rail:not(.mmi-rail--labels-off) .mmi-nav__toggle:is(:hover, :focus-visible) .mmi-nav__label {
+  :root[data-nav="collapsed"]
+    .mmi-rail:not(.mmi-rail--labels-off)
+    .mmi-nav__link:is(:hover, :focus-visible)
+    .mmi-nav__label,
+  :root[data-nav="collapsed"]
+    .mmi-rail:not(.mmi-rail--labels-off)
+    .mmi-nav__toggle:is(:hover, :focus-visible)
+    .mmi-nav__label {
     position: fixed;
     left: calc(var(--mmi-rail-collapsed) - var(--mmi-space-2));
     z-index: 70;
