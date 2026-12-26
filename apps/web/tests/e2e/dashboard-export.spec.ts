@@ -43,7 +43,9 @@ test.describe("Dashboard export", () => {
     await page.getByRole("button", { name: "Ver productos" }).first().click();
     const button = page.getByRole("button", { name: "Exportar productos", exact: true });
     await expect(button).toBeVisible();
-    await page.getByRole("complementary").getByRole("columnheader", { name: /SKU/ }).getByRole("button").click();
+    const sku = page.getByRole("complementary").getByRole("columnheader", { name: /SKU/ });
+    await sku.getByRole("button").click();
+    await expect(sku).toHaveAttribute("aria-sort", "ascending");      // the export takes the order on screen
     await button.click();
     await expect.poll(() => exports.length).toBe(1);
     const q = exports[0]!.searchParams;

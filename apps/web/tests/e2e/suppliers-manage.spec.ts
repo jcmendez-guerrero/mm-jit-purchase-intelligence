@@ -66,6 +66,19 @@ test.describe("Supplier management (MMI 004)", () => {
     expect(b.calls).toEqual(["POST plain", "POST plain", "POST confirmed"]);
   });
 
+  test("a new form begun just after saving stays open when the saved supplier opens", async ({ page }) => {
+    await backend(page, ["viewer", "buyer"]);
+    await open(page);
+    const create = page.getByRole("button", { name: "Nuevo proveedor" });
+    await create.click();
+    await page.getByLabel("Nombre comercial").fill("Proveedor Sintético Beta");
+    // the fastest click possible: as soon as the button is available again, before the address changes
+    await create.evaluate((b: HTMLButtonElement) => new MutationObserver((_, o) => { if (!b.disabled) { o.disconnect(); b.click(); } }).observe(b, { attributes: true }));
+    await page.getByRole("button", { name: "Guardar proveedor" }).click();
+    await expect(page).toHaveURL(/proveedor=s2/);
+    await expect(page.getByLabel("Nombre comercial")).toHaveValue("");
+  });
+
   test("deactivation asks first and names the proposal lines that will need another supplier", async ({ page }) => {
     const b = await backend(page, ["viewer", "admin"]);
     await open(page);

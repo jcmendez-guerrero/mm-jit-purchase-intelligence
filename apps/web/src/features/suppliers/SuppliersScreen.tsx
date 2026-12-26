@@ -105,9 +105,11 @@ export const SuppliersScreen: React.FC<Props> = ({ userRoles }) => {
 
   const openId = params.get(SUPPLIER);                              // the address says which supplier is open
   const [shownFor, setShownFor] = useState(openId);
+  const [created, setCreated] = useState<string | null>(null);
   if (shownFor !== openId) {                                       // another supplier: nothing begun for the previous one stays on top of it
     setShownFor(openId);
-    setMode(null);
+    if (openId === null || openId !== created) setMode(null);      // the one just created opens a moment later: a form begun meanwhile stays
+    setCreated(null);
     setDeactivating(null);
     setActionError(null);
   }
@@ -183,7 +185,7 @@ export const SuppliersScreen: React.FC<Props> = ({ userRoles }) => {
       </Card>
         </div>
         <div className="mmi-split__main">
-      {mode === "create" && <SupplierForm onCancel={() => setMode(null)} onLateError={setNote} onSaved={(saved, shown) => { if (shown) { setMode(null); open(saved); } setNote(t("suppliers.form.saved")); load(); }} />}
+      {mode === "create" && <SupplierForm onCancel={() => setMode(null)} onLateError={setNote} onSaved={(saved, shown) => { if (shown) { setMode(null); setCreated(saved.id); open(saved); } setNote(t("suppliers.form.saved")); load(); }} />}
       {mode === "edit" && current && <SupplierForm key={current.id} supplier={current} onCancel={() => setMode(null)} onLateError={setNote} onSaved={(saved, shown) => { if (shown) setMode(null); keep(saved); setNote(t("suppliers.form.saved")); load(); }} />}
       {current ? (
         <div hidden={mode !== null}>

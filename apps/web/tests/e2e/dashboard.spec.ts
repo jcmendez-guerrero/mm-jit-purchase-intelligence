@@ -96,9 +96,10 @@ test.describe("Dashboard (T124)", () => {
     await expect(page.getByLabel("Detalle del producto")).toBeVisible();
     await page.getByRole("button", { name: "Cerrar detalle" }).click();
     await page.keyboard.press("Escape");
-    for (const kpi of ['Cobertura', 'Variantes con riesgo de rotura', 'Exposición a caducidad']) await page.getByLabel(kpi, { exact: true }).getByRole("button", { name: "Ver productos" }).click();
-    expect(asked.some((q) => q.includes("kind=stockout_risk"))).toBe(true);
-    expect(asked.some((q) => q.includes("kind=coverage"))).toBe(true);
+    for (const [kpi, kind] of [["Cobertura", "coverage"], ["Variantes con riesgo de rotura", "stockout_risk"], ["Exposición a caducidad", "expiry_risk"]] as const) {
+      await page.getByLabel(kpi, { exact: true }).getByRole("button", { name: "Ver productos" }).click();
+      await expect.poll(() => asked.some((q) => q.includes(`kind=${kind}`))).toBe(true);      // a figure left before it is drawn is not asked for
+    }
     await page.getByRole("button", { name: /Ver productos del grupo AX/ }).click();
     await expect(page.getByRole("complementary", { name: "Productos del grupo AX" })).toContainText("No hay productos detrás de esta cifra");
     expect(asked.some((q) => q.includes("kind=abc_xyz") && q.includes("abc=A") && q.includes("xyz=X"))).toBe(true);
