@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { json, overview, pageInfo, riskPage } from "./dashboard-mock";
 import { signInAs } from "./ui-helpers";
@@ -194,3 +195,30 @@ test("very long names truncate or wrap without breaking the layout", async ({ pa
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+// Feature 023 (T037): why figures are missing, partial or old. Checked in both appearances for contrast.
+for (const [state, as_of, text] of [
+  ["never", null, /Todavía no se han recibido datos de Siweb/],
+  ["loading", null, /las cifras son parciales/],
+  ["failing", "2026-12-20T09:00:00Z", /ha fallado o está bloqueada\. Datos del 20\/12\/26/],
+  ["complete", "2026-12-20T09:00:00Z", null],
+] as const) {
+  test(`data status ${state}: the banner tells the truth and is accessible`, async ({ page }) => {
+    await signInAs(page, "admin");
+    const asked = page.waitForResponse("**/api/data-status");
+    await page.route("**/api/data-status", (r) => r.fulfill(json({ state, as_of })));
+    await page.goto("/panel");
+    await asked;
+    const banner = page.locator(".mmi-banner").filter({ hasText: "Siweb" });
+    if (text === null) return expect(banner).toHaveCount(0);
+    await expect(banner).toContainText(text);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBe(colorScheme);
+      await page.waitForTimeout(300); // let colour transitions finish before measuring contrast
+      expect((await new AxeBuilder({ page }).include(".mmi-banner").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations).toEqual([]);
+    }
+    await banner.getByRole("link", { name: "Ver estado de la recogida" }).click();
+    await expect(page).toHaveURL(/\/administracion\/estado$/);
+  });
+}

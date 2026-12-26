@@ -142,6 +142,8 @@ jobs:
           DEPLOY_ALERTS: ${{ vars.DEPLOY_ALERTS || 'false' }}
           TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           ENTRA_CLIENT_ID: ${{ secrets.ENTRA_CLIENT_ID }}
+          INVENTORY_API_CLIENT_ID: ${{ secrets.INVENTORY_API_CLIENT_ID }}
+          FORECAST_API_CLIENT_ID: ${{ secrets.FORECAST_API_CLIENT_ID }}
           PUBLIC_BASE_URL: ${{ secrets.PUBLIC_BASE_URL }}
         run: |
           {
@@ -156,6 +158,8 @@ jobs:
             echo "alertEmail=$ALERT_EMAIL"
             echo "entraTenantId=$TENANT_ID"
             echo "entraClientId=$ENTRA_CLIENT_ID"
+            echo "inventoryApiClientId=$INVENTORY_API_CLIENT_ID"
+            echo "forecastApiClientId=$FORECAST_API_CLIENT_ID"
             echo "publicBaseUrl=$PUBLIC_BASE_URL"
             echo "siwebBaseUrl=$SIWEB_BASE_URL"
             echo "siwebReaderSecretName=$SIWEB_READER_SECRET_NAME"
@@ -194,7 +198,7 @@ jobs:
             --query 'properties.outputs.names.value' -o json > names.json
           echo "job_prefix=$(jq -r .jobPrefix names.json)" >> "$GITHUB_OUTPUT"
 
-      - name: Run database migrations
+      - name: Run database migrations and verify the dependencies of each service
         if: ${{ !inputs.what_if_only }}
         env:
           RESOURCE_GROUP: ${{ secrets.AZURE_RESOURCE_GROUP }}
@@ -203,21 +207,29 @@ jobs:
         run: |
           services="connector inventory forecast procurement bff"
           if [ "$DEPLOY_COST_WRITER" = "true" ]; then services="$services costwrite"; fi
+          # every job runs even when one fails: the new versions are already live and need their migrations
+          failed=""
           for svc in $services; do
             job="$JOB_PREFIX-mig-$svc"
-            exec_name=$(az containerapp job start --name "$job" --resource-group "$RESOURCE_GROUP" --query name -o tsv)
+            exec_name=$(az containerapp job start --name "$job" --resource-group "$RESOURCE_GROUP" --query name -o tsv) \
+              || { echo "::error::$job could not be started"; failed="$failed $job"; continue; }
             echo "Started $job ($exec_name)"
+            status=""
             for _ in $(seq 1 60); do
               status=$(az containerapp job execution show --name "$job" --resource-group "$RESOURCE_GROUP" \
-                --job-execution-name "$exec_name" --query properties.status -o tsv)
+                --job-execution-name "$exec_name" --query properties.status -o tsv) || status="unknown"
               case "$status" in
                 Succeeded) echo "$job: $status"; break ;;
-                Failed|Degraded|Stopped) echo "::error::$job finished with status $status"; exit 1 ;;
+                Failed|Degraded|Stopped) break ;;
               esac
               sleep 10
             done
-            if [ "$status" != "Succeeded" ]; then echo "::error::$job did not finish in 10 minutes"; exit 1; fi
+            if [ "$status" != "Succeeded" ]; then echo "::error::$job did not succeed (last status: $status)"; failed="$failed $job"; fi
           done
+          if [ -n "$failed" ]; then
+            echo "::error::Failed:$failed. Look for PREFLIGHT_FAILED or a migration error in the job log."
+            exit 1
+          fi
 
       - name: Show the public URL
         if: ${{ !inputs.what_if_only }}

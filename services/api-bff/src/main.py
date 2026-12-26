@@ -17,6 +17,7 @@ from routes.admin_status import router as admin_status_router
 from routes.api import router as api_router
 from routes.costs import router as costs_router
 from routes.dashboard import router as dashboard_router
+from routes.data_status import router as data_status_router
 from routes.imports import router as imports_router
 from routes.local_load import enabled as local_load_enabled
 from routes.local_load import router as local_load_router
@@ -130,6 +131,7 @@ app.include_router(costs_router, prefix="/api")
 app.include_router(policies_router, prefix="/api")
 app.include_router(imports_router, prefix="/api")
 app.include_router(dashboard_router, prefix="/api")
+app.include_router(data_status_router, prefix="/api")
 app.include_router(scenarios_router, prefix="/api")
 app.include_router(special_orders_router, prefix="/api")
 app.include_router(special_orders_customers_router, prefix="/api")

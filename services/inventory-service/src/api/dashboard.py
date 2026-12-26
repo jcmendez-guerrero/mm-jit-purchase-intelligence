@@ -52,12 +52,7 @@ def build_dashboard_router(app: FastAPI, conn_dep: Callable[..., Connection]) ->
     def summary(warehouse_id: int | None = None, category: str | None = None, family: str | None = None, supplier_id: str | None = None, conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
         f = filters(warehouse_id, category, family, supplier_id)
         today = business_today()
-        try:
-            s = compute_summary(conn, today, f, means())
-            forecast_ok = True
-        except Exception:
-            s, forecast_ok = compute_summary(conn, today, f, None), False
-        return hide_money({**s.as_json(), "forecast_available": forecast_ok and means() is not None}, _p.roles)
+        return hide_money(compute_summary(conn, today, f, means()).as_json(), _p.roles)
 
     @router.get("/indicators")
     def indicators(date_from: date | None = None, date_to: date | None = None, warehouse_id: int | None = None, category: str | None = None, family: str | None = None,

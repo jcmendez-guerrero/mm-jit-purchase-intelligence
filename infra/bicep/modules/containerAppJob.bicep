@@ -13,6 +13,11 @@ param registryServer string = ''
 @description('Job secrets: [{ name, keyVaultUrl, identity }]. Values stay in Key Vault.')
 param secrets array = []
 
+// In the same resource group: the workload's credential needs its client id, because the identity is user-assigned (ADR-027).
+resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
+  name: last(split(identityId, '/'))
+}
+
 resource job 'Microsoft.App/jobs@2024-03-01' = {
   name: name
   location: location
@@ -33,7 +38,7 @@ resource job 'Microsoft.App/jobs@2024-03-01' = {
     }
     template: {
       containers: [
-        { name: name, image: image, command: empty(command) ? null : command, env: env, resources: { cpu: json('0.5'), memory: '1Gi' } }
+        { name: name, image: image, command: empty(command) ? null : command, env: concat([{ name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }], env), resources: { cpu: json('0.5'), memory: '1Gi' } }
       ]
     }
   }

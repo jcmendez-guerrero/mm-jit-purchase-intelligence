@@ -22,5 +22,6 @@ Format: [MADR](https://adr.github.io/madr/) (see `template.md`). Full register a
 | [024](024-exchange-rates.md) | Exchange rates for suppliers in another currency (Frankfurter, ECB) | Accepted |
 | [025](025-gateway-signed-user-tokens.md) | The gateway signs the user tokens it sends to services | Accepted |
 | [026](026-event-payload-storage.md) | Event payload storage (shared blob module, `event-payloads` container) | Proposed |
+| [027](027-workload-and-service-identity.md) | Workload identity, service-to-service access and deployment verification | Accepted |
 
 Status changes after Gate 0 are recorded here (task T131).

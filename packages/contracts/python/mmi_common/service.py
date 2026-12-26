@@ -5,7 +5,8 @@ Key material comes from the environment:
 - ``MMI_JWKS_URL``: the identity provider's JWKS in Azure (managed identities / Entra ID);
 - ``MMI_USER_ISSUER`` with ``MMI_USER_ISSUER_PUBLIC_KEY`` (and, while rotating, ``MMI_USER_ISSUER_PUBLIC_KEY_PREV``):
   the gateway's user tokens (ADR-025), trusted next to the issuer above.
-Audience defaults to ``api://mmi-<service>``; the issuer to ``MMI_ISSUER``.
+Audience defaults to ``api://mmi-<service>``; the issuer to ``MMI_ISSUER``. ``MMI_ENTRA_AUDIENCE`` is the audience of the identity
+provider's tokens only: in version 2 tokens it is the client id of the service's API registration (ADR-027).
 """
 
 from __future__ import annotations
@@ -114,7 +115,7 @@ def _other_validator(audience: str) -> TokenValidator | None:
                 self._key = client.get_signing_key_from_jwt(token).key
                 return super().validate(token, required_roles)
 
-        return _Jwks(issuer, audience, None)
+        return _Jwks(issuer, os.environ.get("MMI_ENTRA_AUDIENCE") or audience, None)
     return None
 
 

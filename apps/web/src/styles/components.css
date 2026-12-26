@@ -1537,3 +1537,9 @@ summary:focus-visible {
 .mmi-chart-grid > * {
   min-width: 0;
 }
+
+.mmi-banner--info {
+  background: var(--mmi-info-bg);
+  color: var(--mmi-info);
+  border-left-color: var(--mmi-info);
+}

@@ -21,6 +21,7 @@ from dashboard.kpis import (
     _costs,
     _on_hand,
     coverage_by_variant,
+    read_means,
 )
 
 DEMAND_DAYS = 28
@@ -57,7 +58,8 @@ def sku_detail(conn: Connection, sku: str, today: date, forecast: ForecastMeans 
     on_hand = None if unlimited else _on_hand(conn, today, None).get(vid)      # feature 022: unlimited stock has no figure
     if on_hand is not None and on_hand < 0:
         states.append("negative_stock")
-    per, _without = coverage_by_variant(conn, today, Filters(), {vid}, forecast)
+    means = read_means(forecast)
+    per, _without = coverage_by_variant(conn, today, Filters(), {vid}, means)
     cover = None if unlimited else per.get(vid)
 
     sold = conn.execute(select(func.coalesce(func.sum(demand_observations.c.demand_qty), 0)).where(
@@ -67,12 +69,7 @@ def sku_detail(conn: Connection, sku: str, today: date, forecast: ForecastMeans 
     if not ever:
         states.append("no_demand_history")
 
-    mean = None
-    if forecast is not None:
-        try:
-            mean = forecast.daily_means().get(vid)
-        except Exception:
-            mean = None
+    mean = (means or {}).get(vid)
 
     by_lot, by_variant = _costs(conn)
     lots = conn.execute(select(stock_lots).where(stock_lots.c.variant_id == vid, stock_lots.c.quantity > 0).order_by(stock_lots.c.batch_number)).all()

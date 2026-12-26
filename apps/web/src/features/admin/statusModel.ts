@@ -1,4 +1,5 @@
 export const STALE_AFTER_HOURS = 36;                 // default only; the console reads the configured limit (admin thresholds)
+export const REPORT_OVERDUE_HOURS = 30;              // a collection reports every night; the same limit as inventory-service (feature 023)
 
 export function ageHours(iso: string | null, now: Date): number | null {
   if (!iso) return null;

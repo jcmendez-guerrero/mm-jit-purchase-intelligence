@@ -1,6 +1,7 @@
 // Alerts for the Siweb connector and platform services (T046, T122).
 // Rules read console logs for stable markers so queries do not depend on free-text wording.
-// Evaluation windows are <= 1 hour (SC-013).
+// Evaluation windows are <= 1 hour (SC-013), except the freshness rule. A cause that repeats every night or every few
+// minutes (`daily`) sends one message a day (feature 023).
 
 param location string = resourceGroup().location
 param namePrefix string
@@ -11,10 +12,13 @@ param connectorJobName string
 @description('Alert e-mail address, supplied by the git-ignored parameter file.')
 param alertEmail string
 @description('A scheduled night job that has not completed for this long is stale.')
-param staleAfterHours int = 36
+param staleAfterHours int = 30
 
 var logTable = 'ContainerAppConsoleLogs_CL'
 var scope = [logAnalyticsId]
+// The column exists only after a job has written logs; naming it directly makes Azure refuse the rule before that.
+var jobColumn = 'column_ifexists("ContainerJobName_s", "")'
+var connectorLogs = '${logTable} | where ${jobColumn} == "${connectorJobName}"'
 
 resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
   name: '${namePrefix}-ag'
@@ -26,20 +30,34 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
   }
 }
 
-var rules = [
+type rule = {
+  key: string
+  description: string
+  severity: int
+  query: string
+  evaluationFrequency: string
+  windowSize: string
+  threshold: int?
+  splitBy: string?
+  daily: bool?
+}
+
+var rules rule[] = [
   {
     key: 'sync-failed'
     description: 'A Siweb sync run failed (rejected token or aborted run). Data is stale until fixed.'
     severity: 1
-    query: '${logTable} | where ContainerJobName_s == "${connectorJobName}" | where Log_s has "SYNC_FAILED"'
+    query: '${connectorLogs} | where Log_s has "SYNC_FAILED" | extend reason = extract(@"reason=([a-z_]+)", 1, Log_s)'
     evaluationFrequency: 'PT15M'
     windowSize: 'PT15M'
+    splitBy: 'reason'
+    daily: true
   }
   {
     key: 'quota-denied'
     description: 'A connector run made no ERP request at all because the shared hourly budget stayed spent (another user of the token, or a wrong limit). A run that pauses after doing work is planned and does not alert.'
     severity: 3
-    query: '${logTable} | where ContainerJobName_s == "${connectorJobName}" | where Log_s has "QUOTA_DENIED" | extend used = toint(extract(@"requests=([0-9]+)", 1, Log_s)) | where used == 0'
+    query: '${connectorLogs} | where Log_s has "QUOTA_DENIED" | extend used = toint(extract(@"requests=([0-9]+)", 1, Log_s)) | where used == 0'
     evaluationFrequency: 'PT1H'
     windowSize: 'PT1H'
   }
@@ -47,9 +65,20 @@ var rules = [
     key: 'allowlist-refused'
     description: 'The connector refused an outbound request outside its allowlist (possible misconfiguration or compromise).'
     severity: 0
-    query: '${logTable} | where ContainerJobName_s == "${connectorJobName}" | where Log_s has "ALLOWLIST_REFUSED"'
+    query: '${connectorLogs} | where Log_s has "ALLOWLIST_REFUSED"'
     evaluationFrequency: 'PT5M'
     windowSize: 'PT5M'
+  }
+  {
+    key: 'worker-failed'
+    description: 'A processing step failed three times in an hour. Collected data is not reaching the screens.'
+    severity: 1
+    query: '${logTable} | where Log_s has "WORKER_FAILED" | extend job = tostring(${jobColumn})'
+    evaluationFrequency: 'PT15M'
+    windowSize: 'PT1H'
+    threshold: 2
+    splitBy: 'job'
+    daily: true
   }
   {
     key: 'queue-poison'
@@ -138,9 +167,11 @@ resource logRules 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = [for r i
     windowSize: r.windowSize
     criteria: {
       allOf: [
-        { query: r.query, timeAggregation: 'Count', operator: 'GreaterThan', threshold: 0, failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 } }
+        { query: r.query, timeAggregation: 'Count', operator: 'GreaterThan', threshold: r.?threshold ?? 0, dimensions: r.?splitBy != null ? [{ name: r.splitBy!, operator: 'Include', values: ['*'] }] : [], failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 } }
       ]
     }
+    autoMitigate: !(r.?daily ?? false)
+    muteActionsDuration: (r.?daily ?? false) ? 'P1D' : null
     actions: { actionGroups: [actionGroup.id] }
   }
 }]
@@ -157,11 +188,11 @@ resource staleRule 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
     enabled: true
     scopes: scope
     evaluationFrequency: 'PT1H'
-    windowSize: 'PT${staleAfterHours}H'
+    windowSize: 'P2D' // Azure accepts nothing between one and two days; the query looks back less
     criteria: {
       allOf: [
         {
-          query: '${logTable} | where ContainerJobName_s == "${connectorJobName}" | where Log_s has "SYNC_OK"'
+          query: '${connectorLogs} | where TimeGenerated > ago(${staleAfterHours}h) | where Log_s has "SYNC_OK"'
           timeAggregation: 'Count'
           operator: 'LessThan'
           threshold: 1
@@ -169,6 +200,8 @@ resource staleRule 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
         }
       ]
     }
+    autoMitigate: false
+    muteActionsDuration: 'P1D'
     actions: { actionGroups: [actionGroup.id] }
   }
 }

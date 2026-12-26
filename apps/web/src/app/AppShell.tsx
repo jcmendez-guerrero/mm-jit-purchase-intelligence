@@ -9,6 +9,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { ThemeToggle } from "../ui/ThemeToggle";
 import { usePreferences } from "../ui/usePreferences";
 import { CommandPalette } from "./CommandPalette";
+import { DataStatusBanner } from "./DataStatusBanner";
 import { Drawer } from "./Drawer";
 import { Navigation } from "./Navigation";
 import { DEFAULT_PATH, findItem, groupedItems, itemsFor } from "./routes";
@@ -139,6 +140,7 @@ export const AppShell: React.FC<Props> = ({ session, roles, sessionExpired, onLo
             </div>
           )}
           {item && !ownHeader && <PageHeader trail={[t(`nav.group.${item.group}`)]} title={t(item.labelKey)} description={t(item.descriptionKey)} actions={<span ref={setActionsSlot} className="mmi-page-header__slot" />} />}
+          {session && item?.erpData && <DataStatusBanner path={item.path} isAdmin={roles.includes("admin")} />}
           <PageActionsContext.Provider value={slot}>
             <Outlet />
           </PageActionsContext.Provider>

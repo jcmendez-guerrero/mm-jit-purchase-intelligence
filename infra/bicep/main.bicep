@@ -34,6 +34,11 @@ param entraClientSecretName string = 'mmi-bff-entra-client-secret'
 @description('Public https URL users reach the web app at (no trailing slash); the sign-in redirect URI is built from it. Empty: the web app\'s own Container Apps URL, which only exists after the first deployment.')
 param publicBaseUrl string = ''
 
+@description('Application (client) id of the Entra API registration of inventory-service (scripts/setup-service-identities.sh). It is the audience of the tokens other services present.')
+param inventoryApiClientId string
+@description('The same for forecast-service.')
+param forecastApiClientId string
+
 // --- Siweb ----------------------------------------------------------------------------------------------------------
 @description('Approved Siweb base URL.')
 param siwebBaseUrl string
@@ -246,6 +251,7 @@ var inventoryEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_BLOB_CONTAINER', value: 'raw-payloads' }
   { name: 'MMI_EVENT_CONTAINER', value: 'event-payloads' }
   { name: 'MMI_FORECAST_URL', value: forecastUrl }
+  { name: 'MMI_ENTRA_AUDIENCE', value: inventoryApiClientId }
 ])
 var forecastEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_INVENTORY_URL', value: inventoryUrl }
@@ -253,6 +259,7 @@ var forecastEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_SEED_CONTAINER', value: 'seed-quarantine' }
   { name: 'MMI_BLOB_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
   { name: 'MMI_EVENT_CONTAINER', value: 'event-payloads' }
+  { name: 'MMI_ENTRA_AUDIENCE', value: forecastApiClientId }
 ])
 var contactsUrl = 'https://${appPrefix}-contacts.${internalDomain}'
 var customersFlag = deployContacts && customersEnabled ? '1' : '0'
@@ -405,12 +412,12 @@ module connectorJob 'modules/containerAppJob.bicep' = {
 // (one short pass per run, scale to zero in between). Defined in one module so the per-service lists can carry
 // values that are only known during the deployment.
 var serviceJobs = [
-  { key: 'connector', dir: 'siweb-connector', image: images.connector, identityId: idConnector.id, env: connectorEnv, secrets: dbSecret(vaultUri, dbUrlPrefix, 'connector', idConnector.id), migrate: true, work: false }
-  { key: 'inventory', dir: 'inventory-service', image: images.inventory, identityId: idInventory.id, env: inventoryEnv, secrets: dbSecret(vaultUri, dbUrlPrefix, 'inventory', idInventory.id), migrate: true, work: true, retention: true }
-  { key: 'forecast', dir: 'forecast-service', image: images.forecast, identityId: idForecast.id, env: forecastEnv, secrets: dbSecret(vaultUri, dbUrlPrefix, 'forecast', idForecast.id), migrate: true, work: true, retention: true }
-  { key: 'procurement', dir: 'procurement-service', image: images.procurement, identityId: idProcurement.id, env: procurementEnv, secrets: dbSecret(vaultUri, dbUrlPrefix, 'procurement', idProcurement.id), migrate: true, work: true }
+  { key: 'connector', dir: 'siweb-connector', image: images.connector, identityId: idConnector.id, env: connectorEnv, secrets: dbSecret(vaultUri, dbUrlPrefix, 'connector', idConnector.id), migrate: true, work: false, preflight: '' }
+  { key: 'inventory', dir: 'inventory-service', image: images.inventory, identityId: idInventory.id, env: inventoryEnv, secrets: dbSecret(vaultUri, dbUrlPrefix, 'inventory', idInventory.id), migrate: true, work: true, retention: true, preflight: 'inventory-in' }
+  { key: 'forecast', dir: 'forecast-service', image: images.forecast, identityId: idForecast.id, env: forecastEnv, secrets: dbSecret(vaultUri, dbUrlPrefix, 'forecast', idForecast.id), migrate: true, work: true, retention: true, preflight: 'forecast-in' }
+  { key: 'procurement', dir: 'procurement-service', image: images.procurement, identityId: idProcurement.id, env: procurementEnv, secrets: dbSecret(vaultUri, dbUrlPrefix, 'procurement', idProcurement.id), migrate: true, work: true, preflight: 'procurement-in' }
   { key: 'bff', dir: 'api-bff', image: images.bff, identityId: idBff.id, env: bffEnv, secrets: bffSecrets, migrate: true, work: true }
-  { key: 'costwrite', dir: 'siweb-cost-writer', image: deployCostWriter ? images.costWriter : images.connector, identityId: idCostWriter.id, env: concat(commonEnv, dbEnv), secrets: dbSecret(vaultUri, dbUrlPrefix, 'costwrite', idCostWriter.id), migrate: deployCostWriter, work: false }
+  { key: 'costwrite', dir: 'siweb-cost-writer', image: deployCostWriter ? images.costWriter : images.connector, identityId: idCostWriter.id, env: concat(commonEnv, dbEnv), secrets: dbSecret(vaultUri, dbUrlPrefix, 'costwrite', idCostWriter.id), migrate: deployCostWriter, work: false, preflight: '' }
 ]
 
 module serviceJobModule 'modules/serviceJobs.bicep' = {

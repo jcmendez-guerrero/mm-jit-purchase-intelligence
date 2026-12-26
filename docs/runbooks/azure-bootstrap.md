@@ -35,7 +35,7 @@ Schema changes afterwards are applied by the migration jobs (`<job-prefix>-mig-<
   `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `ACR_NAME`, `MMI_WORKLOAD`,
   `STORAGE_ACCOUNT_NAME`, `LOG_ANALYTICS_ID`, `REGISTRY_ID`, `KEY_VAULT_ID`, `POSTGRES_HOST`, `ALERT_EMAIL`,
   `SIWEB_BASE_URL`, `SIWEB_READER_SECRET_NAME`, `SIWEB_WRITER_SECRET_NAME`, `ENTRA_CLIENT_ID` (sign-in app
-  registration) and optional `PUBLIC_BASE_URL` (empty: the web app's own Container Apps URL).
+  registration), `INVENTORY_API_CLIENT_ID` and `FORECAST_API_CLIENT_ID` (section 6) and optional `PUBLIC_BASE_URL` (empty: the web app's own Container Apps URL).
 - Variables (non-identifying flags only): `MMI_ENVIRONMENT`, optional `DEPLOY_COST_WRITER` and `DEPLOY_ALERTS`
   (default `false`).
 - The deploy identity needs a federated credential for the subject GitHub presents. With immutable subjects (the
@@ -53,8 +53,18 @@ Log Analytics workspace (the environment reads its shared key at deployment time
 ## 6. Entra ID (service-to-service tokens)
 
 Services validate tokens with `MMI_ISSUER` / `MMI_JWKS_URL` (tenant-based, v2.0) and audience `api://mmi-<service>`.
-For managed-identity calls to work, the application registration must expose those identifier URIs and app roles, assign
-them to the workload identities, and issue v2 tokens (`accessTokenAcceptedVersion = 2`).
+inventory-service and forecast-service are called by other services with their managed identities, so each needs an
+application registration (ADR-027). Create both, once, after the workload identities exist and before the deployment that
+uses them:
+
+```bash
+scripts/setup-service-identities.sh <resource-group> <identity-prefix>
+```
+
+`<identity-prefix>` is what comes before `-inventory` in the identity names. The script creates the registrations (v2 tokens,
+role `viewer`, assignment required), assigns the role to the callers and prints the two client ids: store them as the GitHub
+secrets `INVENTORY_API_CLIENT_ID` and `FORECAST_API_CLIENT_ID`. It creates no password, and running it again changes nothing.
+It needs a person who may register applications and assign app roles; the deploy identity must not have that right.
 
 ### Human sign-in (web app)
 
