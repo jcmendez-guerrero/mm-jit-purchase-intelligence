@@ -26,7 +26,9 @@ export const Tabs: React.FC<Props> = ({ label, tabs, selected, onSelect, childre
   const tabId = (id: string) => `${base}-tab-${id}`;
 
   useEffect(() => {
-    listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    const show = () => listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    show();
+    void document.fonts?.ready.then(show);                          // the tabs get wider when the typeface arrives
   }, [selected]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {

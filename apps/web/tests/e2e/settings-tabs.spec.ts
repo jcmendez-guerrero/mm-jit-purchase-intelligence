@@ -99,8 +99,16 @@ for (const path of ["/configuracion/auditoria", "/administracion/registro"]) {
     await page.setViewportSize({ width: 375, height: 812 });
     await signInAs(page, "admin");
     await consoleMock(page);
+    // the tabs get wider when Inter arrives: late, and after a narrower typeface
+    await page.route("**/*.woff2", async (r) => { await new Promise((done) => setTimeout(done, 400)); await r.continue(); });
+    await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
+      document.head.insertAdjacentHTML("beforeend", '<style>@font-face { font-family: "Narrow"; src: local("Arial"), local("Liberation Sans"); size-adjust: 80%; }</style>');
+      document.documentElement.style.setProperty("--mmi-font-text", '"Inter", "Narrow"');
+    }));
     await page.goto(path);
     const open = page.getByRole("tab", { selected: true });
+    await expect(open).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
     await expect(open).toBeInViewport({ ratio: 0.9 });
     await expectNoHorizontalScroll(page);
   });
