@@ -23,11 +23,11 @@ from mmi_common.blobs import blobs_from_env
 from mmi_common.busfactory import bus_from_env
 from mmi_common.logging import configure_logging
 from mmi_common.outbox import relay_once
+from mmi_common.pgconnect import db_engine
 from mmi_common.servicetoken import service_token
 from mmi_common.workerloop import run as run_loop
 from proposals.publisher import SUBSCRIPTIONS, BlobWriter
 from special_orders.retention import delete_expired
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
 log = logging.getLogger("procurement.worker")
@@ -87,7 +87,7 @@ def run_once(engine: Engine, bus, blobs, receipts: ReceiptSource | None, writer:
 def main() -> int:
     configure_logging()
     try:
-        engine = create_engine(os.environ["MMI_DATABASE_URL"])
+        engine = db_engine()
         token = os.environ.get("MMI_INVENTORY_TOKEN") or (lambda: service_token("api://mmi-inventory-service", "svc-procurement", ["viewer"]))
         url = os.environ.get("MMI_INVENTORY_URL")
         src = HttpReceiptSource(url, token) if url else None

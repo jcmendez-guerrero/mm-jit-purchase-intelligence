@@ -14,6 +14,7 @@ param logAnalyticsId = '<resource id of the shared Log Analytics workspace>'
 param registryId = '<resource id of the shared container registry>'
 param keyVaultId = '<resource id of the shared Key Vault>'
 param postgresHost = '<postgres server host name>'
+// param dbIdentityServices = 'forecast'   // feature 023: services signing in to the database with their identity; pilot first, then all six
 param entraTenantId = '<directory (tenant) id>'
 param entraClientId = '<application (client) id of the sign-in app registration>'
 param inventoryApiClientId = '<client id printed by scripts/setup-service-identities.sh>'

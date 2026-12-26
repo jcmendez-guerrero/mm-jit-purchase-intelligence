@@ -14,12 +14,12 @@ from mmi_common.blobs import blobs_from_env
 from mmi_common.busfactory import bus_from_env
 from mmi_common.logging import configure_logging
 from mmi_common.outbox import relay_once
+from mmi_common.pgconnect import db_engine
 from mmi_common.servicetoken import service_token
 from mmi_common.workerloop import run as run_loop
 from runs.consumer import consume_once
 from runs.runner import SUBSCRIPTIONS
 from runs.sources import InventoryHttpSource
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
 log = logging.getLogger("forecast.worker")
@@ -63,7 +63,7 @@ def token_for(audience: str, subject: str, static_var: str):  # type: ignore[no-
 def main() -> int:
     configure_logging()
     try:
-        engine = create_engine(os.environ["MMI_DATABASE_URL"])
+        engine = db_engine()
         source = InventoryHttpSource(os.environ["MMI_INVENTORY_URL"], token_for("api://mmi-inventory-service", "svc-forecast", "MMI_INVENTORY_TOKEN"))
         store = blobs_from_env(default_root="/tmp/mmi-forecast")  # noqa: S108 - local default only
         result = run_once(engine, bus_from_env(), store, source, store)

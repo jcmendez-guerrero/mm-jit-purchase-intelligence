@@ -2,7 +2,7 @@
 
     python -m job
 
-Environment: MMI_DATABASE_URL, MMI_INVENTORY_URL, MMI_INVENTORY_TOKEN (dev) and MMI_BLOB_ROOT (local) or the Azure
+Environment: the database settings of mmi_common.pgconnect (MMI_DATABASE_URL locally), MMI_INVENTORY_URL, MMI_INVENTORY_TOKEN (dev) and MMI_BLOB_ROOT (local) or the Azure
 account settings. Exit code 0 on success or when an identical run already exists, 1 on failure.
 """
 
@@ -14,9 +14,9 @@ import sys
 
 from mmi_common.blobs import blobs_from_env
 from mmi_common.logging import configure_logging
+from mmi_common.pgconnect import db_engine
 from runs.runner import run_forecast
 from runs.sources import InventoryHttpSource
-from sqlalchemy import create_engine
 
 log = logging.getLogger("forecast-service.job")
 
@@ -24,7 +24,7 @@ log = logging.getLogger("forecast-service.job")
 def main() -> int:
     configure_logging()
     try:
-        engine = create_engine(os.environ["MMI_DATABASE_URL"])
+        engine = db_engine()
         source = InventoryHttpSource(os.environ["MMI_INVENTORY_URL"], os.environ["MMI_INVENTORY_TOKEN"])
         writer = blobs_from_env(default_root="/tmp/mmi-forecast")  # noqa: S108 - local default only
         result = run_forecast(engine, source, writer)

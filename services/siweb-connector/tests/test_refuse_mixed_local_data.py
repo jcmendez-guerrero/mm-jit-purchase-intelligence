@@ -64,7 +64,7 @@ def test_the_job_refuses_before_any_request(engine, monkeypatch, tmp_path):
     monkeypatch.setenv("MMI_SIWEB_TOKEN", "synthetic")
     monkeypatch.setenv("MMI_IGNORE_NIGHT_WINDOW", "1")
     monkeypatch.setenv("MMI_BLOB_ROOT", str(tmp_path))
-    monkeypatch.setattr(job, "create_engine", lambda _url: engine)
+    monkeypatch.setattr(job, "db_engine", lambda: engine)
     monkeypatch.setattr(job, "relay_events", lambda *_a, **_k: 0)
 
     class NoRequests:

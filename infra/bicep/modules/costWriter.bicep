@@ -16,8 +16,10 @@ param registryServer string
 param vaultUri string
 @description('Name of the secret only the writer may read.')
 param writerSecretName string
-@description('Name of the Key Vault secret holding the writer role connection string.')
+@description('Name of the Key Vault secret holding the writer role connection string. Empty when the job signs in to the database with its identity (feature 023).')
 param databaseUrlSecretName string
+@description('Database settings from main.bicep: the identity settings, or MMI_DATABASE_URL from the secret above.')
+param dbEnv array
 @description('Existing storage account that hosts the queues.')
 param storageAccountName string
 @description('Approved Siweb base URL, from the git-ignored parameter file.')
@@ -58,8 +60,8 @@ module job 'containerAppJob.bicep' = {
     cronExpression: cronExpression
     command: ['python', '-m', 'job']
     replicaTimeoutSeconds: 900
-    secrets: [{ name: 'db-url', keyVaultUrl: '${vaultUri}secrets/${databaseUrlSecretName}', identity: identityId }]
-    env: [
+    secrets: empty(databaseUrlSecretName) ? [] : [{ name: 'db-url', keyVaultUrl: '${vaultUri}secrets/${databaseUrlSecretName}', identity: identityId }]
+    env: concat([
       { name: 'MMI_ENV', value: 'prod' }
       { name: 'MMI_SIWEB_BASE_URL', value: siwebBaseUrl }
       { name: 'MMI_PROCUREMENT_URL', value: procurementUrl }
@@ -68,7 +70,6 @@ module job 'containerAppJob.bicep' = {
       { name: 'MMI_QUEUE_URL', value: storage.properties.primaryEndpoints.queue }
       { name: 'MMI_BLOB_ACCOUNT_URL', value: storage.properties.primaryEndpoints.blob }      // event payloads (ADR-026); the role is granted in storage.bicep
       { name: 'MMI_EVENT_CONTAINER', value: 'event-payloads' }
-      { name: 'MMI_DATABASE_URL', secretRef: 'db-url' }
-    ]
+    ], dbEnv)
   }
 }

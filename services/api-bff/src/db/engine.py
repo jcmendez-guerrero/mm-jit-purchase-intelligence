@@ -1,13 +1,14 @@
 """Database engine for the ``bff`` schema.
 
-Production and Compose use ``MMI_DATABASE_URL`` (role ``bff_svc``). Without it, local development and unit tests get a
-process-local SQLite, which is refused in production so roles can never silently fall back to memory.
+Production signs in with the service identity and Compose uses ``MMI_DATABASE_URL`` (``mmi_common.pgconnect``). With
+neither, local development and unit tests get a process-local SQLite, which is refused in production so roles can never silently fall back to memory.
 """
 
 from __future__ import annotations
 
 import os
 
+from mmi_common.pgconnect import db_engine
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
@@ -16,10 +17,12 @@ from .tables import metadata
 
 
 def make_engine(url: str | None = None) -> Engine:
+    if not url and os.environ.get("MMI_DB_HOST"):
+        return db_engine(pool_pre_ping=True)
     url = url or os.environ.get("MMI_DATABASE_URL")
     if not url:
         if os.environ.get("MMI_ENV", "dev") == "prod":
-            raise RuntimeError("MMI_DATABASE_URL is required in production: roles must be durable")
+            raise RuntimeError("database settings are required in production: roles must be durable")
         url = "sqlite://"
     if url.startswith("sqlite"):
         kwargs: dict = {"connect_args": {"check_same_thread": False}}

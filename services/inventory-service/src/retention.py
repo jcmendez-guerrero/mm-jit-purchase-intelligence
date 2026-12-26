@@ -6,12 +6,11 @@
 from __future__ import annotations
 
 import logging
-import os
 import sys
 
 from mmi_common.logging import configure_logging
+from mmi_common.pgconnect import db_engine
 from quality.retention import purge
-from sqlalchemy import create_engine
 
 log = logging.getLogger("inventory.retention")
 
@@ -19,7 +18,7 @@ log = logging.getLogger("inventory.retention")
 def main() -> int:
     configure_logging()
     try:
-        with create_engine(os.environ["MMI_DATABASE_URL"]).begin() as conn:
+        with db_engine().begin() as conn:
             counts = purge(conn)
     except Exception:
         log.exception("RETENTION_FAILED")

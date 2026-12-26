@@ -56,6 +56,8 @@ param customersEnabled bool = false
 // --- Key Vault secret names (values are created out of band, see docs/runbooks/azure-bootstrap.md) -----------------------
 @description('Per-service connection secrets are named "<prefix>-<service>": connector, inventory, forecast, procurement, bff, costwrite.')
 param dbUrlPrefix string = 'mmi-db-url'
+@description('Feature 023: services that sign in to the database with their own identity instead of the password secret. Comma-separated keys (forecast,inventory,procurement,bff,connector,costwrite); empty keeps the password secret for all.')
+param dbIdentityServices string = ''
 @description('Key Vault secret holding the BFF session signing key (32+ characters).')
 param sessionSecretName string = 'mmi-bff-session-secret'
 @description('Key Vault secret holding the private key the gateway signs user tokens with (ADR-025; created by scripts/setup-bff-signing-key.sh). Gateway only.')
@@ -134,11 +136,6 @@ module registryAccess 'modules/acrPull.bicep' = {
 var secretGrants = concat(
   [
     { principalId: idConnector.properties.principalId, secret: siwebReaderSecretName }
-    { principalId: idConnector.properties.principalId, secret: '${dbUrlPrefix}-connector' }
-    { principalId: idInventory.properties.principalId, secret: '${dbUrlPrefix}-inventory' }
-    { principalId: idForecast.properties.principalId, secret: '${dbUrlPrefix}-forecast' }
-    { principalId: idProcurement.properties.principalId, secret: '${dbUrlPrefix}-procurement' }
-    { principalId: idBff.properties.principalId, secret: '${dbUrlPrefix}-bff' }
     { principalId: idBff.properties.principalId, secret: sessionSecretName }
     { principalId: idBff.properties.principalId, secret: entraClientSecretName }
     { principalId: idBff.properties.principalId, secret: bffSigningKeySecretName }
@@ -146,6 +143,11 @@ var secretGrants = concat(
     { principalId: idForecast.properties.principalId, secret: bffSigningPubSecretName }
     { principalId: idProcurement.properties.principalId, secret: bffSigningPubSecretName }
   ],
+  onConnector ? [] : [{ principalId: idConnector.properties.principalId, secret: '${dbUrlPrefix}-connector' }],
+  onInventory ? [] : [{ principalId: idInventory.properties.principalId, secret: '${dbUrlPrefix}-inventory' }],
+  onForecast ? [] : [{ principalId: idForecast.properties.principalId, secret: '${dbUrlPrefix}-forecast' }],
+  onProcurement ? [] : [{ principalId: idProcurement.properties.principalId, secret: '${dbUrlPrefix}-procurement' }],
+  onBff ? [] : [{ principalId: idBff.properties.principalId, secret: '${dbUrlPrefix}-bff' }],
   empty(bffSigningPubPrevSecretName) ? [] : [
     { principalId: idInventory.properties.principalId, secret: bffSigningPubPrevSecretName }
     { principalId: idForecast.properties.principalId, secret: bffSigningPubPrevSecretName }
@@ -153,8 +155,8 @@ var secretGrants = concat(
   ],
   deployCostWriter || deployContacts ? [
     { principalId: idCostWriter.properties.principalId, secret: siwebWriterSecretName }
-    { principalId: idCostWriter.properties.principalId, secret: '${dbUrlPrefix}-costwrite' }
-  ] : []
+  ] : [],
+  (deployCostWriter || deployContacts) && !onCostwrite ? [{ principalId: idCostWriter.properties.principalId, secret: '${dbUrlPrefix}-costwrite' }] : []
 )
 
 module secretAccess 'modules/kvSecretAccess.bicep' = {
@@ -220,11 +222,33 @@ var procurementUrl = 'https://${appPrefix}-procurement.${internalDomain}'
 var bffHost = '${appPrefix}-bff.${internalDomain}'
 var effectivePublicBaseUrl = empty(publicBaseUrl) ? 'https://${appPrefix}-web.${caEnvironment.outputs.defaultDomain}' : publicBaseUrl
 
-func dbSecret(vaultUri string, prefix string, key string, identityId string) array => [
+// Feature 023: a service listed in dbIdentityServices gets the identity settings and no password secret; the others keep
+// the secret until they are switched. The user is the identity's name and the token is asked for with its client id.
+func dbSecret(identity bool, vaultUri string, prefix string, key string, identityId string) array => identity ? [] : [
   { name: 'db-url', keyVaultUrl: '${vaultUri}secrets/${prefix}-${key}', identity: identityId }
 ]
+func dbEnv(identity bool, host string, user string, clientId string, schema string, role string) array => identity ? [
+  { name: 'MMI_DB_HOST', value: host }
+  { name: 'MMI_DB_NAME', value: 'mmi' }
+  { name: 'MMI_DB_USER', value: user }
+  { name: 'AZURE_CLIENT_ID', value: clientId }
+  { name: 'MMI_DB_SCHEMA', value: schema }
+  { name: 'MMI_DB_MIGRATION_ROLE', value: role }
+] : [{ name: 'MMI_DATABASE_URL', secretRef: 'db-url' }]
 
-var dbEnv = [{ name: 'MMI_DATABASE_URL', secretRef: 'db-url' }]
+var dbIdentity = split(replace(dbIdentityServices, ' ', ''), ',')   // spaces after a comma must not skip a service
+var onConnector = contains(dbIdentity, 'connector')
+var onInventory = contains(dbIdentity, 'inventory')
+var onForecast = contains(dbIdentity, 'forecast')
+var onProcurement = contains(dbIdentity, 'procurement')
+var onBff = contains(dbIdentity, 'bff')
+var onCostwrite = contains(dbIdentity, 'costwrite')
+var dbConnector = dbEnv(onConnector, postgresHost, idConnector.name, idConnector.properties.clientId, 'integration', 'integration_svc')
+var dbInventory = dbEnv(onInventory, postgresHost, idInventory.name, idInventory.properties.clientId, 'inventory', 'inventory_svc')
+var dbForecast = dbEnv(onForecast, postgresHost, idForecast.name, idForecast.properties.clientId, 'forecasting', 'forecasting_svc')
+var dbProcurement = dbEnv(onProcurement, postgresHost, idProcurement.name, idProcurement.properties.clientId, 'procurement', 'procurement_svc')
+var dbBff = dbEnv(onBff, postgresHost, idBff.name, idBff.properties.clientId, 'bff', 'bff_svc')
+var dbCostwrite = dbEnv(onCostwrite, postgresHost, idCostWriter.name, idCostWriter.properties.clientId, 'costwrite', 'costwrite_svc')
 var userIssuer = 'mmi-api-bff'
 
 // The services that answer the gateway trust its user tokens (ADR-025) next to the Entra issuer their worker jobs use.
@@ -246,14 +270,14 @@ var commonEnv = [
   { name: 'MMI_JWKS_URL', value: jwksUrl }
 ]
 
-var inventoryEnv = concat(commonEnv, dbEnv, [
+var inventoryEnv = concat(commonEnv, dbInventory, [
   { name: 'MMI_BLOB_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
   { name: 'MMI_BLOB_CONTAINER', value: 'raw-payloads' }
   { name: 'MMI_EVENT_CONTAINER', value: 'event-payloads' }
   { name: 'MMI_FORECAST_URL', value: forecastUrl }
   { name: 'MMI_ENTRA_AUDIENCE', value: inventoryApiClientId }
 ])
-var forecastEnv = concat(commonEnv, dbEnv, [
+var forecastEnv = concat(commonEnv, dbForecast, [
   { name: 'MMI_INVENTORY_URL', value: inventoryUrl }
   { name: 'MMI_SEED_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
   { name: 'MMI_SEED_CONTAINER', value: 'seed-quarantine' }
@@ -263,7 +287,7 @@ var forecastEnv = concat(commonEnv, dbEnv, [
 ])
 var contactsUrl = 'https://${appPrefix}-contacts.${internalDomain}'
 var customersFlag = deployContacts && customersEnabled ? '1' : '0'
-var procurementEnv = concat(commonEnv, dbEnv, [
+var procurementEnv = concat(commonEnv, dbProcurement, [
   { name: 'MMI_BLOB_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
   { name: 'MMI_BLOB_CONTAINER', value: 'raw-payloads' }
   { name: 'MMI_EVENT_CONTAINER', value: 'event-payloads' }
@@ -272,7 +296,7 @@ var procurementEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_CUSTOMERS_ENABLED', value: customersFlag }
   { name: 'MMI_WRITER_URL', value: contactsUrl }
 ])
-var bffEnv = concat(commonEnv, dbEnv, [
+var bffEnv = concat(commonEnv, dbBff, [
   { name: 'MMI_ALERT_EMAIL_CONFIGURED', value: empty(alertEmail) ? '0' : '1' }
   { name: 'MMI_SESSION_SECRET', secretRef: 'session-secret' }
   { name: 'MMI_BFF_SIGNING_KEY', secretRef: 'bff-signing-key' }
@@ -286,7 +310,7 @@ var bffEnv = concat(commonEnv, dbEnv, [
   { name: 'MMI_FORECAST_URL', value: forecastUrl }
   { name: 'MMI_PROCUREMENT_URL', value: procurementUrl }
 ])
-var connectorEnv = concat(commonEnv, dbEnv, [
+var connectorEnv = concat(commonEnv, dbConnector, [
   { name: 'MMI_SIWEB_BASE_URL', value: siwebBaseUrl }
   { name: 'MMI_KEYVAULT_URL', value: vaultUri }
   { name: 'MMI_SIWEB_SECRET_NAME', value: siwebReaderSecretName }
@@ -297,7 +321,7 @@ var connectorEnv = concat(commonEnv, dbEnv, [
 ])
 
 var bffSecrets = concat(
-  dbSecret(vaultUri, dbUrlPrefix, 'bff', idBff.id),
+  dbSecret(onBff, vaultUri, dbUrlPrefix, 'bff', idBff.id),
   [
     { name: 'session-secret', keyVaultUrl: '${vaultUri}secrets/${sessionSecretName}', identity: idBff.id }
     { name: 'entra-client-secret', keyVaultUrl: '${vaultUri}secrets/${entraClientSecretName}', identity: idBff.id }
@@ -316,7 +340,7 @@ module inventoryApp 'modules/containerApp.bicep' = {
     image: images.inventory
     identityId: idInventory.id
     registryServer: registryServer
-    secrets: concat(dbSecret(vaultUri, dbUrlPrefix, 'inventory', idInventory.id), userTokenSecrets(vaultUri, bffSigningPubSecretName, bffSigningPubPrevSecretName, idInventory.id))
+    secrets: concat(dbSecret(onInventory, vaultUri, dbUrlPrefix, 'inventory', idInventory.id), userTokenSecrets(vaultUri, bffSigningPubSecretName, bffSigningPubPrevSecretName, idInventory.id))
     env: concat(inventoryEnv, userTokenEnv)
   }
 }
@@ -331,7 +355,7 @@ module forecastApp 'modules/containerApp.bicep' = {
     image: images.forecast
     identityId: idForecast.id
     registryServer: registryServer
-    secrets: concat(dbSecret(vaultUri, dbUrlPrefix, 'forecast', idForecast.id), userTokenSecrets(vaultUri, bffSigningPubSecretName, bffSigningPubPrevSecretName, idForecast.id))
+    secrets: concat(dbSecret(onForecast, vaultUri, dbUrlPrefix, 'forecast', idForecast.id), userTokenSecrets(vaultUri, bffSigningPubSecretName, bffSigningPubPrevSecretName, idForecast.id))
     env: concat(forecastEnv, userTokenEnv)
   }
 }
@@ -346,7 +370,7 @@ module procurementApp 'modules/containerApp.bicep' = {
     image: images.procurement
     identityId: idProcurement.id
     registryServer: registryServer
-    secrets: concat(dbSecret(vaultUri, dbUrlPrefix, 'procurement', idProcurement.id), userTokenSecrets(vaultUri, bffSigningPubSecretName, bffSigningPubPrevSecretName, idProcurement.id))
+    secrets: concat(dbSecret(onProcurement, vaultUri, dbUrlPrefix, 'procurement', idProcurement.id), userTokenSecrets(vaultUri, bffSigningPubSecretName, bffSigningPubPrevSecretName, idProcurement.id))
     env: concat(procurementEnv, userTokenEnv)
   }
 }
@@ -403,7 +427,7 @@ module connectorJob 'modules/containerAppJob.bicep' = {
     cronExpression: connectorCron
     command: ['python', '-m', 'job', 'all']
     replicaTimeoutSeconds: 3600
-    secrets: dbSecret(vaultUri, dbUrlPrefix, 'connector', idConnector.id)
+    secrets: dbSecret(onConnector, vaultUri, dbUrlPrefix, 'connector', idConnector.id)
     env: connectorEnv
   }
 }
@@ -412,12 +436,12 @@ module connectorJob 'modules/containerAppJob.bicep' = {
 // (one short pass per run, scale to zero in between). Defined in one module so the per-service lists can carry
 // values that are only known during the deployment.
 var serviceJobs = [
-  { key: 'connector', dir: 'siweb-connector', image: images.connector, identityId: idConnector.id, env: connectorEnv, secrets: dbSecret(vaultUri, dbUrlPrefix, 'connector', idConnector.id), migrate: true, work: false, preflight: '' }
-  { key: 'inventory', dir: 'inventory-service', image: images.inventory, identityId: idInventory.id, env: inventoryEnv, secrets: dbSecret(vaultUri, dbUrlPrefix, 'inventory', idInventory.id), migrate: true, work: true, retention: true, preflight: 'inventory-in' }
-  { key: 'forecast', dir: 'forecast-service', image: images.forecast, identityId: idForecast.id, env: forecastEnv, secrets: dbSecret(vaultUri, dbUrlPrefix, 'forecast', idForecast.id), migrate: true, work: true, retention: true, preflight: 'forecast-in' }
-  { key: 'procurement', dir: 'procurement-service', image: images.procurement, identityId: idProcurement.id, env: procurementEnv, secrets: dbSecret(vaultUri, dbUrlPrefix, 'procurement', idProcurement.id), migrate: true, work: true, preflight: 'procurement-in' }
+  { key: 'connector', dir: 'siweb-connector', image: images.connector, identityId: idConnector.id, env: connectorEnv, secrets: dbSecret(onConnector, vaultUri, dbUrlPrefix, 'connector', idConnector.id), migrate: true, work: false, preflight: '' }
+  { key: 'inventory', dir: 'inventory-service', image: images.inventory, identityId: idInventory.id, env: inventoryEnv, secrets: dbSecret(onInventory, vaultUri, dbUrlPrefix, 'inventory', idInventory.id), migrate: true, work: true, retention: true, preflight: 'inventory-in' }
+  { key: 'forecast', dir: 'forecast-service', image: images.forecast, identityId: idForecast.id, env: forecastEnv, secrets: dbSecret(onForecast, vaultUri, dbUrlPrefix, 'forecast', idForecast.id), migrate: true, work: true, retention: true, preflight: 'forecast-in' }
+  { key: 'procurement', dir: 'procurement-service', image: images.procurement, identityId: idProcurement.id, env: procurementEnv, secrets: dbSecret(onProcurement, vaultUri, dbUrlPrefix, 'procurement', idProcurement.id), migrate: true, work: true, preflight: 'procurement-in' }
   { key: 'bff', dir: 'api-bff', image: images.bff, identityId: idBff.id, env: bffEnv, secrets: bffSecrets, migrate: true, work: true }
-  { key: 'costwrite', dir: 'siweb-cost-writer', image: deployCostWriter ? images.costWriter : images.connector, identityId: idCostWriter.id, env: concat(commonEnv, dbEnv), secrets: dbSecret(vaultUri, dbUrlPrefix, 'costwrite', idCostWriter.id), migrate: deployCostWriter, work: false, preflight: '' }
+  { key: 'costwrite', dir: 'siweb-cost-writer', image: deployCostWriter ? images.costWriter : images.connector, identityId: idCostWriter.id, env: concat(commonEnv, dbCostwrite), secrets: dbSecret(onCostwrite, vaultUri, dbUrlPrefix, 'costwrite', idCostWriter.id), migrate: deployCostWriter, work: false, preflight: '' }
 ]
 
 module serviceJobModule 'modules/serviceJobs.bicep' = {
@@ -446,7 +470,7 @@ module forecastJob 'modules/containerAppJob.bicep' = if (deployForecastJob) {
     cronExpression: forecastCron
     command: ['sh', '-c', 'cd /app/services/forecast-service && exec python -m job']
     replicaTimeoutSeconds: 1800
-    secrets: dbSecret(vaultUri, dbUrlPrefix, 'forecast', idForecast.id)
+    secrets: dbSecret(onForecast, vaultUri, dbUrlPrefix, 'forecast', idForecast.id)
     env: forecastEnv
   }
 }
@@ -465,7 +489,8 @@ module costWriter 'modules/costWriter.bicep' = if (deployCostWriter) {
     registryServer: registryServer
     vaultUri: vaultUri
     writerSecretName: siwebWriterSecretName
-    databaseUrlSecretName: '${dbUrlPrefix}-costwrite'
+    databaseUrlSecretName: onCostwrite ? '' : '${dbUrlPrefix}-costwrite'
+    dbEnv: dbCostwrite
     storageAccountName: storageName
     siwebBaseUrl: siwebBaseUrl
     procurementUrl: procurementUrl
@@ -484,8 +509,8 @@ module contactsApp 'modules/containerApp.bicep' = if (deployContacts) {
     image: images.costWriter
     identityId: idCostWriter.id
     registryServer: registryServer
-    secrets: dbSecret(vaultUri, dbUrlPrefix, 'costwrite', idCostWriter.id)
-    env: concat(commonEnv, dbEnv, [
+    secrets: dbSecret(onCostwrite, vaultUri, dbUrlPrefix, 'costwrite', idCostWriter.id)
+    env: concat(commonEnv, dbCostwrite, [
       { name: 'MMI_SIWEB_BASE_URL', value: siwebBaseUrl }
       { name: 'MMI_KEYVAULT_URL', value: vaultUri }
       { name: 'MMI_SIWEB_WRITER_SECRET', value: siwebWriterSecretName }
