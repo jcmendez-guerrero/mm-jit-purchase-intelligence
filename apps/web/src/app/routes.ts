@@ -20,6 +20,8 @@ export interface NavItem {
   order: number;
   /** Offered only when the application reports this optional capability (for example the local-only loader). */
   feature?: string;
+  /** The figures come from the ERP: the shell explains when they are missing, partial or old (feature 023). */
+  erpData?: boolean;
 }
 
 export interface NavGroup {
@@ -37,12 +39,12 @@ export const GROUPS: NavGroup[] = [
 export const DEFAULT_PATH = "/panel";
 
 export const NAV_ITEMS: NavItem[] = [
-  { id: "panel", path: "/panel", labelKey: "nav.dashboard", descriptionKey: "nav.desc.dashboard", group: "seguimiento", icon: "dashboard", roles: [], order: 1 },
-  { id: "calidad", path: "/calidad", labelKey: "nav.quality", descriptionKey: "nav.desc.quality", group: "seguimiento", icon: "quality", roles: [], order: 2 },
-  { id: "propuestas", path: "/propuestas", labelKey: "nav.proposals", descriptionKey: "nav.desc.proposals", group: "compras", icon: "proposals", roles: [], order: 1 },
-  { id: "escenarios", path: "/escenarios", labelKey: "nav.scenarios", descriptionKey: "nav.desc.scenarios", group: "compras", icon: "scenarios", roles: [], order: 2 },
-  { id: "costes", path: "/costes", labelKey: "nav.costs", descriptionKey: "nav.desc.costs", group: "compras", icon: "costs", roles: [], order: 3 },
-  { id: "proveedores", path: "/proveedores", labelKey: "nav.suppliers", descriptionKey: "nav.desc.suppliers", group: "configuracion", icon: "suppliers", roles: [], order: 1 },
+  { id: "panel", path: "/panel", labelKey: "nav.dashboard", descriptionKey: "nav.desc.dashboard", group: "seguimiento", icon: "dashboard", roles: [], order: 1, erpData: true },
+  { id: "calidad", path: "/calidad", labelKey: "nav.quality", descriptionKey: "nav.desc.quality", group: "seguimiento", icon: "quality", roles: [], order: 2, erpData: true },
+  { id: "propuestas", path: "/propuestas", labelKey: "nav.proposals", descriptionKey: "nav.desc.proposals", group: "compras", icon: "proposals", roles: [], order: 1, erpData: true },
+  { id: "escenarios", path: "/escenarios", labelKey: "nav.scenarios", descriptionKey: "nav.desc.scenarios", group: "compras", icon: "scenarios", roles: [], order: 2, erpData: true },
+  { id: "costes", path: "/costes", labelKey: "nav.costs", descriptionKey: "nav.desc.costs", group: "compras", icon: "costs", roles: [], order: 3, erpData: true },
+  { id: "proveedores", path: "/proveedores", labelKey: "nav.suppliers", descriptionKey: "nav.desc.suppliers", group: "configuracion", icon: "suppliers", roles: [], order: 1, erpData: true },
   { id: "importaciones", path: "/importaciones", labelKey: "nav.imports", descriptionKey: "nav.desc.imports", group: "configuracion", icon: "imports", roles: [], order: 2 },
   { id: "configuracion", path: "/configuracion", labelKey: "nav.config", descriptionKey: "nav.desc.config", group: "configuracion", icon: "config", roles: [], order: 3 },
   { id: "carga-local", path: "/carga-local", labelKey: "nav.localLoad", descriptionKey: "nav.desc.localLoad", group: "configuracion", icon: "imports", roles: ["buyer", "admin"], order: 4, feature: "localLoad" },

@@ -2,8 +2,10 @@
 
 ## Síntomas y alertas
 
-- Alerta `mmi-sync-failed` o `mmi-sync-stale` recibida por correo/Teams.
-- Registros en Log Analytics contienen `SYNC_FAILED` o no contienen `SYNC_OK` en las últimas 36 horas.
+- Correo de una de estas alertas. Cada causa envía un mensaje al día mientras dure; no hay mensaje de «resuelto».
+  - `sync-failed`: una recogida ha fallado. El mensaje indica el motivo (`reason`).
+  - `sync-stale`: ninguna recogida correcta (`SYNC_OK`) en las últimas 30 horas.
+  - `worker-failed`: un proceso ha fallado tres veces o más en una hora (`WORKER_FAILED`). El mensaje indica el proceso (`job`). Los datos recogidos no llegan a las pantallas: ver «Fallo de un proceso».
 
 ## Diagnóstico
 
@@ -33,7 +35,7 @@
 2. Si el fallo fue por caída del ERP: Esperar al restablecimiento y disparar una ejecución manual del job fuera de horario de pico:
 
    ```bash
-   az containerapp job execution start --name mmi-connector-job --resource-group mmi-prod-rg
+   scripts/start-connector-job.sh <grupo> <job-del-conector> sync
    ```
 
 3. Verificar en la base de datos que no se promovieron datos parciales:
@@ -49,3 +51,9 @@
    ```
 
 5. Confirmar que el job finaliza con código 0 y emite `SYNC_OK`.
+
+## Fallo de un proceso (`worker-failed`)
+
+1. Buscar `WORKER_FAILED` en el log del proceso que nombra el mensaje; la traza indica la dependencia.
+2. Si no puede identificarse o le falta un permiso, volver a lanzar su job de migración y leer `PREFLIGHT_FAILED` (`first-erp-connection.md`, apartado 1.1).
+3. Los mensajes que esperan en la cola se procesan solos cuando el proceso se recupera. Los apartados a la cola de rechazados siguen `poison-queue.md`.

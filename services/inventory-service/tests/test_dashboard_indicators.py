@@ -134,3 +134,35 @@ def test_the_route_takes_the_open_orders_and_refuses_a_bad_amount(client, seeded
     for bad in ("abc", "-1", "1e5", "1.234"):
         assert client.get(f"/dashboard/indicators?open_orders={bad}", headers=auth("buyer")).status_code == 422
     assert by_key(client.get("/dashboard/indicators", headers=auth("buyer")).json())["capital_tied_up"]["state"] == "error"
+
+
+class Down:
+    """forecast-service cannot be reached, refuses the token or does not answer in time."""
+
+    def daily_means(self):
+        raise ConnectionError("synthetic address and text")
+
+    daily_bands = daily_means
+
+
+@pytest.mark.parametrize("path", ["indicators", "summary", "drilldown?kind=coverage", "charts?keys=coverage_buckets", "export?kind=cards", "demand-trend", "skus/{sku}"])
+def test_every_dashboard_view_survives_without_the_forecast_service(client, seeded, caplog, path):
+    """Feature 023 (R3): coverage falls back to real demand, says so in the log once and shows no downstream text."""
+    from db.tables import variants
+    from sqlalchemy import select
+
+    with seeded.connect() as c:
+        path = path.format(sku=c.execute(select(variants.c.sku).order_by(variants.c.external_id)).scalars().first())
+    client.app.state.forecast_means = None
+    expected = client.get(f"/dashboard/{path}", headers=auth("buyer"))
+    client.app.state.forecast_means = Down()
+    caplog.clear()
+    res = client.get(f"/dashboard/{path}", headers=auth("buyer"))
+    assert res.status_code == expected.status_code == 200 and "synthetic address" not in res.text + caplog.text
+    if path != "demand-trend":
+        assert caplog.text.count("FORECAST_UNAVAILABLE type=ConnectionError") == 1
+    if path == "indicators":
+        assert by_key(res.json())["coverage_days"]["value"] == by_key(expected.json())["coverage_days"]["value"] is not None
+        assert by_key(res.json())["forecast"]["state"] == "no_data"
+    if path == "summary":
+        assert res.json()["forecast_available"] is False and res.json()["coverage_basis"]["forecast"] == 0

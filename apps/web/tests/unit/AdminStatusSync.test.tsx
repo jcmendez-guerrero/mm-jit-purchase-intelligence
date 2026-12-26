@@ -45,14 +45,26 @@ describe("administration status: Siweb collection", () => {
 
   it("explains a failure and a blocked kind in Spanish, never with a code", async () => {
     show({ ok: true, data: { ...base, sync: [
-      row({ kind: "movements", state: "failed", reason: "contract_drift" }),
+      row({ kind: "movements", state: "failed", reason: "contract_drift", last_success_at: "2026-12-19T03:00:00+00:00" }),
       row({ kind: "variants", state: "blocked", reason: "check_required", last_success_at: null, first_load_done: false }),
     ] } });
     const table = await screen.findByRole("table", { name: "Recogida de datos de Siweb" });
     expect(table.textContent).toContain("El ERP ha cambiado la forma de sus datos");
     expect(table.textContent).toContain("Falta la comprobación inicial");
     expect(table.textContent).toContain("Nunca");
+    expect(within(table).getByRole("columnheader", { name: "Último intento" })).toBeTruthy();
+    expect(table.textContent).toContain("20/12/26, 4:00");          // the time of the failed attempt
     expect(table.textContent).not.toMatch(/contract_drift|check_required/);
+  });
+
+  it("says since when no collection has reported, after 30 hours", async () => {
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    show({ ok: true, data: { ...base, sync: [row({ last_run_at: hoursAgo(31) }), row({ kind: "lots", last_run_at: hoursAgo(80) })] } });
+    expect(await screen.findByText(/Ninguna recogida ha informado desde el/)).toBeTruthy();
+    cleanup();
+    show({ ok: true, data: { ...base, sync: [row({ last_run_at: hoursAgo(29) }), row({ kind: "lots", last_run_at: hoursAgo(80) })] } });
+    await screen.findByRole("table", { name: "Recogida de datos de Siweb" });
+    expect(screen.queryByText(/Ninguna recogida ha informado desde el/)).toBeNull();
   });
 
   it("says so when there is no collection yet and when the status could not be loaded", async () => {

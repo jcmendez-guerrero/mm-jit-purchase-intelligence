@@ -1241,3 +1241,9 @@ summary:focus-visible {
   color: var(--mmi-warning);
   border-left: 4px solid var(--mmi-warning);
 }
+
+.mmi-banner--info {
+  background: var(--mmi-info-bg);
+  color: var(--mmi-info);
+  border-left-color: var(--mmi-info);
+}

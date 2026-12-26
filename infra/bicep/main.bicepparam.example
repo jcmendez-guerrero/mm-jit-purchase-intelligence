@@ -16,6 +16,8 @@ param keyVaultId = '<resource id of the shared Key Vault>'
 param postgresHost = '<postgres server host name>'
 param entraTenantId = '<directory (tenant) id>'
 param entraClientId = '<application (client) id of the sign-in app registration>'
+param inventoryApiClientId = '<client id printed by scripts/setup-service-identities.sh>'
+param forecastApiClientId = '<client id printed by scripts/setup-service-identities.sh>'
 param publicBaseUrl = 'https://<public host of the web app>'
 param alertEmail = '<alert recipient>'
 

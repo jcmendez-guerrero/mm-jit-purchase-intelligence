@@ -8,7 +8,7 @@ param registryServer string
 param workerCron string
 @description('Weekly, Sunday 03:00 UTC: removes derived quality records older than five years (feature 018, FR-025)')
 param retentionCron string = '0 3 * * 0'
-@description('[{ key, dir, image, identityId, env, secrets, migrate, work, retention? }]')
+@description('[{ key, dir, image, identityId, env, secrets, migrate, work, retention?, preflight? }]. preflight: the queue the service consumes, empty when it consumes none; absent for no verification')
 param services array
 
 module migrations 'containerAppJob.bicep' = [for s in services: if (s.migrate) {
@@ -20,7 +20,7 @@ module migrations 'containerAppJob.bicep' = [for s in services: if (s.migrate) {
     image: s.image
     identityId: s.identityId
     registryServer: registryServer
-    command: ['sh', '-c', 'cd /app/services/${s.dir} && exec alembic upgrade head']
+    command: ['sh', '-c', contains(s, 'preflight') ? 'cd /app/services/${s.dir} && alembic upgrade head && exec python -m mmi_common.preflight ${s.preflight}' : 'cd /app/services/${s.dir} && exec alembic upgrade head']
     replicaTimeoutSeconds: 900
     secrets: s.secrets
     env: s.env

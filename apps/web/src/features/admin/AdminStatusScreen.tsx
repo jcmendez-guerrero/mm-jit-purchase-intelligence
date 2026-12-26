@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { AdminStatus, api, errorMessage, StatusCard, SyncKindStatus } from "../../api/client";
 import { formatCurrencyEUR, formatDate, formatDateTime } from "../../i18n/formatters";
-import { canRerunJob, freshness, STALE_AFTER_HOURS } from "./statusModel";
+import { ageHours, canRerunJob, freshness, REPORT_OVERDUE_HOURS, STALE_AFTER_HOURS } from "./statusModel";
 import { renderScreenState } from "../../ui/ScreenState";
 import { useScreenLoad } from "../../ui/useScreenLoad";
 import { useActionNotice } from "../../ui/NoticeProvider";
@@ -90,7 +90,11 @@ export const AdminStatusScreen: React.FC = () => {
       <Card title={t("admin.status.sync.title")} card={status.freshness}>
         {(f) => {
           const rows = [...(f.sync ?? [])].sort((a, b) => SYNC_ORDER.indexOf(a.kind) - SYNC_ORDER.indexOf(b.kind));
+          const lastReport = rows.map((r) => r.last_run_at ?? "").sort().pop() ?? "";
+          const overdue = (ageHours(lastReport, now) ?? 0) > REPORT_OVERDUE_HOURS;
           return rows.length === 0 ? <p>{t("admin.status.sync.empty")}</p> : (
+            <>
+            {overdue && <p className="mmi-banner" role="status">{t("admin.status.sync.overdue", { fecha: formatDateTime(lastReport) })}</p>}
             <DataTable
               ariaLabel={t("admin.status.sync.title")}
               rows={rows}
@@ -101,10 +105,12 @@ export const AdminStatusScreen: React.FC = () => {
                 { id: "reason", header: t("admin.status.sync.reason"), cell: (r) => (r.reason ? t(`admin.status.sync.reasons.${r.reason}`) : "—") },
                 { id: "progress", header: t("admin.status.sync.progress"), cell: (r) => syncProgress(r, t), align: "end" },
                 { id: "review", header: t("admin.status.sync.in_review"), cell: (r) => r.in_review, align: "end" },
+                { id: "attempt", header: t("admin.status.sync.last_attempt"), cell: (r) => (r.last_run_at ? formatDateTime(r.last_run_at) : "—") },
                 { id: "success", header: t("admin.status.sync.last_success"), cell: (r) => (r.last_success_at ? formatDateTime(r.last_success_at) : t("admin.status.sync.never")) },
                 { id: "first", header: t("admin.status.sync.first_load"), cell: (r) => t(r.first_load_done ? "admin.status.sync.first_done" : "admin.status.sync.first_pending") },
               ]}
             />
+            </>
           );
         }}
       </Card>

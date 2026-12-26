@@ -24,6 +24,7 @@ from dashboard.kpis import (
     coverage_by_variant,
     demand_trend,
     forecast_series,
+    read_means,
     shared_scope,
     valued_lots_dated,
     variant_scope,
@@ -96,7 +97,7 @@ def expiry_bands(conn: Connection, today: date, fs: FilterSet, forecast: Forecas
 
 def coverage_buckets(conn: Connection, today: date, fs: FilterSet, forecast: ForecastMeans | None, money: bool) -> dict[str, Any]:
     f = fs.to_filters()
-    per, without = coverage_by_variant(conn, today, f, variant_scope(conn, f), forecast)
+    per, without = coverage_by_variant(conn, today, f, variant_scope(conn, f), read_means(forecast))
     counts = {name: 0 for name, _ in COVERAGE_BUCKETS} | {"d61_plus": 0}
     for days, _basis in per.values():
         counts[next((name for name, top in COVERAGE_BUCKETS if days <= top), "d61_plus")] += 1
