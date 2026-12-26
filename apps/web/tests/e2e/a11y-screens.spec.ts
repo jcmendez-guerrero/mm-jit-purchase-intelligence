@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { freshness, json, overview, signIn } from "./dashboard-mock";
+import { drillPage, freshness, json, pageInfo, overview, signIn } from "./dashboard-mock";
+import { mockScenario, mockSuppliers } from "./ui-helpers";
 
 /** T171: WCAG 2 A and AA (colour contrast included) on the screens added by MMI 002. Synthetic data, mocked backends. */
 
@@ -35,9 +36,9 @@ async function check(page: Page) {
 test("scenarios", async ({ page }) => {
   await signIn(page);
   await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview())));
-  await page.route("**/api/suppliers", (r) => r.fulfill(json([{ id: "s1", name: "Proveedor A" }, { id: "s2", name: "Proveedor B" }])));
+  await mockSuppliers(page, () => [{ id: "s1", name: "Proveedor A" }, { id: "s2", name: "Proveedor B" }]);
   await page.route("**/api/scenarios", (r) => r.fulfill(json({ scenarios: [{ id: "sc1", name: "Sin proveedor A", status: "ready", created_by: "buyer-1", created_at: recent, delta_total: "100.0000" }] })));
-  await page.route("**/api/scenarios/sc1", (r) => r.fulfill(json(DETAIL)));
+  await mockScenario(page, () => (DETAIL));
   await page.goto("/");
   await page.getByRole("navigation").getByRole("link", { name: "Escenarios", exact: true }).click();
   await page.getByRole("button", { name: "Abrir Sin proveedor A" }).click();
@@ -68,7 +69,7 @@ test("administration", async ({ page }) => {
   })));
   await page.goto("/");
   await page.getByRole("navigation").getByRole("link", { name: "Administración", exact: true }).click();
-  await page.getByText("Estado del sistema").waitFor();
+  await page.getByRole("heading", { name: /Estado del sistema/ }).waitFor();
   await check(page);
 });
 
@@ -119,7 +120,7 @@ test("dashboard charts, export buttons and trust banner", async ({ page }) => {
 test("dashboard drill-down panel with export", async ({ page }) => {
   await signIn(page);
   await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview())));
-  await page.route("**/api/dashboard/drilldown*", (r) => r.fulfill(json({ kind: "inventory_value", truncated: false, total: 1, offset: 0, sum: "40.00", rows: [{ sku: "SYN-001", name: "Producto sintético", figure: "40.00" }] })));
+  await page.route("**/api/dashboard/drilldown*", (r) => r.fulfill(json(drillPage("inventory_value", [{ sku: "SYN-001", name: "Producto sintético", figure: "40.00" }], { sum: "40.00" }))));
   await page.goto("/panel");
   await page.getByRole("button", { name: "Ver productos" }).first().click();
   await page.getByRole("button", { name: "Exportar productos", exact: true }).waitFor();
@@ -130,7 +131,7 @@ test("SKU page", async ({ page }) => {
   await signIn(page);
   await page.route("**/api/dashboard/skus/SYN-001", (r) => r.fulfill(json(SKU_PAGE)));
   await page.goto("/panel/skus/SYN-001");
-  await page.getByText("Existencias totales: 15").waitFor();
+  await page.getByText("15 uds.").first().waitFor();
   await check(page);
 });
 
@@ -139,8 +140,8 @@ test("special orders (feature 022)", async ({ page }) => {
   await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview())));
   const order = { id: "o-1", version: 1, registered_by: "shop-1", registered_at: recent, date_needed: null, customer_ref: 501, customer_name: "Ana Sintética", customer_state: "active",
     overdue: true, waiting_for_collection: false, days_waiting: 9, lines: [{ id: "l-1", sku: "SYN-1", product_name: "Pienso sintético", description: null, qty: 2, state: "pending", flags: [] }] };
-  await page.route("**/api/special-orders?*", (r) => r.fulfill(json({ orders: [order], total: 1, page: 1 })));
-  await page.route("**/api/special-orders", (r) => r.fulfill(json({ orders: [order], total: 1, page: 1 })));
+  await page.route("**/api/special-orders?*", (r) => r.fulfill(json({ orders: [order], page_info: pageInfo(1) })));
+  await page.route("**/api/special-orders", (r) => r.fulfill(json({ orders: [order], page_info: pageInfo(1) })));
   await page.route("**/api/special-orders/attention", (r) => r.fulfill(json({ lines: [{ order_id: "o-1", line_id: "l-1", sku: "SYN-1", qty: 2, reason: "no_supplier_or_cost" }] })));
   await page.goto("/");
   await page.getByRole("navigation").getByRole("link", { name: "Pedidos", exact: true }).click();

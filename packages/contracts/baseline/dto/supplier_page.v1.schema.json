@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/supplier_page.v1",
+  "title": "SupplierPage",
+  "description": "GET /suppliers/page: the items of GET /suppliers, one page at a time (feature 023).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["page_info", "items"],
+  "properties": {
+    "page_info": {
+      "$ref": "page_info.v1.schema.json"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "name",
+          "status",
+          "classification",
+          "version",
+          "terms"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": ["active", "deactivated"]
+          },
+          "classification": {
+            "enum": ["purchasing", "non_purchasing", "unclassified"]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "supplier_version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "terms": {
+            "type": ["object", "null"]
+          }
+        }
+      }
+    }
+  }
+}

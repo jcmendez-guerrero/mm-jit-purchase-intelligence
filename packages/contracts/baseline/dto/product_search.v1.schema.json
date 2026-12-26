@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/product_search.v1",
+  "title": "ProductSearch",
+  "description": "GET /products/search: at most 20 products by SKU or part of the name, with the number of matches (feature 023).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["total", "products"],
+  "properties": {
+    "total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "products": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sku", "name", "origin"],
+        "properties": {
+          "sku": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "name": {
+            "type": ["string", "null"]
+          },
+          "origin": {
+            "enum": ["erp", "local_export"],
+            "description": "local_export: loaded from a local file, not collected from the ERP"
+          }
+        }
+      }
+    }
+  }
+}

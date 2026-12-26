@@ -127,10 +127,10 @@ class OpsStore:
                     conn.execute(delete(alert_observations).where(alert_observations.c.condition_key == key[0], alert_observations.c.subject == key[1]))
         return notify
 
-    def list_alerts(self, closed_limit: int = 20) -> list[dict[str, Any]]:
+    def list_alerts(self) -> list[dict[str, Any]]:
         with self.engine.connect() as conn:
             live = conn.execute(select(alerts).where(alerts.c.state != "closed").order_by(alerts.c.severity, alerts.c.id)).all()
-            closed = conn.execute(select(alerts).where(alerts.c.state == "closed").order_by(alerts.c.closed_at.desc()).limit(closed_limit)).all()
+            closed = conn.execute(select(alerts).where(alerts.c.state == "closed").order_by(alerts.c.closed_at.desc())).all()
         return [_alert(r) for r in (*live, *closed)]
 
     def acknowledge(self, alert_id: int, actor: str, now: datetime | None = None) -> dict[str, Any]:

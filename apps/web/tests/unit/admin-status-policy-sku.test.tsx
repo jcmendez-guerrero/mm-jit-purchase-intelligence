@@ -32,4 +32,11 @@ describe("administration status: policy history", () => {
     expect(screen.getByText("No aplica")).toBeTruthy();
     expect(screen.getAllByRole("row").filter((r) => /Aprobado|Pendiente/.test(r.textContent ?? "")).length).toBe(2);
   });
+
+  it("keeps every row, not only the first twenty (023)", async () => {
+    vi.spyOn(api, "getAdminStatus").mockResolvedValue(status({ ok: true, data: Array.from({ length: 23 }, (_, n) => ({ id: `o${n}`, status: "approved", sku: `SYN-${1000 + n}` })) }));
+    vi.spyOn(api, "getOpsSettings").mockRejectedValue(new Error("no thresholds"));
+    render(<AdminStatusScreen />);
+    expect(await screen.findByText("SYN-1022")).toBeTruthy();
+  });
 });

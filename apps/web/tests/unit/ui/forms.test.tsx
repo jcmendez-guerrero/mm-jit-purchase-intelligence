@@ -77,8 +77,10 @@ describe("unsaved changes", () => {
         path: "/editar",
         element: (
           <>
-            <UnsavedChangesPrompt dirty={dirty} />
+            <UnsavedChangesPrompt dirty={dirty} param="proveedor" />
             <Link to="/otra">Ir a otra pantalla</Link>
+            <Link to="/editar?pagina=2">Página 2</Link>
+            <Link to="/editar?proveedor=b">Otro proveedor</Link>
           </>
         ),
       },
@@ -102,6 +104,20 @@ describe("unsaved changes", () => {
     await act(async () => fireEvent.click(screen.getByRole("link", { name: "Ir a otra pantalla" })));
     await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Descartar cambios" })));
     expect(router.state.location.pathname).toBe("/otra");
+  });
+
+  it("does not interrupt when only the view of a table changes (feature 023)", async () => {
+    const router = setup(true);
+    await act(async () => fireEvent.click(screen.getByRole("link", { name: "Página 2" })));
+    expect(router.state.location.search).toBe("?pagina=2");
+    expect(screen.queryByText("Tienes cambios sin guardar")).toBeNull();
+  });
+
+  it("asks before another thing opens in place of the one being edited (T129)", async () => {
+    const router = setup(true);
+    await act(async () => fireEvent.click(screen.getByRole("link", { name: "Otro proveedor" })));
+    expect(await screen.findByText("Tienes cambios sin guardar")).toBeTruthy();
+    expect(router.state.location.search).toBe("");
   });
 
   it("does not interrupt when nothing changed", async () => {

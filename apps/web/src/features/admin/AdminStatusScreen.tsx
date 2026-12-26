@@ -2,7 +2,7 @@ import React, { useCallback, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { AdminStatus, api, errorMessage, StatusCard, SyncKindStatus } from "../../api/client";
-import { formatCurrencyEUR, formatDate, formatDateTime } from "../../i18n/formatters";
+import { formatCurrencyEUR, formatDate, formatDateTime, formatNumber } from "../../i18n/formatters";
 import { canRerunJob, freshness, STALE_AFTER_HOURS } from "./statusModel";
 import { renderScreenState } from "../../ui/ScreenState";
 import { useScreenLoad } from "../../ui/useScreenLoad";
@@ -66,24 +66,22 @@ export const AdminStatusScreen: React.FC = () => {
 
       <Card title={t("admin.status.freshness")} card={status.freshness}>
         {(f) => (
-          <div className="mmi-table-wrapper"><table className="mmi-table">
-            <thead><tr><th>{t("admin.status.source")}</th><th>{t("admin.status.last")}</th><th>{t("admin.status.rows")}</th><th>{t("admin.status.quarantined")}</th><th>{t("common.status")}</th></tr></thead>
-            <tbody>
-              {[
-                { key: "snapshots", last: f.stock_snapshots.latest_day, rows: f.stock_snapshots.rows, q: null as number | null },
-                { key: "movements", last: f.movements.latest_at, rows: f.movements.rows, q: f.movements.quarantined },
-                { key: "aggregates", last: f.aggregates.refreshed_at, rows: null as number | null, q: null as number | null },
-              ].map((r) => (
-                <tr key={r.key}>
-                  <th scope="row">{t(`admin.status.source.${r.key}`)}</th>
-                  <td>{r.last ? (r.last.length === 10 ? formatDate(r.last) : formatDateTime(r.last)) : "—"}</td>
-                  <td>{r.rows ?? "—"}</td>
-                  <td>{r.q ?? "—"}</td>
-                  <td>{t(`admin.status.${freshness(r.last, now, limitHours)}`)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table></div>
+          <DataTable id="admin-frescura"
+            ariaLabel={t("admin.status.freshness")}
+            rows={[
+              { key: "snapshots", last: f.stock_snapshots.latest_day, rows: f.stock_snapshots.rows, q: null as number | null },
+              { key: "movements", last: f.movements.latest_at, rows: f.movements.rows, q: f.movements.quarantined },
+              { key: "aggregates", last: f.aggregates.refreshed_at, rows: null as number | null, q: null as number | null },
+            ]}
+            rowKey={(r) => r.key}
+            columns={[
+              { id: "source", header: t("admin.status.source"), cell: (r) => t(`admin.status.source.${r.key}`) },
+              { id: "last", header: t("admin.status.last"), cell: (r) => (r.last ? (r.last.length === 10 ? formatDate(r.last) : formatDateTime(r.last)) : "—") },
+              { id: "rows", header: t("admin.status.rows"), cell: (r) => (r.rows === null ? "—" : formatNumber(r.rows)), align: "end" },
+              { id: "quarantined", header: t("admin.status.quarantined"), cell: (r) => (r.q === null ? "—" : formatNumber(r.q)), align: "end" },
+              { id: "state", header: t("common.status"), cell: (r) => t(`admin.status.${freshness(r.last, now, limitHours)}`) },
+            ]}
+          />
         )}
       </Card>
 
@@ -91,7 +89,7 @@ export const AdminStatusScreen: React.FC = () => {
         {(f) => {
           const rows = [...(f.sync ?? [])].sort((a, b) => SYNC_ORDER.indexOf(a.kind) - SYNC_ORDER.indexOf(b.kind));
           return rows.length === 0 ? <p>{t("admin.status.sync.empty")}</p> : (
-            <DataTable
+            <DataTable id="admin-sincronizacion"
               ariaLabel={t("admin.status.sync.title")}
               rows={rows}
               rowKey={(r) => r.kind}
@@ -100,7 +98,7 @@ export const AdminStatusScreen: React.FC = () => {
                 { id: "state", header: t("common.status"), cell: (r) => t(`admin.status.sync.state.${r.state}`) },
                 { id: "reason", header: t("admin.status.sync.reason"), cell: (r) => (r.reason ? t(`admin.status.sync.reasons.${r.reason}`) : "—") },
                 { id: "progress", header: t("admin.status.sync.progress"), cell: (r) => syncProgress(r, t), align: "end" },
-                { id: "review", header: t("admin.status.sync.in_review"), cell: (r) => r.in_review, align: "end" },
+                { id: "review", header: t("admin.status.sync.in_review"), cell: (r) => formatNumber(r.in_review), align: "end" },
                 { id: "success", header: t("admin.status.sync.last_success"), cell: (r) => (r.last_success_at ? formatDateTime(r.last_success_at) : t("admin.status.sync.never")) },
                 { id: "first", header: t("admin.status.sync.first_load"), cell: (r) => t(r.first_load_done ? "admin.status.sync.first_done" : "admin.status.sync.first_pending") },
               ]}
@@ -111,7 +109,7 @@ export const AdminStatusScreen: React.FC = () => {
 
       <Card title={t("admin.status.jobs")} card={status.import_jobs}>
         {(d) => d.jobs.length === 0 ? <p>{t("admin.status.jobs_empty")}</p> : (
-          <DataTable
+          <DataTable id="admin-estimaciones"
             ariaLabel={t("admin.status.jobs")}
             rows={d.jobs}
             rowKey={(j) => j.id}
@@ -129,7 +127,7 @@ export const AdminStatusScreen: React.FC = () => {
         {(d) => (
           <>
             {d.runs.length === 0 ? <p>{t("admin.status.runs_empty")}</p> : (
-              <DataTable
+              <DataTable id="admin-ejecuciones"
                 ariaLabel={t("admin.status.runs")}
                 rows={d.runs}
                 rowKey={(r) => r.id}
@@ -137,7 +135,7 @@ export const AdminStatusScreen: React.FC = () => {
                   { id: "date", header: t("common.date"), cell: (r) => formatDateTime(r.started_at), sortValue: (r) => r.started_at },
                   { id: "status", header: t("common.status"), cell: (r) => t(`admin.status.run.status.${r.status}`, { defaultValue: r.status }), sortValue: (r) => r.status },
                   { id: "through", header: t("admin.status.run.through"), cell: (r) => formatDate(r.through_day), sortValue: (r) => r.through_day },
-                  { id: "eligible", header: t("admin.status.run.eligible"), cell: (r) => `${r.eligible} / ${r.total}`, sortValue: (r) => r.eligible, align: "end" },
+                  { id: "eligible", header: t("admin.status.run.eligible"), cell: (r) => `${formatNumber(r.eligible)} / ${formatNumber(r.total)}`, sortValue: (r) => r.eligible, align: "end" },
                   { id: "dataset", header: t("admin.status.run.dataset"), cell: (r) => (r.dataset_version_id ? r.dataset_version_id.slice(0, 8) : "—") },
                 ]}
               />
@@ -149,9 +147,9 @@ export const AdminStatusScreen: React.FC = () => {
 
       <Card title={t("admin.status.policy")} card={status.policy_history}>
         {(rows) => rows.length === 0 ? <p>{t("admin.status.policy_empty")}</p> : (
-          <DataTable
+          <DataTable id="admin-escrituras"
             ariaLabel={t("admin.status.policy")}
-            rows={rows.slice(0, 20)}
+            rows={rows}
             rowKey={(r) => r.id}
             columns={[
               { id: "sku", header: t("admin.status.policy.sku"), cell: (r) => r.sku ?? t("admin.status.policy.sku_none"), sortValue: (r) => r.sku ?? "\uffff" },   // no SKU sorts last

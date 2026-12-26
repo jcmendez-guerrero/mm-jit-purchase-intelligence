@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Protocol
@@ -12,6 +13,7 @@ from approvals.workflow import ApprovalError, UserDirectory, decide, is_approval
 from audit.chain import record_refusal
 from costs.margin import evaluate
 from costs.writes import (
+    OPEN_STATES,
     WriteError,
     approve_write,
     awaiting_other_buyer,
@@ -32,6 +34,7 @@ from db.tables import (
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from mmi_common.errors import error_code
+from mmi_common.paging import PageQuery, page_query, paginate
 from mmi_common.time import get_correlation_id, set_correlation_id
 from orders.confirm import ConfirmLine, OrderError, confirm_order
 from proposals.edit import ConcurrencyError, EditError, LineConflictError, ProposalStateError, edit_line
@@ -41,7 +44,7 @@ from proposals.inputs import InputsUnavailableError
 from proposals.model import ProposalInputs
 from proposals.publisher import BlobWriter, proposal_generated
 from pydantic import BaseModel, Field
-from sku_labels import with_skus
+from sku_labels import refs_by_product, shown, with_skus
 from sqlalchemy import select
 from sqlalchemy.engine import Connection, Engine
 from users.directory import DirectoryError, set_roles
@@ -87,6 +90,7 @@ class WriteApproval(BaseModel):
     acknowledge_variant_conflict: bool = False
 
 
+RISK_GRAVITY = {"low": 0, "medium": 1, "high": 2}
 EXPORT_ROLES = frozenset({"buyer", "approver", "admin"})
 
 
@@ -139,27 +143,47 @@ def _review_notes(p: Any, names: dict[int, tuple[Any, Any]]) -> list[dict[str, A
     return out
 
 
-def proposal_json(conn: Connection, p: Any) -> dict[str, Any]:
-    lines = conn.execute(select(proposal_lines).where(proposal_lines.c.proposal_id == p.id).order_by(proposal_lines.c.variant_id)).all()
+def _lines(conn: Connection, proposal_id: str) -> list[Any]:
+    return list(conn.execute(select(proposal_lines).where(proposal_lines.c.proposal_id == proposal_id).order_by(proposal_lines.c.variant_id)).all())
+
+
+def _names(conn: Connection) -> tuple[dict[int, tuple[Any, Any]], dict[str, Any]]:
+    """SKU and name by variant, and supplier names."""
+    return ({r.variant_id: (r.sku, r.name) for r in conn.execute(select(product_refs.c.variant_id, product_refs.c.sku, product_refs.c.name)).all()},
+            {r.id: r.name for r in conn.execute(select(suppliers.c.id, suppliers.c.name)).all()})
+
+
+def line_json(r: Any, names: dict[int, tuple[Any, Any]], supplier_names: dict[str, Any]) -> dict[str, Any]:
+    s = lambda v: str(Decimal(str(v)))  # noqa: E731
+    return {"id": r.id, "variant_id": r.variant_id, "product_id": r.product_id, "supplier_id": r.supplier_id, "qty": r.qty,
+            "sku": names.get(r.variant_id, (None, None))[0], "product_name": names.get(r.variant_id, (None, None))[1],
+            "supplier_name": supplier_names.get(r.supplier_id),
+            "unit_cost_with_recargo": s(r.unit_cost_with_recargo), "line_total": s(r.line_total), "forecast_or_policy": r.forecast_or_policy,
+            "safety_stock": r.safety_stock, "constraints_applied": r.constraints_applied, "risk": r.risk, "confidence": r.confidence,
+            "explanation": r.explanation, "alternatives_compared": r.alternatives_compared, "manual_override": r.manual_override, "topup": r.topup,
+            "special_order_qty": r.special_order_qty}
+
+
+def supplier_counts(supplier_ids: Iterable[str], supplier_names: dict[str, Any]) -> list[dict[str, Any]]:
+    """How many lines each supplier has in the whole proposal or scenario, whatever the search and filters."""
+    return [{"supplier_id": sid, "supplier_name": supplier_names.get(sid), "count": n} for sid, n in sorted(Counter(supplier_ids).items())]
+
+
+def proposal_json(conn: Connection, p: Any, with_lines: bool = True) -> dict[str, Any]:
+    lines = _lines(conn, p.id) if with_lines else []
     groups = conn.execute(select(supplier_order_groups).where(supplier_order_groups.c.proposal_id == p.id).order_by(supplier_order_groups.c.supplier_id)).all()
     last = conn.execute(select(approvals).where(approvals.c.proposal_id == p.id).order_by(approvals.c.id.desc()).limit(1)).first()
     confirmed = {r.supplier_id: r.confirmed_at for r in conn.execute(select(inbound_orders).where(inbound_orders.c.proposal_id == p.id)).all()}
     s = lambda v: str(Decimal(str(v)))  # noqa: E731
-    names = {r.variant_id: (r.sku, r.name) for r in conn.execute(select(product_refs.c.variant_id, product_refs.c.sku, product_refs.c.name)).all()}
-    supplier_names = {r.id: r.name for r in conn.execute(select(suppliers.c.id, suppliers.c.name)).all()}
+    names, supplier_names = _names(conn)
     return {
         "id": p.id, "week": p.week, "status": p.status, "version": p.version, "created_by": p.created_by, "last_edited_by": p.last_edited_by,
         "inputs_hash": p.inputs_hash, "rule_versions": p.rule_versions, "solver_status": p.solver_status, "flags": _flags_view(p.flags, names, supplier_names),
         "approval": None if last is None else {"approver": last.approver_id, "decision": last.decision, "version": last.proposal_version, "valid": is_approval_valid(conn, p.id)},
-        "lines": [{"id": r.id, "variant_id": r.variant_id, "product_id": r.product_id, "supplier_id": r.supplier_id, "qty": r.qty,
-                   "sku": names.get(r.variant_id, (None, None))[0], "product_name": names.get(r.variant_id, (None, None))[1],
-                   "supplier_name": supplier_names.get(r.supplier_id),
-                   "unit_cost_with_recargo": s(r.unit_cost_with_recargo), "line_total": s(r.line_total), "forecast_or_policy": r.forecast_or_policy,
-                   "safety_stock": r.safety_stock, "constraints_applied": r.constraints_applied, "risk": r.risk, "confidence": r.confidence,
-                   "explanation": r.explanation, "alternatives_compared": r.alternatives_compared, "manual_override": r.manual_override, "topup": r.topup,
-                   "special_order_qty": r.special_order_qty} for r in lines],
+        "lines": [line_json(r, names, supplier_names) for r in lines],
         "review_notes": _review_notes(p, names),
         "terms_version_ids": p.terms_version_ids, "policy_version_ids": p.policy_version_ids, "dataset_version_id": p.dataset_version_id, "forecast_run_id": p.forecast_run_id,
+        "total_cost": str(sum((Decimal(str(g.total_cost)) for g in groups), Decimal(0))),
         "supplier_groups": [{"supplier_id": g.supplier_id, "supplier_name": supplier_names.get(g.supplier_id), "subtotal": s(g.subtotal),
                              "discount": s(g.discount), "delivery_charge": s(g.delivery_charge), "total_cost": s(g.total_cost),
                              "expected_delivery_date": g.expected_delivery_date.isoformat() if g.expected_delivery_date else None, "minimum_status": g.minimum_status,
@@ -205,11 +229,26 @@ def build_router(app: FastAPI) -> APIRouter:
         return {"id": pid, "status": p.status, "version": p.version}
 
     @router.get("/proposals/{proposal_id}")
-    def read_proposal(proposal_id: str, conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
-        return proposal_json(conn, get_proposal(conn, proposal_id))
+    def read_proposal(proposal_id: str, lines: str | None = Query(default=None, pattern="^none$"), conn: Connection = Depends(conn_dep),
+                      _p: Any = Depends(require())) -> dict[str, Any]:
+        return proposal_json(conn, get_proposal(conn, proposal_id), with_lines=lines is None)
+
+    @router.get("/proposals/{proposal_id}/lines")
+    def lines_page(proposal_id: str, supplier_id: str | None = Query(default=None, max_length=36), risk: str | None = Query(default=None, pattern="^(low|medium|high)$"),
+                   modified: bool | None = None, sku: str | None = Query(default=None, max_length=60), query: PageQuery = Depends(page_query), conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+        lines = _lines(conn, get_proposal(conn, proposal_id).id)
+        names, supplier_names = _names(conn)
+        label = lambda r: names.get(r.variant_id, (None, None))  # noqa: E731
+        rows, info = paginate(
+            lines, query, key=lambda r: r.id, sku=lambda r: label(r)[0], search=label,
+            sorts={"sku": lambda r: label(r)[0] or None, "name": lambda r: label(r)[1] or None, "qty": lambda r: r.qty, "unit_cost": lambda r: r.unit_cost_with_recargo,
+                   "total": lambda r: r.line_total, "risk": lambda r: RISK_GRAVITY.get(r.risk)},
+            keep=lambda r: (supplier_id is None or r.supplier_id == supplier_id) and (risk is None or r.risk == risk) and (modified is None or bool(r.manual_override) == modified)
+            and (sku is None or label(r)[0] == sku))
+        return {"page_info": info, "items": [line_json(r, names, supplier_names) for r in rows], "supplier_counts": supplier_counts((r.supplier_id for r in lines), supplier_names)}
 
     @router.patch("/proposals/{proposal_id}/lines/{line_id}")
-    def patch_line(proposal_id: str, line_id: str, body: LineEdit, if_match: str | None = Header(default=None), conn: Connection = Depends(conn_dep),
+    def patch_line(proposal_id: str, line_id: str, body: LineEdit, lines: str | None = Query(default=None, pattern="^none$"), if_match: str | None = Header(default=None), conn: Connection = Depends(conn_dep),
                    principal: Any = Depends(require("buyer"))) -> dict[str, Any]:
         p = get_proposal(conn, proposal_id)
         line = conn.execute(select(proposal_lines).where(proposal_lines.c.id == line_id, proposal_lines.c.proposal_id == proposal_id)).first()
@@ -224,7 +263,7 @@ def build_router(app: FastAPI) -> APIRouter:
             raise HTTPException(409, error_code(exc)) from exc
         except EditError as exc:
             raise HTTPException(422, exc.code) from exc
-        out = proposal_json(conn, get_proposal(conn, proposal_id))
+        out = proposal_json(conn, get_proposal(conn, proposal_id), with_lines=lines is None)
         out["warnings"] = res.warnings
         if res.uncovered:
             out["uncovered_special_orders"] = [{"order_id": u["order_id"], "qty": u["qty"], "registered_at": u["registered_at"]} for u in res.uncovered]
@@ -308,6 +347,25 @@ def build_router(app: FastAPI) -> APIRouter:
     @router.get("/cost-writes")
     def cost_writes(conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> list[dict[str, Any]]:
         return with_skus(conn, [write_json(r) for r in list_visible(conn)])
+
+    @router.get("/cost-writes/page")
+    def cost_writes_page(status: str | None = Query(default=None, pattern=f"^({'|'.join(OPEN_STATES)})$"), query: PageQuery = Depends(page_query),
+                         conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+        requests = list_visible(conn)
+        refs = refs_by_product(conn, (r.product_id for r in requests))
+        supplier_names = {r.id: r.name for r in conn.execute(select(suppliers.c.id, suppliers.c.name)).all()}
+
+        def label(r: Any) -> tuple[str | None, str | None]:
+            ref = refs.get(r.product_id, [None])[0]
+            return (None, None) if ref is None else (shown(ref.sku), shown(ref.name))
+
+        rows, info = paginate(
+            requests, query, key=lambda r: r.id, sku=lambda r: label(r)[0], search=label,
+            sorts={"sku": lambda r: label(r)[0], "supplier": lambda r: supplier_names.get(r.supplier_id), "value": lambda r: r.proposed_value, "status": lambda r: r.status,
+                   "created": lambda r: r.created_at}, keep=lambda r: status is None or r.status == status)
+        return {"page_info": info, "items": with_skus(conn, [
+            {**write_json(r), "sku": label(r)[0], "product_name": label(r)[1], "supplier_name": supplier_names.get(r.supplier_id),
+             "created_at": (r.created_at if r.created_at.tzinfo else r.created_at.replace(tzinfo=UTC)).isoformat()} for r in rows])}
 
     @router.post("/cost-writes/{request_id}/approve", status_code=202)
     def approve_cost_write(request_id: str, body: WriteApproval | None = None, conn: Connection = Depends(conn_dep),

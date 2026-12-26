@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { json } from "./dashboard-mock";
+import { json, pageInfo } from "./dashboard-mock";
 import { signInAs } from "./ui-helpers";
 
 /**
@@ -18,7 +18,7 @@ const overview = (active: number, pending: number) => ({
 
 async function mockPortfolio(page: Page) {
   const seen: string[] = [];
-  await page.route("**/api/data-quality/import-errors**", (r) => r.fulfill(json({ items: [] })));
+  await page.route("**/api/data-quality/import-errors**", (r) => r.fulfill(json({ count: 0, items: [], page_info: pageInfo(0) })));
   await page.route(/\/api\/quality\/portfolio(\?.*)?$/, (r) => {
     const url = new URL(r.request().url());
     seen.push(url.search);
@@ -28,7 +28,7 @@ async function mockPortfolio(page: Page) {
     const url = new URL(r.request().url());
     seen.push(url.search);
     const narrowed = url.searchParams.get("category") === "A";
-    return r.fulfill(json({ bucket: url.searchParams.get("bucket"), key: url.searchParams.get("key"), total: narrowed ? 1 : 3, skus: narrowed ? ["EJ-9105"] : ["EJ-9105", "EJ-9106", "EJ-9107"] }));
+    return r.fulfill(json({ bucket: url.searchParams.get("bucket"), key: url.searchParams.get("key"), page_info: pageInfo(narrowed ? 1 : 3), skus: narrowed ? ["EJ-9105"] : ["EJ-9105", "EJ-9106", "EJ-9107"] }));
   });
   return seen;
 }
@@ -46,7 +46,7 @@ test.describe("catalogue quality overview", () => {
     await section.getByRole("button", { name: "3 productos: ver la lista de Pendiente de previsión" }).click();
     const list = section.getByRole("region", { name: "Productos de «Pendiente de previsión»" });
     await expect(list.getByText("EJ-9106")).toBeVisible();
-    await expect(list.getByText("Mostrando 1–3 de 3")).toBeVisible();
+    await expect(list.getByText("Filas: 3")).toBeVisible();
     await expect(section.getByText("EJ-9103")).toBeVisible();
   });
 
@@ -59,7 +59,7 @@ test.describe("catalogue quality overview", () => {
     await section.getByRole("button", { name: "Ver resumen" }).click();
     await expect(section.getByText("Productos activos: 3")).toBeVisible();
     await section.getByRole("button", { name: "1 productos: ver la lista de Pendiente de previsión" }).click();
-    await expect(section.getByText("Mostrando 1–1 de 1")).toBeVisible();
+    await expect(section.getByText("Filas: 1")).toBeVisible();
     expect(seen.some((q) => q.includes("category=A") && q.includes("bucket=eligibility") && q.includes("key=pending"))).toBe(true);
   });
 

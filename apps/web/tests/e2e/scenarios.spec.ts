@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockScenario, mockSuppliers } from "./ui-helpers";
 
 /** T141: the scenario builder in Spanish: compute, compare, explain, promote. The backend is a small in-test store. */
 
@@ -23,13 +24,13 @@ async function backend(page: Page, roles: string[]) {
   const state = { created: [] as Array<{ body: unknown; key: string | undefined }>, promoted: 0, status: "ready" };
   await page.route("**/api/me", (r) => r.fulfill(json({ user_id: "buyer-1", roles, mfa_auth_time: new Date().toISOString(), csrf_token: "csrf" })));
   await page.route("**/api/dashboard/risk*", (r) => r.fulfill(json([])));
-  await page.route("**/api/suppliers", (r) => r.fulfill(json([{ id: "s1", name: "Proveedor A" }, { id: "s2", name: "Proveedor B" }])));
+  await mockSuppliers(page, () => [{ id: "s1", name: "Proveedor A" }, { id: "s2", name: "Proveedor B" }]);
   await page.route("**/api/scenarios", (r) => {
     if (r.request().method() === "GET") return r.fulfill(json({ scenarios: state.created.length ? [{ id: "sc1", name: "Sin proveedor A", status: state.status, created_by: "buyer-1", created_at: "2026-11-09T08:00:00Z", delta_total: "100.0000" }] : [] }));
     state.created.push({ body: r.request().postDataJSON(), key: r.request().headers()["idempotency-key"] });
     return r.fulfill(json(DETAIL, 201));
   });
-  await page.route("**/api/scenarios/sc1", (r) => r.fulfill(json({ ...DETAIL, status: state.status })));
+  await mockScenario(page, () => ({ ...DETAIL, status: state.status }));
   await page.route("**/api/scenarios/sc1/promote", (r) => {
     state.promoted += 1;
     state.status = "promoted";
@@ -60,7 +61,7 @@ test.describe("Purchasing scenarios (T141)", () => {
     await expect(page.getByText(/Pedido mínimo de Proveedor B \(completado para llegar\)/)).toBeVisible();
     await expect(page.getByRole("row", { name: /Uso del presupuesto.*91,7\s?%/ }).first()).toBeVisible();      // a fraction from the service, shown as a percentage
     const group = page.getByRole("region", { name: "Pedido a Proveedor B" });
-    await expect(group.getByRole("row", { name: /SYN-9001 · clínicamente crítico\s+12\s+5,00 €\s+60,00 €/ })).toBeVisible();
+    await expect(page.getByRole("table", { name: "Líneas del escenario" }).getByRole("row", { name: /SYN-9001 · clínicamente crítico\s+—\s+Proveedor B\s+12\s+5,00 €\s+60,00 €/ })).toBeVisible();
     await expect(group).toContainText("Importe de las líneas: 108,00 €");
     await expect(group).toContainText("Gastos de envío: 4,50 €");
     await expect(group).toContainText("Descuento: 10,00 €");

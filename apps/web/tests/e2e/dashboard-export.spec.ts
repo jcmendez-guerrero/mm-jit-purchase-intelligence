@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { json, overview, signIn } from "./dashboard-mock";
+import { drillPage, json, overview, signIn } from "./dashboard-mock";
 
 /** T044 (US5): the export buttons and their messages. The services are simulated; the file is a small CSV and the requests are checked. */
 
@@ -13,7 +13,7 @@ test.describe("Dashboard export", () => {
     exports = [];
     await signIn(page);                                         // buyer and viewer
     await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview())));
-    await page.route("**/api/dashboard/drilldown*", (r) => r.fulfill(json({ kind: "inventory_value", truncated: false, total: 1, offset: 0, sum: "40.00", rows: [{ sku: "SYN-001", name: "Producto sintético", figure: "40.00" }] })));
+    await page.route("**/api/dashboard/drilldown*", (r) => r.fulfill(json(drillPage("inventory_value", [{ sku: "SYN-001", name: "Producto sintético", figure: "40.00" }], { sum: "40.00" }))));
     await page.route("**/api/dashboard/export*", (r) => {
       exports.push(new URL(r.request().url()));
       return r.fulfill(csv());
@@ -43,7 +43,7 @@ test.describe("Dashboard export", () => {
     await page.getByRole("button", { name: "Ver productos" }).first().click();
     const button = page.getByRole("button", { name: "Exportar productos", exact: true });
     await expect(button).toBeVisible();
-    await page.locator("#drill-sort").selectOption("sku");
+    await page.getByRole("complementary").getByRole("columnheader", { name: /SKU/ }).getByRole("button").click();
     await button.click();
     await expect.poll(() => exports.length).toBe(1);
     const q = exports[0]!.searchParams;

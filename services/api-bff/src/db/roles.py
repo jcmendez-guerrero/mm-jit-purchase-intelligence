@@ -13,7 +13,8 @@ from typing import Any
 
 from audit import ChainCheck, verify_chain
 from audit import append as append_audit
-from sqlalchemy import delete, func, insert, select, update
+from mmi_common.paging import PageQuery
+from sqlalchemy import ColumnElement, delete, func, insert, or_, select, update
 from sqlalchemy.engine import Connection, Engine
 
 from .tables import audit_events, role_mirror_outbox, user_roles
@@ -52,6 +53,21 @@ def _record(r: Any) -> RoleRecord:
 def _holders(conn: Connection, role: str, exclude: str | None = None) -> int:
     rows = conn.execute(select(user_roles.c.user_id, user_roles.c.roles).where(user_roles.c.active)).all()
     return sum(1 for r in rows if role in r.roles and r.user_id != exclude)
+
+
+def _audit_where(actor: str | None, action: str | None, outcome: str | None, ts_from: datetime | None, ts_to: datetime | None) -> list[ColumnElement[bool]]:
+    a = audit_events.c
+    refused = a.action.like("%.refused")
+    return [*([a.actor == actor] if actor else []), *([a.action == action] if action else []),
+            *([refused] if outcome == "refused" else [~refused] if outcome == "allowed" else []),
+            *([a.ts >= ts_from] if ts_from else []), *([a.ts <= ts_to] if ts_to else [])]
+
+
+def _audit_item(r: Any) -> dict[str, Any]:
+    """Only identifiers, codes and times are returned; the before/after bodies never leave the database."""
+    refused = r.action.endswith(".refused")
+    return {"id": r.id, "ts": _aware(r.ts).isoformat(), "actor": r.actor, "action": r.action, "entity": r.entity, "entity_id": r.entity_id,
+            "outcome": "refused" if refused else "allowed", "reason_code": (r.after or {}).get("reason") if refused else None}
 
 
 class RoleStore:
@@ -156,29 +172,38 @@ class RoleStore:
 
     def audit_page(self, actor: str | None = None, action: str | None = None, outcome: str | None = None, ts_from: datetime | None = None,
                    ts_to: datetime | None = None, cursor: int | None = None, limit: int = 50) -> tuple[list[dict[str, Any]], int | None]:
-        """Newest first. Only identifiers, codes and times are returned; the before/after bodies never leave the database."""
-        q = select(audit_events).order_by(audit_events.c.id.desc())
-        if actor:
-            q = q.where(audit_events.c.actor == actor)
-        if action:
-            q = q.where(audit_events.c.action == action)
-        if outcome == "refused":
-            q = q.where(audit_events.c.action.like("%.refused"))
-        elif outcome == "allowed":
-            q = q.where(~audit_events.c.action.like("%.refused"))
-        if ts_from:
-            q = q.where(audit_events.c.ts >= ts_from)
-        if ts_to:
-            q = q.where(audit_events.c.ts <= ts_to)
+        """Newest first, by cursor."""
+        q = select(audit_events).where(*_audit_where(actor, action, outcome, ts_from, ts_to)).order_by(audit_events.c.id.desc())
         if cursor:
             q = q.where(audit_events.c.id < cursor)
         with self.engine.connect() as conn:
             rows = conn.execute(q.limit(limit + 1)).all()
         page = rows[:limit]
-        items = [{"id": r.id, "ts": _aware(r.ts).isoformat(), "actor": r.actor, "action": r.action, "entity": r.entity, "entity_id": r.entity_id,
-                  "outcome": "refused" if r.action.endswith(".refused") else "allowed",
-                  "reason_code": (r.after or {}).get("reason") if r.action.endswith(".refused") else None} for r in page]
-        return items, (page[-1].id if len(rows) > limit and page else None)
+        return [_audit_item(r) for r in page], (page[-1].id if len(rows) > limit and page else None)
+
+    def audit_numbered_page(self, query: PageQuery, upto: int | None = None, **filters: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """One numbered page and its ``page_info.v1``, counted and cut in SQL. ``upto`` (the ``version`` of the first page) keeps out entries that arrived later, so no page shifts."""
+        c, where = audit_events.c.id, _audit_where(**filters)
+        with self.engine.connect() as conn:
+            newest = conn.execute(select(func.max(c)).where(*where)).scalar() or 0
+            top = newest if upto is None else upto
+            total = conn.execute(select(func.count()).select_from(audit_events).where(*where, c <= top)).scalar_one()
+            total_all = conn.execute(select(func.count()).select_from(audit_events)).scalar_one() if where else total
+            page = min(query.page, max(1, -(-total // query.page_size)))
+            rows = conn.execute(select(audit_events).where(*where, c <= top).order_by(c if query.order == "asc" else c.desc())
+                                .limit(query.page_size).offset((page - 1) * query.page_size)).all()
+        return [_audit_item(r) for r in rows], {"total": total, "total_all": total_all, "page": page, "page_size": query.page_size, "sort": query.sort, "order": query.order,
+                                                "version": str(top), "changed": newest > top}
+
+    def refusals(self, paths: tuple[str, ...], limit: int, since: datetime | None = None, until: datetime | None = None) -> tuple[list[dict[str, Any]], int]:
+        """The newest refused requests to these paths, for the policy history, and how many there are. The subject is stored as ``METHOD /path``."""
+        a = audit_events.c
+        where = [a.action == "access.refused", or_(*(a.entity_id.contains(f" {p}", autoescape=True) for p in paths)),
+                 *([a.ts >= since] if since else []), *([a.ts < until] if until else [])]
+        with self.engine.connect() as conn:
+            total = conn.execute(select(func.count()).select_from(audit_events).where(*where)).scalar_one()
+            rows = conn.execute(select(audit_events).where(*where).order_by(a.id.desc()).limit(limit)).all()
+        return [_audit_item(r) for r in rows], total
 
     def verify_audit(self) -> ChainCheck:
         with self.engine.connect() as conn:

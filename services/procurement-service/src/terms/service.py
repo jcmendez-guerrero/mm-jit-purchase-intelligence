@@ -9,6 +9,7 @@ MMI-owned and stay local (ADR-019).
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -167,6 +168,15 @@ def row_to_terms(r: Row[Any]) -> Terms:
 def versions(conn: Connection, supplier_id: str) -> list[Row[Any]]:
     return list(conn.execute(select(supplier_terms).where(supplier_terms.c.supplier_id == supplier_id)
                              .order_by(supplier_terms.c.valid_from, supplier_terms.c.id)).all())
+
+
+def versions_of(conn: Connection, supplier_ids: Iterable[str]) -> dict[str, list[Row[Any]]]:
+    """``versions`` of many suppliers in one query."""
+    out: dict[str, list[Row[Any]]] = {s: [] for s in supplier_ids}
+    if out:
+        for r in conn.execute(select(supplier_terms).where(supplier_terms.c.supplier_id.in_(list(out))).order_by(supplier_terms.c.valid_from, supplier_terms.c.id)).all():
+            out[r.supplier_id].append(r)
+    return out
 
 
 def current_version(conn: Connection, supplier_id: str) -> int:

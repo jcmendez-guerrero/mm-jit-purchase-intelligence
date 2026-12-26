@@ -54,6 +54,7 @@ h3 {
   :root .mmi-chip,
   :root .mmi-chip button,
   :root .mmi-table__sort,
+  :root .mmi-legend__item,
   :root .mmi-link-button,
   :root .mmi-figure summary {
     min-height: var(--mmi-target-touch);
@@ -92,14 +93,14 @@ h3 {
   }
 
   .mmi-sticky,
+  .mmi-total-bar,
   .mmi-table th,
   .mmi-table__th,
   .mmi-table__cell--sticky {
     position: static !important;
   }
 
-  .mmi-table-region,
-  .mmi-table-wrapper {
+  .mmi-table-region {
     max-height: none !important;
     overflow: visible !important;
   }

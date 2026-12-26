@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/supplier_review_page.v1",
+  "title": "SupplierReviewPage",
+  "description": "GET /suppliers/review-items/page (feature 023).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["page_info", "items"],
+  "properties": {
+    "page_info": {
+      "$ref": "page_info.v1.schema.json"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "supplier_id",
+          "supplier_name",
+          "detail",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": ["string", "null"]
+          },
+          "supplier_name": {
+            "type": ["string", "null"]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  }
+}

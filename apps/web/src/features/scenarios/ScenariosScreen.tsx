@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import { api, errorMessage, ScenarioDetail, ScenarioListItem, SupplierSummary } from "../../api/client";
-import { formatCurrencyEUR, formatDate, formatDateTime, formatPercent } from "../../i18n/formatters";
+import { formatCurrencyEUR, formatDateTime, formatNumber, formatPercent } from "../../i18n/formatters";
 import { VersionsUsed } from "../proposals/VersionsUsed";
 import { FormField } from "../../ui/FormField";
 import { canCreate, canExportScenario, constraintLabel, emptyForm, emptySupplier, reasonKey, ScenarioForm, SupplierForm, toRequest } from "./scenariosModel";
@@ -17,17 +18,20 @@ import { Card } from "../../ui/Card";
 import { useFieldErrors } from "../../ui/useFieldErrors";
 import { PageActions } from "../../ui/PageActions";
 import { DataTable } from "../../ui/DataTable";
+import { ScenarioOrders } from "./ScenarioOrders";
 
 interface Props {
   userRoles: string[];
 }
 
+const SCENARIO = "escenario";
 const SUPPLIER_FIELDS = ["min_order_value", "delivery_charge", "free_delivery_threshold", "lead_time_days", "pack_multiple", "min_order_qty"] as const;
 
 const loadScenarios = async (): Promise<ScenarioListItem[]> => (await api.getScenarios()).scenarios;
 
 export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
   const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
   const [form, setForm] = useState<ScenarioForm>(emptyForm());
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([]);
   const screen = useScreenLoad(loadScenarios);
@@ -49,10 +53,11 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
 
   /** The SKU people know; when there is none, the marker plus the product name so rows can still be told apart. */
   const skuLabel = (x: { sku: string | null; name?: string | null }) => x.sku ?? (x.name ? `${t("common.no_sku")} · ${x.name}` : t("common.no_sku"));
-  const supplierName = (id: string | null) => (id === null ? t("scenarios.none") : suppliers.find((s) => s.id === id)?.name ?? id);
+  const supplierName = (id: string | null) => (id === null ? t("scenarios.none") : suppliers.find((s) => s.id === id)?.name ?? t("common.supplier_unnamed"));
   const setSupplier = (id: string, patch: Partial<SupplierForm>) =>
     setForm((f) => ({ ...f, suppliers: { ...f.suppliers, [id]: { ...(f.suppliers[id] ?? emptySupplier()), ...patch } } }));
 
+  const shown = useRef<string | null>(null);                       // the scenario of the address: a late answer about another one is ignored
   const compute = async () => {
     setError(null);
     setNotice(null);
@@ -67,7 +72,10 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
     }
     setBusy(true);
     try {
-      setDetail(await api.createScenario(req.body, key));
+      const made = await api.createScenario(req.body, key);
+      shown.current = made.id;
+      setParams({ [SCENARIO]: made.id }, { replace: true });                    // how the lines of the previous one were viewed goes away
+      setDetail(made);
       setKey(crypto.randomUUID());                         // a new key per submitted scenario; retries of the same click reuse it
       await loadList();
     } catch (err) {
@@ -77,15 +85,28 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
     }
   };
 
-  const open = async (id: string) => {
+  const fetchDetail = async (id: string) => {
     setError(null);
     setNotice(null);
     try {
-      setDetail(await api.getScenario(id));
+      const got = await api.getScenario(id);
+      if (shown.current === id) setDetail(got);
     } catch (err) {
+      if (shown.current !== id) return;
+      setDetail(null);
       fail(err);
     }
   };
+
+  const linked = params.get(SCENARIO);
+  const open = (id: string) => (id === linked ? void fetchDetail(id) : setParams({ [SCENARIO]: id }, { replace: true }));
+  const ready = screen.state === "loaded";
+  useEffect(() => {
+    if (!ready || shown.current === linked) return;           // the address says which scenario is open
+    shown.current = linked;
+    if (linked) void fetchDetail(linked);
+    else setDetail(null);
+  }, [ready, linked]);
 
   const promote = async () => {
     if (!detail) return;
@@ -93,7 +114,7 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
     try {
       const res = await api.promoteScenario(detail.id);
       const fresh = await api.getScenario(detail.id);
-      setDetail(fresh);
+      setDetail((d) => (d?.id === fresh.id ? fresh : d));
       await loadList();
       setNotice(t("scenarios.promoted", { week: res.week }) + (res.superseded.length > 0 ? ` ${t("scenarios.promoted_superseded")}` : ""));
     } catch (err) {
@@ -102,17 +123,15 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
   };
 
   const s = detail?.summary ?? null;
-  const groups = (detail?.results ?? []).filter((r) => r.lines.length !== 0);
   const dirty = editable && JSON.stringify(form) !== JSON.stringify(emptyForm());
 
   const blocked = renderScreenState(screen, { skeletonLines: 3 });
   if (blocked) {
     return (
-      <section aria-labelledby="scenarios-title">
+      <Card aria-labelledby="scenarios-title">
         <h2 id="scenarios-title">{t("scenarios.title")}</h2>
-        <p>{t("scenarios.subtitle")}</p>
         {blocked}
-      </section>
+      </Card>
     );
   }
 
@@ -131,8 +150,8 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
         }}
       />
       <UnsavedChangesPrompt dirty={dirty} />
-      <h2 id="scenarios-title">{t("scenarios.title")}</h2>
-      <p>{t("scenarios.subtitle")}</p>
+      <h2 id="scenarios-title" className="mmi-visually-hidden">{t("scenarios.title")}</h2>
+      <p className="mmi-muted">{t("scenarios.subtitle")}</p>
       {error && <p role="alert" className="mmi-error">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {!editable && <p>{t("scenarios.read_only")}</p>}
@@ -172,9 +191,10 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
         </Card>
       )}
 
+      <Card as="div">
       <h3>{t("scenarios.list")}</h3>
       {list.length === 0 ? <EmptyState title={t("scenarios.list_empty")} hint="" /> : (
-        <DataTable
+        <DataTable id="escenarios"
           ariaLabel={t("scenarios.list")}
           rows={list}
           rowKey={(r) => r.id}
@@ -187,25 +207,31 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
           ]}
         />
       )}
+      </Card>
 
         </div>
         <div className="mmi-split__main">
       {detail && s && (
-        <Card as="article" className="mmi-mt-4" aria-label={detail.name}>
+        <Card as="article" aria-label={detail.name}>
           <h3>{detail.name} — {t(`scenarios.status.${detail.status}`)}</h3>
           <VersionsUsed dataset={detail.input_versions?.dataset} forecastRun={detail.input_versions?.forecast_run} />
           <h4>{t("scenarios.compare")}</h4>
-          <div className="mmi-table-wrapper"><table className="mmi-table">
-            <thead><tr><th>{t("scenarios.col.metric")}</th><th>{t("scenarios.col.baseline")}</th><th>{t("scenarios.col.scenario")}</th></tr></thead>
-            <tbody>
-              <tr><th scope="row">{t("scenarios.metric.total")}</th><td>{formatCurrencyEUR(s.baseline.total)}</td><td>{formatCurrencyEUR(s.scenario.total)}</td></tr>
-              <tr><th scope="row">{t("scenarios.metric.over")}</th><td>{formatCurrencyEUR(s.baseline.over_budget)}</td><td>{formatCurrencyEUR(s.scenario.over_budget)}</td></tr>
-              <tr><th scope="row">{t("scenarios.metric.lines")}</th><td>{s.baseline.lines}</td><td>{s.scenario.lines}</td></tr>
-              {s.scenario.utilisation !== null && (
-                <tr><th scope="row">{t("scenarios.col.utilisation")}</th><td>—</td><td>{formatPercent(s.scenario.utilisation)}</td></tr>
-              )}
-            </tbody>
-          </table></div>
+          <DataTable id="comparacion"
+            ariaLabel={t("scenarios.compare")}
+            hideToolbar
+            rowKey={(r) => r.metric}
+            rows={[
+              { metric: t("scenarios.metric.total"), baseline: formatCurrencyEUR(s.baseline.total), scenario: formatCurrencyEUR(s.scenario.total) },
+              { metric: t("scenarios.metric.over"), baseline: formatCurrencyEUR(s.baseline.over_budget), scenario: formatCurrencyEUR(s.scenario.over_budget) },
+              { metric: t("scenarios.metric.lines"), baseline: formatNumber(s.baseline.lines), scenario: formatNumber(s.scenario.lines) },
+              ...(s.scenario.utilisation === null ? [] : [{ metric: t("scenarios.col.utilisation"), baseline: "—", scenario: formatPercent(s.scenario.utilisation) }]),
+            ]}
+            columns={[
+              { id: "metric", header: t("scenarios.col.metric"), cell: (r) => r.metric },
+              { id: "baseline", header: t("scenarios.col.baseline"), cell: (r) => r.baseline, align: "end" },
+              { id: "scenario", header: t("scenarios.col.scenario"), cell: (r) => r.scenario, align: "end" },
+            ]}
+          />
           <p><strong>{t("scenarios.delta", { value: formatCurrencyEUR(s.delta_total) })}</strong></p>
           {s.infeasible && (
             <div role="alert">
@@ -248,43 +274,14 @@ export const ScenariosScreen: React.FC<Props> = ({ userRoles }) => {
             </ul>
           )}
 
-          <h4>{t("scenarios.groups")}</h4>
-          {groups.length === 0 && <p>{t("scenarios.groups_none")}</p>}
-          {groups.map((r) => (
-            <Card className="mmi-mb-3" key={r.supplier_id} aria-label={t("scenarios.group_title", { name: r.supplier_name ?? supplierName(r.supplier_id) })}>
-              <h5>{r.supplier_name ?? supplierName(r.supplier_id)}</h5>
-              <div className="mmi-table-wrapper">
-                <table className="mmi-table" aria-label={t("scenarios.group_lines", { name: r.supplier_name ?? supplierName(r.supplier_id) })}>
-                  <thead><tr><th>{t("common.sku")}</th><th>{t("scenarios.line.qty")}</th><th>{t("scenarios.line.unit_cost")}</th><th>{t("scenarios.line.total")}</th></tr></thead>
-                  <tbody>
-                    {r.lines.map((ln) => (
-                      <tr key={`${ln.sku}-${ln.qty}`}>
-                        <td>{skuLabel(ln)}{ln.clinical_critical ? ` · ${t("scenarios.line.critical")}` : ""}</td>
-                        <td>{ln.qty}</td>
-                        <td>{formatCurrencyEUR(ln.unit_cost)}</td>
-                        <td>{formatCurrencyEUR(ln.line_total)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <ul>
-                {r.subtotal != null && <li>{t("scenarios.group.subtotal", { value: formatCurrencyEUR(r.subtotal) })}</li>}
-                {r.delivery_charge != null && <li>{r.free_delivery ? t("scenarios.group.shipping_free") : t("scenarios.group.shipping", { value: formatCurrencyEUR(r.delivery_charge) })}</li>}
-                {r.discount != null && Number(r.discount) > 0 && <li>{t("scenarios.group.discount", { value: formatCurrencyEUR(r.discount) })}</li>}
-                <li><strong>{t("scenarios.group.total", { value: formatCurrencyEUR(r.order_total) })}</strong></li>
-                <li>{r.expected_delivery ? t("scenarios.group.delivery", { value: formatDate(r.expected_delivery) }) : t("scenarios.group.delivery_unknown")}</li>
-                <li>{r.budget_utilisation === null ? t("scenarios.group.utilisation_none") : t("scenarios.group.utilisation", { value: formatPercent(r.budget_utilisation) })}</li>
-              </ul>
-            </Card>
-          ))}
+          <ScenarioOrders key={detail.id} detail={detail} supplierName={supplierName} />
 
           <div className="mmi-cluster mmi-cluster--top mmi-mt-3">
-            {editable && detail.status === "ready" && <Button onClick={() => setConfirmingPromote(true)}>{t("scenarios.promote")}</Button>}
+            {editable && detail.status === "ready" && <Button variant="secondary" onClick={() => setConfirmingPromote(true)}>{t("scenarios.promote")}</Button>}
             {canExportScenario(userRoles) && (
               <>
-                <a href={`/api/scenarios/${detail.id}/export?format=csv`}>{t("scenarios.export_csv")}</a>
-                <a href={`/api/scenarios/${detail.id}/export?format=xlsx`}>{t("scenarios.export_xlsx")}</a>
+                <a href={`/api/scenarios/${detail.id}/export?format=csv`} download className="mmi-button mmi-button--secondary">{t("scenarios.export_csv")}</a>
+                <a href={`/api/scenarios/${detail.id}/export?format=xlsx`} download className="mmi-button mmi-button--secondary">{t("scenarios.export_xlsx")}</a>
               </>
             )}
           </div>

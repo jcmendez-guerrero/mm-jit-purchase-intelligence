@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { json } from "./dashboard-mock";
+import { json, pageInfo } from "./dashboard-mock";
 import { signInAs } from "./ui-helpers";
 
 /**
@@ -14,7 +14,7 @@ const result = (over: Record<string, unknown> = {}) => ({
 
 async function mockBacktest(page: Page, opts: { running?: boolean } = {}) {
   const started: unknown[] = [];
-  await page.route("**/api/data-quality/import-errors**", (r) => r.fulfill(json({ items: [] })));
+  await page.route("**/api/data-quality/import-errors**", (r) => r.fulfill(json({ count: 0, items: [], page_info: pageInfo(0) })));
   await page.route(/\/api\/forecast\/products\/EJ-1\/backtest$/, (r) => r.fulfill(json(result())));
   await page.route(/\/api\/forecast\/products\/NOPE\/backtest$/, (r) => r.fulfill(json({ detail: "quality_product_not_found" }, 404)));
   await page.route(/\/api\/forecast\/backtests$/, (r) => {

@@ -47,7 +47,7 @@ a {
 
 /* Form controls */
 select,
-input:not([type="checkbox"], [type="radio"], [type="file"]),
+input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]),
 textarea {
   min-height: var(--mmi-target);
   padding: 0 var(--mmi-space-3);
@@ -70,17 +70,11 @@ textarea:disabled {
   color: var(--mmi-text-note);
 }
 
+select {
+  max-width: 100%;
+}
+
 input[type="checkbox"],
 input[type="radio"] {
   accent-color: var(--mmi-primary);
-}
-
-/* Legacy table wrapper: own scroll region with a sticky header */
-.mmi-table-wrapper {
-  max-height: 70vh;
-  overflow: auto;
-  margin-top: var(--mmi-space-3);
-  border: 1px solid var(--mmi-border);
-  border-radius: var(--mmi-radius-control);
-  background: var(--mmi-surface);
 }

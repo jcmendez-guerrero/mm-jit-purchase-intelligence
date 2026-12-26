@@ -43,12 +43,14 @@ export const DemandSection: React.FC<Props> = ({ roles, exclusions, rules, onCha
       await action();
       setNotice(done);
       if (reload) onChanged();
+      return true;
     } catch (err) {
       setError(errorMessage(err, t("common.error")));
+      return false;
     }
   };
 
-  const add = () => {
+  const add = async () => {
     if (reasonCode === "") {
       const message = t("demand.reason_required");
       fe.flag({ "ex-reason": message });
@@ -61,10 +63,11 @@ export const DemandSection: React.FC<Props> = ({ roles, exclusions, rules, onCha
     }
     fe.clear();
     const sku = skuText.trim();
-    return run(
+    const added = await run(
       () => api.addExclusion({ sku: sku === "" ? null : sku, from_day: from, to_day: to, reason_code: reasonCode, ...(detail.trim() ? { detail: detail.trim() } : {}) }),
       t("demand.added"),
     );
+    if (added) for (const empty of [setSkuText, setFrom, setTo, setReasonCode, setDetail]) empty("");
   };
 
   const ruleId = (r: CensoringRule) => `rule-${r.rule}-${r.scope}-${r.key ?? ""}`;
@@ -82,7 +85,7 @@ export const DemandSection: React.FC<Props> = ({ roles, exclusions, rules, onCha
   };
 
   /** A rule for one segment or one product (by SKU); its own revision starts at 0 unless one is already listed. */
-  const addScopedRule = (base: CensoringRule) => {
+  const addScopedRule = async (base: CensoringRule) => {
     const key = scopedKey.trim();
     if (key === "" || !/^\d+$/.test(scopedValue.trim())) {
       const message = key === "" ? t("demand.rule_key_required") : t("policies.invalid_field", { field: t(`demand.rule.${base.rule}`) });
@@ -91,7 +94,8 @@ export const DemandSection: React.FC<Props> = ({ roles, exclusions, rules, onCha
     }
     fe.clear();
     const existing = rules.find((r) => r.rule === base.rule && r.scope === scopedScope && r.key?.toLowerCase() === key.toLowerCase());
-    return run(() => api.putCensoringRule(base.rule, Number(scopedValue.trim()), existing?.revision ?? 0, { scope: scopedScope, key }), t("demand.rule_saved"));
+    const saved = await run(() => api.putCensoringRule(base.rule, Number(scopedValue.trim()), existing?.revision ?? 0, { scope: scopedScope, key }), t("demand.rule_saved"));
+    if (saved) for (const empty of [setScopedKey, setScopedValue]) empty("");
   };
 
   const loadProducts = async () => {
@@ -111,7 +115,7 @@ export const DemandSection: React.FC<Props> = ({ roles, exclusions, rules, onCha
   const dirty = canEdit && (skuText.trim() !== "" || from !== "" || to !== "" || reasonCode !== "" || detail.trim() !== "" || scopedKey.trim() !== "" || scopedValue.trim() !== "" || rules.some((r) => ruleValue[ruleId(r)] !== undefined && ruleValue[ruleId(r)]!.trim() !== String(r.value)));
 
   return (
-    <div>
+    <>
       <UnsavedChangesPrompt dirty={dirty} />
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
@@ -172,7 +176,7 @@ export const DemandSection: React.FC<Props> = ({ roles, exclusions, rules, onCha
                  value={ruleValue[ruleId(r)] ?? String(r.value)} disabled={!canEdit} inputMode="numeric"
                  hint={t("forecast.range", { min: r.min, max: r.max, default: r.default })} error={fe.errors[ruleId(r)]} onChange={(v) => { setRuleValue({ ...ruleValue, [ruleId(r)]: v }); fe.clear(ruleId(r)); }} />
           {canEdit && (
-            <Button onClick={() => void saveRule(r, String(ruleValue[ruleId(r)] ?? r.value))}>
+            <Button variant="secondary" onClick={() => void saveRule(r, String(ruleValue[ruleId(r)] ?? r.value))}>
               {t("demand.rule_save")}
             </Button>
           )}
@@ -203,7 +207,7 @@ export const DemandSection: React.FC<Props> = ({ roles, exclusions, rules, onCha
             <FormField id="scoped-key" label={t("demand.rule_key_sku")} value={scopedKey} onChange={(v) => { setScopedKey(v); fe.clear("scoped-rule"); }} />
           )}
           <FormField id="scoped-value" label={t("demand.rule_value")} value={scopedValue} onChange={(v) => { setScopedValue(v); fe.clear("scoped-rule"); }} inputMode="numeric" error={fe.errors["scoped-rule"]} />
-          <Button onClick={() => void addScopedRule(rules[0]!)}>{t("demand.rule_scoped_save")}</Button>
+          <Button variant="secondary" onClick={() => void addScopedRule(rules[0]!)}>{t("demand.rule_scoped_save")}</Button>
         </div>
       )}
 
@@ -224,6 +228,6 @@ export const DemandSection: React.FC<Props> = ({ roles, exclusions, rules, onCha
           ))}
         </ul>
       )}
-    </div>
+    </>
   );
 };

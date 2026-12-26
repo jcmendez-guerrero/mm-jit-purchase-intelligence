@@ -11,6 +11,7 @@
 export interface DataQualityReview {
   count: number;
   items: ReviewItem[];
+  page_info?: PageInfo;
 }
 export interface ReviewItem {
   id: number;
@@ -20,4 +21,29 @@ export interface ReviewItem {
   quantity: number;
   created_at: string;
   codes: string[];
+}
+/**
+ * What a paged list returned, after search, filters and clamping (feature 023). No field is derived from an amount hidden from the role.
+ */
+export interface PageInfo {
+  /**
+   * Records that match the search and filters
+   */
+  total: number;
+  /**
+   * Records in the list for this user, before search and filters
+   */
+  total_all: number;
+  page: number;
+  page_size: number;
+  sort: string | null;
+  order: "asc" | "desc" | null;
+  /**
+   * Hash of the ordered keys of every matching record
+   */
+  version: string;
+  /**
+   * The list differs from the version the caller sent
+   */
+  changed: boolean;
 }

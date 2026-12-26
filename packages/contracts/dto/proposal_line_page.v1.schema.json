@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/proposal_line_page.v1",
+  "title": "ProposalLinePage",
+  "description": "GET /proposals/{id}/lines: the lines of proposal_detail.v1, one page at a time, with the line count of each supplier (feature 023).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["page_info", "items", "supplier_counts"],
+  "properties": {
+    "page_info": {
+      "$ref": "page_info.v1.schema.json"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "supplier_id",
+          "qty",
+          "unit_cost_with_recargo",
+          "line_total"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "variant_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Service-to-service only; the gateway removes it"
+          },
+          "product_id": {
+            "type": ["integer", "null"]
+          },
+          "supplier_id": {
+            "type": "string"
+          },
+          "qty": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sku": {
+            "type": ["string", "null"]
+          },
+          "product_name": {
+            "type": ["string", "null"]
+          },
+          "supplier_name": {
+            "type": ["string", "null"]
+          },
+          "unit_cost_with_recargo": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "line_total": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "forecast_or_policy": {},
+          "safety_stock": {},
+          "constraints_applied": {},
+          "risk": {},
+          "confidence": {},
+          "explanation": {},
+          "alternatives_compared": {},
+          "manual_override": {},
+          "topup": {},
+          "special_order_qty": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Units of the line that come from open special orders (feature 022)"
+          }
+        }
+      }
+    },
+    "supplier_counts": {
+      "type": "array",
+      "description": "Lines of each supplier in the whole proposal or scenario, before search and filters",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["supplier_id", "supplier_name", "count"],
+        "properties": {
+          "supplier_id": {
+            "type": "string"
+          },
+          "supplier_name": {
+            "type": ["string", "null"]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

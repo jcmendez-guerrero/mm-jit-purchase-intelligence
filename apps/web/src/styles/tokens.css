@@ -3,7 +3,7 @@
 /*
  * MMI design tokens (design.md §4). The only file that may contain colour literals (tokens-usage test).
  * Brand manual colours: petroleo #016581, azul-medio #2F8198, turquesa #60ABB8, azul-noche #002028, blanco-hielo #F2F8F9.
- * Contrast (computed): petroleo on white 6.6, azul-noche on blanco-hielo 15.8, azul-medio-texto on white 5.1.
+ * Contrast (computed): petroleo on white 6.6, azul-noche on blanco-hielo 15.8, azul-medio-texto on white 5.7.
  * Azul medio is for icons, rules and large text only; turquesa never carries text or meaningful graphics on light surfaces.
  * The dark appearance ("storeroom at night") re-maps the colour roles below; the brand colours themselves never change,
  * and the logo stays on its white plate. Contrast of both themes is checked by tests/unit/ui/theme-contrast.test.ts.
@@ -14,7 +14,7 @@
   /* Brand */
   --mmi-petroleo: #016581;
   --mmi-azul-medio: #2f8198;
-  --mmi-azul-medio-texto: #2a778d;
+  --mmi-azul-medio-texto: #276f84;
   --mmi-turquesa: #60abb8;
   --mmi-azul-noche: #002028;
   --mmi-blanco-hielo: #f2f8f9;
@@ -84,6 +84,7 @@
 
   /* Layout and targets */
   --mmi-rail-width: 16rem;
+  --mmi-rail-collapsed: 4.5rem;
   --mmi-content-max: 90rem;
   --mmi-target: 2.5rem;
   --mmi-target-small: 2rem;
@@ -92,26 +93,26 @@
   --mmi-focus-offset: 2px;
 }
 
-/* Dark appearance: Azul noche as the dark background (brand manual), Turquesa as the accent, status tones lightened. */
+/* Dark appearance follows the dark Stitch screens (feature 023): darker page, Azul noche panels, cyan accent, status tones lightened. */
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --mmi-bg: var(--mmi-azul-noche);
-  --mmi-surface: #012b36;
-  --mmi-surface-sunken: #01333f;
+  --mmi-bg: #00171d;
+  --mmi-surface: var(--mmi-azul-noche);
+  --mmi-surface-sunken: #042630;
   --mmi-text: var(--mmi-blanco-hielo);
   --mmi-text-note: #9cd3dd;
   --mmi-title: var(--mmi-blanco);
-  --mmi-subtitle: var(--mmi-turquesa);
-  --mmi-link: #9cd3dd;
-  --mmi-primary: var(--mmi-turquesa);
-  --mmi-primary-hover: #7cc0cb;
+  --mmi-subtitle: #4cc3e6;
+  --mmi-link: #4cc3e6;
+  --mmi-primary: #4cc3e6;
+  --mmi-primary-hover: #82d6ef;
   --mmi-on-primary: var(--mmi-azul-noche);
-  --mmi-border: #1d4a57;
+  --mmi-border: #113b47;
   --mmi-border-control: #6f9ba7;
-  --mmi-focus: #9cd3dd;
-  --mmi-selected: #0b3f4c;
-  --mmi-hover: #0a3440;
+  --mmi-focus: #82d6ef;
+  --mmi-selected: #073845;
+  --mmi-hover: #042630;
   --mmi-overlay: rgb(0 0 0 / 60%);
 
   --mmi-danger: #ffb4ab;
@@ -120,8 +121,8 @@
   --mmi-warning-bg: #3a2500;
   --mmi-success: #8fe0b6;
   --mmi-success-bg: #0a3320;
-  --mmi-info: #9cd3dd;
-  --mmi-info-bg: #0a3a46;
+  --mmi-info: #4cc3e6;
+  --mmi-info-bg: #053340;
   --mmi-neutral: #cfe6ea;
   --mmi-neutral-bg: #1c3a42;
 

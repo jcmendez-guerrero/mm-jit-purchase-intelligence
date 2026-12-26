@@ -11,6 +11,10 @@
 export interface DashboardSku {
   sku: string;
   name: string | null;
+  /**
+   * Feature 023: local_export is a product loaded from a local file, not collected from the ERP; absent means erp
+   */
+  origin?: "erp" | "local_export";
   stock: {
     /**
      * Units on hand in all warehouses at the latest snapshot; null when there is none
@@ -37,6 +41,10 @@ export interface DashboardSku {
      * Public supplier id of the latest lot cost
      */
     id: string;
+    /**
+     * Feature 023: added by the gateway from the supplier list; absent or null when it is not known
+     */
+    name?: string | null;
   };
   expiry_lots: {
     batch: string;

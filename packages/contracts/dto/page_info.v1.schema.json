@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/page_info.v1",
+  "title": "PageInfo",
+  "description": "What a paged list returned, after search, filters and clamping (feature 023). No field is derived from an amount hidden from the role.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "total",
+    "total_all",
+    "page",
+    "page_size",
+    "sort",
+    "order",
+    "version",
+    "changed"
+  ],
+  "properties": {
+    "total": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Records that match the search and filters"
+    },
+    "total_all": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Records in the list for this user, before search and filters"
+    },
+    "page": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "page_size": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "sort": {
+      "type": ["string", "null"]
+    },
+    "order": {
+      "enum": ["asc", "desc", null]
+    },
+    "version": {
+      "type": "string",
+      "description": "Hash of the ordered keys of every matching record"
+    },
+    "changed": {
+      "type": "boolean",
+      "description": "The list differs from the version the caller sent"
+    }
+  }
+}

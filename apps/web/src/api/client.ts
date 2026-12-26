@@ -33,9 +33,10 @@ export type JsonRecord = Record<string, unknown>;
 export interface CostRecord {
   /** Null, like the costs and the verification time, for an ERP link that has no cost (status `missing_cost`). */
   id: string | null;
-  product_id: number;
   supplier_id: string;
-  sku?: string | null;
+  sku: string | null;
+  product_name: string | null;
+  supplier_name: string | null;
   version: number | null;
   cost_net: string | null;
   cost_with_recargo: string | null;
@@ -58,8 +59,11 @@ export interface CostWriteLot {
 
 export interface CostWriteRecord {
   id: string;
-  product_id: number;
+  sku: string | null;
+  product_name: string | null;
   supplier_id: string;
+  supplier_name: string | null;
+  created_at: string;
   trigger: string;
   proposed_value: string;
   previous_siweb_value: string | null;
@@ -162,21 +166,13 @@ export interface EffectivePolicy {
 
 export const AUDIT_SCOPES = ["policy", "budget", "safety_stock", "demand", "forecast", "access"] as const;
 
-export interface PolicyAuditQuery {
-  scope?: string;
-  outcome?: string;
-  from?: string;
-  to?: string;
-  page?: number;
-}
-
 export interface PolicyAuditPage {
   items: PolicyAuditItem[];
   unavailable: string[];
   truncated: string[];
-  total: number;
-  page: number;
-  page_size: number;
+  page_info: PageInfo;
+  /** The last page that can be opened: each source gives a limited number of entries. */
+  reachable: number;
 }
 
 export interface PolicyAuditItem {
@@ -472,7 +468,6 @@ export interface QueueItem {
 }
 export interface AuditRow { id: number; ts: string; actor: string; action: string; entity: string; entity_id: string; outcome: "allowed" | "refused"; reason_code: string | null }
 export interface AuditQuery { actor?: string; action?: string; outcome?: "allowed" | "refused" | ""; from?: string; to?: string }
-export interface AuditPage { items: AuditRow[]; next_cursor: string | null }
 export interface AuditVerify { ok: boolean; checked: number; first_broken_id: number | null }
 export interface OpsSummary {
   backup: StatusCard<{ last_success_at: string | null; last_restore_drill_at: string | null; captured_at: string; stale_snapshot: boolean; old: boolean }>;
@@ -493,6 +488,17 @@ export interface ScenarioSummary {
   notes: string[];
 }
 
+export interface ScenarioLine {
+  sku: string | null;
+  name?: string | null;
+  supplier_id?: string;
+  supplier_name?: string | null;
+  qty: number;
+  unit_cost: string;
+  line_total: string;
+  clinical_critical: boolean;
+}
+
 export interface ScenarioDetail {
   id: string;
   name: string;
@@ -505,7 +511,7 @@ export interface ScenarioDetail {
   summary: ScenarioSummary | null;
   results: Array<{ supplier_id: string; supplier_name: string | null; order_total: string; subtotal?: string | null; delivery_charge?: string | null; discount?: string | null; free_delivery?: boolean | null;
     expected_delivery: string | null; budget_utilisation: string | null;
-    lines: Array<{ sku: string | null; name?: string | null; qty: number; unit_cost: string; line_total: string; clinical_critical: boolean }> }>;
+    lines: ScenarioLine[] }>;
   sensitivity: Array<{ constraint_key: string; delta: string; cost_impact: string }>;
 }
 
@@ -673,6 +679,7 @@ export interface SupplierReviewItem {
   id: string;
   kind: string;
   supplier_id: string | null;
+  supplier_name: string | null;
   detail: string;
   status: string;
   created_at: string;
@@ -839,8 +846,8 @@ export interface PortfolioSummary {
 export interface PortfolioList {
   bucket: string;
   key: string;
-  total: number;
   skus: string[];
+  page_info: PageInfo;
 }
 
 export interface PortfolioFilters {
@@ -856,6 +863,32 @@ export interface BacktestJob {
   products: number;
 }
 
+/** page_info.v1 (feature 023): what a paged list returned, after search, filters and clamping. */
+export interface PageInfo {
+  total: number;
+  total_all: number;
+  page: number;
+  page_size: number;
+  sort: string | null;
+  order: "asc" | "desc" | null;
+  version: string;
+  changed: boolean;
+}
+export interface PageRequest {
+  page: number;
+  page_size: number;
+  [name: string]: string | number | boolean | undefined;
+}
+export interface PageOf<T> {
+  page_info: PageInfo;
+  items: T[];
+}
+
+/** proposal_line_page.v1 and scenario_line_page.v1: also how many lines each supplier has, whatever the search and filters. */
+export interface LinePage<T> extends PageOf<T> {
+  supplier_counts: Array<{ supplier_id: string; supplier_name: string | null; count: number }>;
+}
+
 export interface RiskItem {
   sku: string;
   risk_type: "stockout" | "expiry" | "data_quality";
@@ -863,6 +896,13 @@ export interface RiskItem {
   params?: JsonRecord;
 }
 
+/** risk_page.v1: an alert with what the list orders and shows. */
+export interface RiskPageItem extends RiskItem {
+  name: string | null;
+  severity: "out_of_stock" | "imminent" | "below_reorder_point" | "expired" | "near" | null;
+  available: number | null;
+  expiry_date: string | null;
+}
 
 export interface DashCard<T> {
   ok: boolean;
@@ -892,7 +932,7 @@ export interface DashTrend {
   to: string;
   series: Array<{ day: string; actual: number; censored_rows: number; kind: string }>;
   estimated: Array<{ day: string; mean: string; upper: string; kind: string }>;
-  estimated_basis?: { variants: number; seed_assisted: number; reason: "no_forecast" | "company_wide_only" | null; upper_level: string };
+  estimated_basis?: { variants: number; seed_assisted: number; reason: "no_forecast" | "company_wide_only" | "range_in_past" | null; upper_level: string };
 }
 
 export type IndicatorKey = "stock_value" | "coverage_days" | "demand" | "forecast" | "stockout_risk" | "expiry_exposure" | "capital_tied_up" | "purchasing_budget" | "wape" | "bias";
@@ -933,7 +973,6 @@ export interface DashOverview {
   summary: DashCard<DashSummary>;
   trend: DashCard<DashTrend>;
   abc_xyz: DashCard<{ cells: Array<{ abc: string; xyz: string; variant_count: number; value?: string }> }>;
-  risks: DashCard<RiskItem[]>;
   options: DashCard<{ warehouses: Array<{ id: number; name: string }>; categories: Array<{ id: string; kind: string }>; families?: Array<{ id: string }>; family_available: boolean }>;
   accuracy: DashCard<{ run_id: string | null; window_days: number; metrics: Record<string, Record<string, string>> }>;
   spend: DashCard<{ proposal_id: string | null; week: string | null; status: string | null; total: string; by_supplier: Array<{ supplier_id: string; supplier_name: string | null; total: string }>; budget: string | null; over_budget: boolean }>;
@@ -1003,16 +1042,23 @@ export interface DashboardFreshness {
 export interface DashboardSku {
   sku: string;
   name: string | null;
+  origin?: "erp" | "local_export";
   stock: { on_hand: number | null };
   coverage: { days: string; basis: string } | null;
   demand: { units: number; days: number };
   forecast: { daily_mean: string; days: number } | null;
-  supplier: { id: string } | null;
+  supplier: { id: string; name?: string | null } | null;
   expiry_lots: Array<{ batch: string; quantity: number; expiry_date: string | null; band: "expired" | "d0_30" | "d31_60" | "later" | "none" }>;
   states: string[];
   cost?: { value: string | null; estimated: boolean; unit_cost: string | null };
   /** Feature 022: the ERP marks the variant as unlimited stock; stock and coverage are then null. */
   is_infinite_stock?: boolean;
+}
+
+/** product_search.v1: at most 20 products by SKU or part of the name. */
+export interface ProductSearch {
+  total: number;
+  products: Array<{ sku: string; name: string | null; origin: "erp" | "local_export" }>;
 }
 
 export interface DrillResponse {
@@ -1041,6 +1087,8 @@ export interface VariantDetail {
     pack_size: number;
     uom: string;
     is_infinite_stock?: boolean;
+    /** local_export: loaded from a local file, not collected from the ERP; absent means erp. */
+    origin?: "erp" | "local_export";
     product: { status?: string };
   };
   stock?: {
@@ -1151,8 +1199,11 @@ export interface ProposalSummary {
 
 export interface Proposal extends Omit<ProposalSummary, "updated_at"> {
   last_edited_by: string | null;
+  /** Empty when the proposal is asked for without its lines. */
   lines: ProposalLine[];
   supplier_groups: SupplierGroup[];
+  /** The whole proposal, added up by the service. */
+  total_cost?: string;
   terms_version_ids: Record<string, unknown> | null;
   policy_version_ids?: Record<string, unknown> | null;
   dataset_version_id?: string | null;
@@ -1230,10 +1281,9 @@ export function onForbidden(listener: (() => void) | null): void {
   forbiddenListener = listener;
 }
 
-export function auditParams(q: AuditQuery, cursor?: string): string {
+function auditParams(q: AuditQuery): string {
   const p = new URLSearchParams();
-  for (const [k, v] of Object.entries(q)) if (v) p.set(k, k === "from" || k === "to" ? new Date(v).toISOString() : v);
-  if (cursor) p.set("cursor", cursor);
+  for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);      // a plain date is a whole day of the shop, as in the table
   return p.toString();
 }
 
@@ -1280,6 +1330,13 @@ export class ApiClient {
     return response.json();
   }
 
+  /** Any paged read of contracts/paged-lists-api.md: the path of the list and its query. */
+  async getPage<A extends { page_info: PageInfo }>(path: string, query: PageRequest & Record<string, string | number | boolean | undefined>): Promise<A> {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== "") q.set(k, String(v));
+    return this.request<A>(`${path}?${q.toString()}`);
+  }
+
   async getMe(): Promise<UserSession> {
     const data = await this.request<UserSession>("/me");
     if (data.csrf_token) {
@@ -1308,25 +1365,6 @@ export class ApiClient {
 
   async getForecastBasis(sku: string): Promise<ForecastBasis> {
     return this.request(`/dashboard/skus/${encodeURIComponent(sku)}/forecast-basis`);
-  }
-
-  async getDrilldown(r: DrillRequest): Promise<DrillResponse> {
-    const q = new URLSearchParams({ kind: r.kind });
-    if (r.abc) q.set("abc", r.abc);
-    if (r.xyz) q.set("xyz", r.xyz);
-    if (r.day) q.set("day", r.day);
-    if (r.warehouse_id !== undefined) q.set("warehouse_id", String(r.warehouse_id));
-    if (r.category) q.set("category", r.category);
-    if (r.family) q.set("family", r.family);
-    if (r.supplier_id) q.set("supplier_id", r.supplier_id);
-    if (r.limit !== undefined) q.set("limit", String(r.limit));
-    if (r.offset) q.set("offset", String(r.offset));
-    if (r.sort) q.set("sort", r.sort);
-    if (r.sort && r.order) q.set("order", r.order);
-    if (r.band) q.set("band", r.band);
-    if (r.date_from) q.set("date_from", r.date_from);
-    if (r.date_to) q.set("date_to", r.date_to);
-    return this.request<DrillResponse>(`/dashboard/drilldown?${q.toString()}`);
   }
 
   async getDashboardCharts(f: DashFilters, keys: ChartSeries["key"][] = []): Promise<{ charts: ChartSeries[] }> {
@@ -1371,8 +1409,17 @@ export class ApiClient {
     return this.request<DashboardSku>(`/dashboard/skus/${encodeURIComponent(sku)}`);
   }
 
+  async searchProducts(q: string): Promise<ProductSearch> {
+    return this.request<ProductSearch>(`/products/search?q=${encodeURIComponent(q)}`);
+  }
+
+  async getSkuDemand(sku: string, from: string): Promise<DashTrend> {
+    return this.request<DashTrend>(`/dashboard/skus/${encodeURIComponent(sku)}/demand?date_from=${from}`);
+  }
+
+  /** Without the alert list: the Panel reads it in pages. */
   async getDashboardOverview(f: DashFilters = {}): Promise<DashOverview> {
-    const q = new URLSearchParams();
+    const q = new URLSearchParams({ risks: "none" });
     if (f.warehouse_id !== undefined) q.set("warehouse_id", String(f.warehouse_id));
     if (f.category) q.set("category", f.category);
     if (f.family) q.set("family", f.family);
@@ -1380,25 +1427,11 @@ export class ApiClient {
     if (f.supplier_id) q.set("supplier_id", f.supplier_id);
     if (f.date_from) q.set("date_from", f.date_from);
     if (f.date_to) q.set("date_to", f.date_to);
-    const qs = q.toString();
-    return this.request<DashOverview>(`/dashboard/overview${qs ? `?${qs}` : ""}`);
-  }
-
-  async getRisks(warehouseId?: number): Promise<RiskItem[]> {
-    const query = warehouseId !== undefined ? `?warehouse_id=${warehouseId}` : "";
-    return this.request<RiskItem[]>(`/dashboard/risk${query}`);
+    return this.request<DashOverview>(`/dashboard/overview?${q.toString()}`);
   }
 
   async getVariant(sku: string): Promise<VariantDetail> {
     return this.request<VariantDetail>(`/inventory/skus/${encodeURIComponent(sku)}`);
-  }
-
-  async getImportErrors(): Promise<{ count: number; items: ImportErrorItem[] }> {
-    return this.request<{ count: number; items: ImportErrorItem[] }>("/data-quality/import-errors");
-  }
-
-  async getSyncIssues(limit = 50, offset = 0): Promise<{ total: number; items: SyncIssueItem[] }> {
-    return this.request<{ total: number; items: SyncIssueItem[] }>(`/data-quality/sync-issues?limit=${limit}&offset=${offset}`);
   }
 
   async resolveImportError(id: number, decision: "release" | "ignore"): Promise<void> {
@@ -1411,11 +1444,6 @@ export class ApiClient {
   async getPortfolio(filters: PortfolioFilters = {}): Promise<PortfolioSummary> {
     const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString();
     return this.request<PortfolioSummary>(`/quality/portfolio${q ? `?${q}` : ""}`);
-  }
-
-  async getPortfolioProducts(bucket: string, key: string, filters: PortfolioFilters = {}, offset = 0, limit = 50): Promise<PortfolioList> {
-    const q = new URLSearchParams({ bucket, key, limit: String(limit), offset: String(offset), ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) }).toString();
-    return this.request<PortfolioList>(`/quality/portfolio/products?${q}`);
   }
 
   async startBacktest(scope: "catalogue" | "product", sku?: string): Promise<BacktestJob> {
@@ -1451,14 +1479,6 @@ export class ApiClient {
     return this.request<SupplierSummary[]>("/suppliers");
   }
 
-  async getCosts(): Promise<CostRecord[]> {
-    return this.request<CostRecord[]>("/costs");
-  }
-
-  async getCostWrites(): Promise<CostWriteRecord[]> {
-    return this.request<CostWriteRecord[]>("/cost-writes");
-  }
-
   async approveCostWrite(writeId: string): Promise<JsonRecord> {
     return this.request<JsonRecord>(`/cost-writes/${writeId}/approve`, { method: "POST" });
   }
@@ -1489,13 +1509,14 @@ export class ApiClient {
     return this.request<ProposalSummary[]>("/proposals");
   }
 
-  async getProposal(id: string): Promise<Proposal> {
-    return this.request<Proposal>(`/proposals/${id}`);
+  /** Without the lines unless asked for: the screen reads them in pages. */
+  async getProposal(id: string, lines: "none" | "all" = "none"): Promise<Proposal> {
+    return this.request<Proposal>(`/proposals/${id}${lines === "none" ? "?lines=none" : ""}`);
   }
 
   /** Every change carries the version the user was looking at, so a stale view is refused instead of overwritten. */
   async editProposalLine(proposalId: string, lineId: string, qty: number, version: number): Promise<Proposal> {
-    return this.request<Proposal>(`/proposals/${proposalId}/lines/${lineId}`, {
+    return this.request<Proposal>(`/proposals/${proposalId}/lines/${lineId}?lines=none`, {
       method: "PUT",
       body: JSON.stringify({ qty }),
       headers: { "If-Match": `"${version}"` },
@@ -1515,8 +1536,9 @@ export class ApiClient {
     return this.request<JsonRecord>(`/proposals/${encodeURIComponent(proposalId)}/orders/${encodeURIComponent(supplierId)}/confirm`, { method: "POST", body: JSON.stringify({ lines }) });
   }
 
-  async getPolicyConsole(): Promise<PolicyConsole> {
-    return this.request<PolicyConsole>("/policy-console");
+  /** One section of the console: the others are not asked for. */
+  async getPolicyConsole<S extends keyof PolicyConsole>(section: S): Promise<Pick<PolicyConsole, S>> {
+    return this.request<Pick<PolicyConsole, S>>(`/policy-console?section=${section}`);
   }
 
   async getPolicy(scope: string, key: string): Promise<PolicyDetail> {
@@ -1550,15 +1572,6 @@ export class ApiClient {
 
   async getEffectivePolicy(sku: string): Promise<EffectivePolicy> {
     return this.request<EffectivePolicy>(`/products/${encodeURIComponent(sku)}/effective-policy`);
-  }
-
-  async getPolicyAudit(q: PolicyAuditQuery = {}): Promise<PolicyAuditPage> {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries({ scope: q.scope, outcome: q.outcome, from: q.from, to: q.to, page: q.page && q.page > 1 ? String(q.page) : undefined })) {
-      if (value) params.set(key, value);
-    }
-    const qs = params.toString();
-    return this.request<PolicyAuditPage>(`/policy-audit${qs ? `?${qs}` : ""}`);
   }
 
   async getStocking(sku: string): Promise<StockingSetting> {
@@ -1636,13 +1649,6 @@ export class ApiClient {
     return this.request<{ datasets: SeedDataset[] }>("/imports");
   }
 
-  async getSuppliersFiltered(filter: { status?: string; classification?: string; q?: string }): Promise<SupplierSummary[]> {
-    const params = new URLSearchParams();
-    for (const [k, v] of Object.entries(filter)) if (v) params.set(k, v);
-    const qs = params.toString();
-    return this.request<SupplierSummary[]>(`/suppliers${qs ? `?${qs}` : ""}`);
-  }
-
   async createSupplier(body: SupplierInputDoc, confirmDuplicate = false): Promise<SupplierSummary> {
     return this.request<SupplierSummary>(`/suppliers${confirmDuplicate ? "?confirm_duplicate=true" : ""}`, { method: "POST", body: JSON.stringify(body) });
   }
@@ -1661,10 +1667,6 @@ export class ApiClient {
 
   async reactivateSupplier(id: string): Promise<SupplierSummary> {
     return this.request<SupplierSummary>(`/suppliers/${encodeURIComponent(id)}/reactivate`, { method: "POST" });
-  }
-
-  async getSupplierLinks(id: string): Promise<SupplierLinkRow[]> {
-    return this.request<SupplierLinkRow[]>(`/suppliers/${encodeURIComponent(id)}/links`);
   }
 
   async putSupplierLink(id: string, sku: string, body: LinkInputDoc): Promise<{ cost: string; erp_link: string; write_case: string | null; warnings: string[] }> {
@@ -1687,10 +1689,6 @@ export class ApiClient {
     const form = new FormData();
     form.append("file", file);
     return this.request<BulkFileResult>("/links/bulk/file", { method: "POST", body: form });
-  }
-
-  async getSupplierReviewItems(): Promise<SupplierReviewItem[]> {
-    return this.request<SupplierReviewItem[]>("/suppliers/review-items");
   }
 
   async resolveSupplierReviewItem(id: string, decision: "merge_into" | "keep_both" | "ignore", mergeInto?: string): Promise<void> {
@@ -1724,14 +1722,6 @@ export class ApiClient {
     return this.request<LocalLoadResult[]>("/local-load/runs");
   }
 
-  async getLocalLoadReview(): Promise<LocalLoadReviewItem[]> {
-    return this.request<LocalLoadReviewItem[]>("/local-load/review");
-  }
-
-  async getLocalLoadDifferences(): Promise<LocalLoadDifference[]> {
-    return this.request<LocalLoadDifference[]>("/local-load/differences");
-  }
-
   async decideLocalLoadDifference(id: string, decision: "accept" | "ignore"): Promise<void> {
     await this.request<unknown>(`/local-load/differences/${encodeURIComponent(id)}/${decision}`, { method: "POST" });
   }
@@ -1760,10 +1750,6 @@ export class ApiClient {
     return this.request<{ jobs: SeedJob[]; background_over_rows: number }>("/imports/jobs");
   }
 
-  async getSeedQuarantine(id: string): Promise<{ rows: SeedQuarantineRow[] }> {
-    return this.request<{ rows: SeedQuarantineRow[] }>(`/imports/${id}/quarantine`);
-  }
-
   async dryRunSeed(id: string): Promise<SeedDryRun> {
     return this.request<SeedDryRun>(`/imports/${id}/dry-run`, { method: "POST", body: JSON.stringify({}) });
   }
@@ -1790,11 +1776,6 @@ export class ApiClient {
 
   async getOrderProductStock(sku: string): Promise<{ sku: string; stock: StockFigure | null }> {
     return this.request(`/special-orders/products/stock?${new URLSearchParams({ sku })}`);
-  }
-
-  async getSpecialOrders(filters: { state?: string; q?: string; page?: number } = {}): Promise<{ orders: SpecialOrderSummary[]; total: number; page: number }> {
-    const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString();
-    return this.request(`/special-orders${q ? `?${q}` : ""}`);
   }
 
   async getSpecialOrder(id: string): Promise<SpecialOrder> {
@@ -1851,8 +1832,9 @@ export class ApiClient {
     return this.request<{ scenarios: ScenarioListItem[] }>("/scenarios");
   }
 
+  /** Without the lines: the screen reads them in pages. */
   async getScenario(id: string): Promise<ScenarioDetail> {
-    return this.request<ScenarioDetail>(`/scenarios/${id}`);
+    return this.request<ScenarioDetail>(`/scenarios/${id}?lines=none`);
   }
 
   async promoteScenario(id: string): Promise<{ proposal_id: string; week: string; superseded: string[] }> {
@@ -1921,10 +1903,6 @@ export class ApiClient {
 
   async saveOpsSettings(values: Partial<OpsThresholds>): Promise<OpsThresholds> {
     return this.request<OpsThresholds>("/admin/ops/settings", { method: "PUT", body: JSON.stringify(values) });
-  }
-
-  async getAudit(q: AuditQuery, cursor?: string): Promise<AuditPage> {
-    return this.request<AuditPage>(`/admin/audit?${auditParams(q, cursor)}`);
   }
 
   async verifyAudit(): Promise<AuditVerify> {

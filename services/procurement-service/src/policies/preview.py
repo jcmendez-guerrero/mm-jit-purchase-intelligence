@@ -38,5 +38,5 @@ def preview_policy(conn: Connection, provider: InputsProvider, scope: str, key: 
         sp.rollback()
     ids = sorted(set(before_lines) | set(after_lines))
     changed = [{"variant_id": v, "qty_before": before_lines.get(v, 0), "qty_after": after_lines.get(v, 0)} for v in ids if before_lines.get(v, 0) != after_lines.get(v, 0)]
-    return {"as_of": day.isoformat(), "affected_count": len(changed), "affected": changed[:200], "spend_before": str(before_total), "spend_after": str(after_total),
+    return {"as_of": day.isoformat(), "affected_count": len(changed), "affected": changed, "spend_before": str(before_total), "spend_after": str(after_total),
             "spend_delta": str(after_total - before_total), "saved": False, "forecast_run_id": run_id}          # the last finished forecast run: a run in progress never changes a preview

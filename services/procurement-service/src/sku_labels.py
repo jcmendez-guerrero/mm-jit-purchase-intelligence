@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from db.tables import product_refs
 from sqlalchemy import select
-from sqlalchemy.engine import Connection
+from sqlalchemy.engine import Connection, Row
 
 
 def _ids(value: Any, found: set[int]) -> None:
@@ -42,3 +43,18 @@ def with_skus(conn: Connection, payload: Any) -> Any:
         return payload
     rows = conn.execute(select(product_refs.c.variant_id, product_refs.c.sku).where(product_refs.c.variant_id.in_(sorted(found)))).all()
     return _apply(payload, {int(r.variant_id): (None if r.sku is None else str(r.sku).strip()) for r in rows})
+
+
+def refs_by_product(conn: Connection, product_ids: Iterable[int]) -> dict[int, list[Row[Any]]]:
+    """The variants of each product, lowest variant id first: the first one gives the SKU and name of a row that only knows its product. One query."""
+    out: dict[int, list[Row[Any]]] = {}
+    ids = sorted(set(product_ids))
+    if ids:
+        for r in conn.execute(select(product_refs).where(product_refs.c.product_id.in_(ids)).order_by(product_refs.c.product_id, product_refs.c.variant_id)).all():
+            out.setdefault(int(r.product_id), []).append(r)
+    return out
+
+
+def shown(value: Any) -> str | None:
+    """A SKU or name as people see it: trimmed, and None when empty."""
+    return None if value is None else str(value).strip() or None

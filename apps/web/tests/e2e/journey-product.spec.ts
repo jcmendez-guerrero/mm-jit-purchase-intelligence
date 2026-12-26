@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { json, overview } from "./dashboard-mock";
-import { signInAs } from "./ui-helpers";
+import { mockProposal, signInAs } from "./ui-helpers";
 
 /**
  * Feature 012, user story 2: dashboard signal -> product detail by SKU -> proposal lines of that product -> back to the
@@ -23,7 +23,7 @@ async function mock(page: Page, variant: Record<string, unknown>) {
   await page.route("**/api/dashboard/skus/SYN-100/forecast-basis", (r) => r.fulfill(json({ detail: "no_forecast_run" }, 404)));
   const summary = { id: "prop-1", week: "2026-W45", status: "draft", version: 3, created_by: "buyer-1", updated_at: "2026-11-04T10:00:00Z" };
   await page.route("**/api/proposals", (r) => r.fulfill(json([summary])));
-  await page.route("**/api/proposals/prop-1", (r) => r.fulfill(json({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [line("l-1", "SYN-100", "Variante sintética"), line("l-2", "SYN-200", "Otro producto")] })));
+  await mockProposal(page, () => ({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [line("l-1", "SYN-100", "Variante sintética"), line("l-2", "SYN-200", "Otro producto")] }));
 }
 
 const variant = (over: Record<string, unknown> = {}) => ({

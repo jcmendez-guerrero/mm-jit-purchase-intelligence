@@ -93,9 +93,10 @@ def process_queued(engine: Engine, store: BlobStore, known_variants: Collection[
     return {"processed": len(ids), "done": done, "failed": failed}
 
 
-def list_jobs(conn: Connection, limit: int = 50) -> list[dict[str, Any]]:
+def list_jobs(conn: Connection) -> list[dict[str, Any]]:
+    """Every job, newest first: they are started by hand, so there are few."""
     rows = conn.execute(select(import_jobs, seed_datasets.c.version, seed_datasets.c.name, seed_datasets.c.row_count).join(seed_datasets, seed_datasets.c.id == import_jobs.c.dataset_id)
-                        .order_by(import_jobs.c.queued_at.desc().nullslast(), import_jobs.c.started_at.desc().nullslast()).limit(min(limit, 200))).all()
+                        .order_by(import_jobs.c.queued_at.desc().nullslast(), import_jobs.c.started_at.desc().nullslast())).all()
     def iso(d: datetime | None) -> str | None:
         return None if d is None else d.isoformat()
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AlertsListing, api, ApiError, OpsSummary, OpsThresholds } from "../../src/api/client";
 import { AlertsPanel } from "../../src/features/admin/AlertsPanel";
@@ -7,6 +8,9 @@ import { AuditScreen } from "../../src/features/admin/AuditScreen";
 import { OpsCards } from "../../src/features/admin/OpsCards";
 import { QueuePanel } from "../../src/features/admin/QueuePanel";
 import i18n from "../../src/i18n";
+import { mockPages, pageInfo, renderAt } from "./paged";
+
+const Address = () => <p data-testid="address">{useLocation().pathname + useLocation().search}</p>;
 
 afterEach(() => {
   cleanup();
@@ -101,30 +105,65 @@ describe("AlertsPanel (Spanish)", () => {
 });
 
 describe("AuditScreen (Spanish)", () => {
-  const page = { items: [
+  const rows = [
     { id: 3, ts: "2026-11-10T09:00:00Z", actor: "buyer-1", action: "access.refused", entity: "access", entity_id: "PUT /x", outcome: "refused" as const, reason_code: "forbidden_missing_role" },
     { id: 2, ts: "2026-11-10T08:00:00Z", actor: "admin-1", action: "roles.changed", entity: "user_roles", entity_id: "buyer-3", outcome: "allowed" as const, reason_code: null },
-  ], next_cursor: "2" };
+  ];
   it("filters, pages, verifies and reports a broken chain in Spanish", async () => {
-    const get = vi.spyOn(api, "getAudit").mockResolvedValue(page);
+    const get = mockPages({ "/admin/audit": (q) => ({ items: rows, next_cursor: null, page_info: pageInfo(q, 60) }) });
     vi.spyOn(api, "verifyAudit").mockResolvedValue({ ok: false, checked: 5, first_broken_id: 2 });
-    render(<AuditScreen />);
-    expect(await screen.findByText("roles.changed")).toBeTruthy();
+    renderAt(<AuditScreen />);
+    expect(await screen.findByText("Roles cambiados")).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Resultado/), { target: { value: "refused" } });
-    fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
-    await waitFor(() => expect(get).toHaveBeenLastCalledWith({ outcome: "refused" }, undefined));
-    fireEvent.click(screen.getByRole("button", { name: "Cargar más" }));
-    await waitFor(() => expect(get).toHaveBeenLastCalledWith({ outcome: "refused" }, "2"));
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith("/admin/audit", { page: 1, page_size: 50, outcome: "refused" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Siguiente" }));
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith("/admin/audit", { page: 2, page_size: 50, version: "v1", outcome: "refused" }));
     fireEvent.click(screen.getByRole("button", { name: "Verificar integridad" }));
     expect((await screen.findByRole("alert")).textContent).toContain("La cadena está rota en la entrada 2");
   });
-  it("downloads the export", async () => {
-    vi.spyOn(api, "getAudit").mockResolvedValue({ items: [], next_cursor: null });
+  it("asks for the person once the name is complete, keeps it out of the address and exports with it", async () => {
+    const get = mockPages({ "/admin/audit": (q) => ({ items: rows, next_cursor: null, page_info: pageInfo(q, 2) }) });
     const exp = vi.spyOn(api, "exportAudit").mockResolvedValue({ blob: new Blob(["x"]), truncated: true });
     (URL as unknown as { createObjectURL: () => string }).createObjectURL = () => "blob:x";
     (URL as unknown as { revokeObjectURL: () => void }).revokeObjectURL = () => undefined;
-    render(<AuditScreen />);
+    render(<MemoryRouter><AuditScreen /><Address /></MemoryRouter>);
+    const person = await screen.findByLabelText(/Persona/);
+    fireEvent.change(person, { target: { value: "buyer-1" } });
+    expect(get).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(person, { key: "Enter" });
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith("/admin/audit", { page: 1, page_size: 50, actor: "buyer-1" }));
+    expect(screen.getByTestId("address").textContent).toBe("/");
     fireEvent.click(await screen.findByRole("button", { name: "Exportar CSV" }));
-    await waitFor(() => expect(exp).toHaveBeenCalled());
+    await waitFor(() => expect(exp).toHaveBeenCalledWith(expect.objectContaining({ actor: "buyer-1" })));
+  });
+});
+
+describe("tab panels that fail to load (T097)", () => {
+  it.each([
+    ["getOpsSummary", <OpsCards key="a" />], ["getQueue", <QueuePanel key="b" />], ["getAlerts", <AlertsPanel key="c" />],
+  ] as const)("%s: offers a retry", async (method, ui) => {
+    vi.spyOn(api, "getOpsSettings").mockResolvedValue(thresholds);
+    const get = vi.spyOn(api, method).mockRejectedValue(new Error("down"));
+    render(ui);
+    fireEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps the thresholds being typed when an alert is acknowledged (T093)", async () => {
+    const alert = { id: 1, condition_key: "backup_old", subject: "backup", severity: "warning", state: "open", opened_at: "2026-11-10T08:00:00Z", last_seen_at: "2026-11-10T08:00:00Z", acknowledged_by: null, acknowledged_at: null, reason_code: "backup_old" } as const;
+    const get = vi.spyOn(api, "getAlerts").mockResolvedValue({ delivery_configured: true, items: [alert] });
+    vi.spyOn(api, "getOpsSettings").mockResolvedValue(thresholds);
+    vi.spyOn(api, "acknowledgeAlert").mockResolvedValue(alert);
+    render(<AlertsPanel />);
+    fireEvent.change(await screen.findByLabelText(/Aviso de presupuesto/), { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("button", { name: /Reconocer/ }));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect((screen.getByLabelText(/Aviso de presupuesto/) as HTMLInputElement).value).toBe("70");
+  });
+
+  it("exports the same plain days as the table asks for (T107)", async () => {
+    const send = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("x"));
+    await api.exportAudit({ from: "2026-11-01", to: "2026-11-09" });
+    expect(String(send.mock.calls[0]![0])).toMatch(/from=2026-11-01&to=2026-11-09$/);
   });
 });

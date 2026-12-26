@@ -8,6 +8,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import page_info_v1_schema
+
 
 class Kind(StrEnum):
     inventory_value = 'inventory_value'
@@ -42,3 +44,4 @@ class DashboardDrilldown(BaseModel):
     offset: Annotated[int, Field(ge=0)]
     sum: Annotated[str | None, Field(pattern='^-?\\d+(\\.\\d+)?$')]
     rows: list[Row]
+    page_info: page_info_v1_schema.PageInfo | None = None

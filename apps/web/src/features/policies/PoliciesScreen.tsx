@@ -1,12 +1,13 @@
-import React, { useState } from "react";
+import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { api } from "../../api/client";
+import { api, type PolicyConsole } from "../../api/client";
+import { RouteTabs } from "../../app/RouteTabs";
 import { DemandSection } from "./DemandSection";
 import { ForecastSection } from "./ForecastSection";
 import { PolicyAudit } from "./PolicyAudit";
 import { PurchasingSection } from "./PurchasingSection";
 import { SafetyStockSection } from "./SafetyStockSection";
-import { Button } from "../../ui/Button";
+import { ErrorState } from "../../ui/ErrorState";
 import { renderScreenState } from "../../ui/ScreenState";
 import { useScreenLoad } from "../../ui/useScreenLoad";
 import { Card } from "../../ui/Card";
@@ -15,59 +16,49 @@ interface Props {
   userRoles: string[];
 }
 
-type Tab = "purchasing" | "safety" | "demand" | "forecast" | "audit";
-const TABS: Tab[] = ["purchasing", "safety", "demand", "forecast", "audit"];
-const loadConsole = () => api.getPolicyConsole();
+interface SectionProps<S extends keyof PolicyConsole> {
+  section: S;
+  children: (data: NonNullable<PolicyConsole[S]["data"]>, reload: () => void) => React.ReactNode;
+}
+
+/** One tab's own data: it loads, fails and is retried without touching the other tabs. */
+function ConsoleSection<S extends keyof PolicyConsole>({ section, children }: SectionProps<S>) {
+  const { t } = useTranslation();
+  const screen = useScreenLoad(useCallback(() => api.getPolicyConsole(section), [section]));
+  const reload = () => void screen.retry();
+  const state = renderScreenState(screen, { skeletonLines: 4 });
+  if (state) return <>{state}</>;
+  const answer: PolicyConsole[S] | undefined = screen.data?.[section];
+  if (!answer?.ok || !answer.data) return <ErrorState hint={t("policies.section_unavailable")} onRetry={reload} />;
+  return <>{children(answer.data as NonNullable<PolicyConsole[S]["data"]>, reload)}</>;
+}
 
 export const PoliciesScreen: React.FC<Props> = ({ userRoles }) => {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<Tab>("purchasing");
-  const screen = useScreenLoad(loadConsole);
-  const data = screen.data;
-  const load = screen.retry;
-
-  const unavailable = <p role="alert">{t("policies.section_unavailable")}</p>;
-
   return (
     <section aria-labelledby="policies-title">
-      <Card as="div">
-        <h2 id="policies-title">{t("policies.title")}</h2>
-        <p className="mmi-muted">{t("policies.subtitle")}</p>
-        {renderScreenState(screen, { skeletonLines: 4 }) ?? (data && (
-        <div className="mmi-split mmi-split--nav">
-        <div className="mmi-split__aside">
-        <div role="tablist" aria-label={t("policies.title")} className="mmi-tablist">
-          {TABS.filter((id) => id !== "audit" || userRoles.includes("admin")).map((id) => (
-            <Button key={id} role="tab" aria-selected={tab === id} variant={tab === id ? "primary" : "secondary"} onClick={() => setTab(id)}>
-              {t(`policies.section.${id}`)}
-            </Button>
-          ))}
-        </div>
-        </div>
-        <div className="mmi-split__main">
-          <div role="tabpanel">
-            {tab === "purchasing" &&
-              (data.purchasing.ok && data.purchasing.data ? (
-                <PurchasingSection roles={userRoles} policies={data.purchasing.data.policies} weeklyBudget={data.purchasing.data.weekly_budget}
-                                   weeklyBudgetRevision={data.purchasing.data.weekly_budget_revision} orphaned={data.purchasing.data.orphaned} onChanged={() => void load()} />
-              ) : (
-                unavailable
-              ))}
-            {tab === "safety" && <SafetyStockSection roles={userRoles} />}
-            {tab === "demand" &&
-              (data.demand.ok && data.demand.data ? (
-                <DemandSection roles={userRoles} exclusions={data.demand.data.exclusions} rules={data.demand.data.rules} onChanged={() => void load()} />
-              ) : (
-                unavailable
-              ))}
-            {tab === "audit" && userRoles.includes("admin") && <PolicyAudit />}
-            {tab === "forecast" &&
-              (data.forecast.ok && data.forecast.data ? <ForecastSection roles={userRoles} parameters={data.forecast.data.parameters} onChanged={() => void load()} /> : unavailable)}
-          </div>
-        </div>
-        </div>
-        ))}
-      </Card>
+      <h2 id="policies-title" className="mmi-visually-hidden">{t("policies.title")}</h2>
+      <RouteTabs screen="configuracion" userRoles={userRoles}>
+        {(tab) => (
+          <Card as="div">
+            {tab === "compras" && (
+              <ConsoleSection section="purchasing">
+                {(d, reload) => (
+                  <PurchasingSection roles={userRoles} policies={d.policies} weeklyBudget={d.weekly_budget} weeklyBudgetRevision={d.weekly_budget_revision} orphaned={d.orphaned} onChanged={reload} />
+                )}
+              </ConsoleSection>
+            )}
+            {tab === "stock-seguridad" && <SafetyStockSection roles={userRoles} />}
+            {tab === "demanda" && (
+              <ConsoleSection section="demand">{(d, reload) => <DemandSection roles={userRoles} exclusions={d.exclusions} rules={d.rules} onChanged={reload} />}</ConsoleSection>
+            )}
+            {tab === "prevision" && (
+              <ConsoleSection section="forecast">{(d, reload) => <ForecastSection roles={userRoles} parameters={d.parameters} onChanged={reload} />}</ConsoleSection>
+            )}
+            {tab === "auditoria" && <PolicyAudit />}
+          </Card>
+        )}
+      </RouteTabs>
     </section>
   );
 };

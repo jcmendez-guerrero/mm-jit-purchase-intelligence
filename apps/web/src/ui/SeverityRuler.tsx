@@ -11,9 +11,6 @@ const ICON: Record<Severity, IconName> = { out_of_stock: "cross", imminent: "war
 
 interface Props {
   counts: SeverityCounts;
-  /** The summary's stockout total; shown alone when the severity split cannot be trusted. */
-  total?: number;
-  splitReliable?: boolean;
   active: Severity | null;
   onSelect: (next: Severity | null) => void;
   /** Play the one-time growth (first load of the dashboard only). */
@@ -25,28 +22,25 @@ interface Props {
 }
 
 /** Stockout severity as one proportional bar (design.md §6). Segments filter the risk list; the table is the full alternative. */
-export const SeverityRuler: React.FC<Props> = ({ counts, total, splitReliable = true, active, onSelect, animate, action, label }) => {
+export const SeverityRuler: React.FC<Props> = ({ counts, active, onSelect, animate, action, label }) => {
   const { t } = useTranslation();
   const present = ORDER.filter((k) => counts[k] > 0);
   const sum = ORDER.reduce((n, k) => n + counts[k], 0);
-  const shown = splitReliable ? sum : (total ?? sum);
 
   return (
     <section className="mmi-ruler-block" {...(label ? { "aria-label": label } : { "aria-labelledby": "ruler-title" })}>
       <div className="mmi-ruler-block__head">
-        <h2 id="ruler-title" className="mmi-ruler-block__title">
+        <h4 id="ruler-title" className="mmi-ruler-block__title">
           {t("ui.ruler.title")}
-        </h2>
+        </h4>
         {action}
       </div>
 
-      {shown === 0 ? (
+      {sum === 0 ? (
         <p className="mmi-ruler-none">
           <Icon name="check" />
           {t("ui.ruler.none")}
         </p>
-      ) : !splitReliable ? (
-        <p className="mmi-ruler-total">{t("ui.ruler.total_only", { total: shown })}</p>
       ) : (
         <>
           <p className="mmi-visually-hidden">

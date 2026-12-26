@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, BulkApplyRow, BulkPreview, errorMessage, SupplierSummary } from "../../api/client";
+import { formatNumber } from "../../i18n/formatters";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { DataTable } from "../../ui/DataTable";
@@ -75,6 +76,10 @@ export const BulkAssign: React.FC<Props> = ({ supplier, onDone }) => {
     });
   };
 
+  const skuTable = (id: string, label: string, list: string[]) => (
+    <DataTable id={id} ariaLabel={label} rows={list} rowKey={(x) => x} hideToolbar columns={[{ id: "sku", header: t("suppliers.links.sku"), cell: (x) => x, sortValue: (x) => x }]} />
+  );
+
   if (supplier.status === "deactivated") return null;
   return (
     <Card as="section" aria-labelledby="bulk-title">
@@ -85,7 +90,7 @@ export const BulkAssign: React.FC<Props> = ({ supplier, onDone }) => {
       <FormField id="bulk-q" label={t("suppliers.bulk.q")} value={q} onChange={(v) => { setQ(v); setPreview(null); }} disabled={busy} />
       <label htmlFor="bulk-file">{t("suppliers.bulk.file")}</label>
       <input id="bulk-file" type="file" accept=".csv,.txt" disabled={busy} onChange={(e) => pickFile(e.target.files?.[0] ?? null)} />
-      <div className="mmi-actions"><Button disabled={busy} onClick={() => void doPreview()}>{t("suppliers.bulk.preview")}</Button></div>
+      <div className="mmi-actions"><Button variant="secondary" disabled={busy} onClick={() => void doPreview()}>{t("suppliers.bulk.preview")}</Button></div>
       {preview && (
         <div aria-live="polite">
           <dl className="mmi-counts">
@@ -93,22 +98,28 @@ export const BulkAssign: React.FC<Props> = ({ supplier, onDone }) => {
               <div key={k} className="mmi-counts__item"><dt>{t(`suppliers.bulk.${k}`)}</dt><dd>{v}</dd></div>
             ))}
           </dl>
-          {preview.unknown.length > 0 && <p>{t("suppliers.bulk.unknown", { list: preview.unknown.slice(0, 10).join(", ") })}</p>}
+          {preview.unknown.length > 0 && (
+            <>
+              <p>{t("suppliers.bulk.unknown", { n: formatNumber(preview.unknown.length) })}</p>
+              {skuTable("asignar-desconocidos", t("suppliers.bulk.unknown_table"), preview.unknown)}
+            </>
+          )}
           {preview.conflicts > 0 && (
             <>
-              <p>{t("suppliers.bulk.conflict_list", { list: preview.conflict_skus.slice(0, 10).join(", ") })}</p>
+              <p>{t("suppliers.bulk.conflict_list", { n: formatNumber(preview.conflicts) })}</p>
+              {skuTable("asignar-conflictos", t("suppliers.bulk.conflict_table"), preview.conflict_skus)}
               <label className="mmi-check"><input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />{t("suppliers.bulk.skip_conflicts")}</label>
             </>
           )}
           <div className="mmi-actions">
-            <Button disabled={busy || preview.new === 0 || (preview.conflicts > 0 && !skip)} onClick={() => void doApply()}>{t("suppliers.bulk.apply")}</Button>
+            <Button variant="secondary" disabled={busy || preview.new === 0 || (preview.conflicts > 0 && !skip)} onClick={() => void doApply()}>{t("suppliers.bulk.apply")}</Button>
           </div>
         </div>
       )}
       {error && <p role="alert" className="mmi-error">{error}</p>}
       {note && <p role="status" className="mmi-notice">{note}</p>}
       {rows.length > 0 && (
-        <DataTable
+        <DataTable id="asignar"
           ariaLabel={t("suppliers.bulk.outcome.title")} rows={rows} rowKey={(r) => r.sku}
           columns={[
             { id: "sku", header: t("suppliers.links.sku"), cell: (r) => r.sku, sortValue: (r) => r.sku },

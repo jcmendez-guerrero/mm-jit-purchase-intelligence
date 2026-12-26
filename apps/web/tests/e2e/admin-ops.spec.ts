@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { json, pageInfo } from "./dashboard-mock";
 
 /** Feature 010 (US2 to US5, SC-005, SC-010): audit viewer, queue, alerts, backup and cost cards, in Spanish, with the API mocked. */
 
-const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 const now = new Date().toISOString();
 const old = new Date(Date.now() - 100 * 3_600_000).toISOString();
 
@@ -41,14 +41,15 @@ async function backend(page: Page) {
   await page.route("**/api/admin/audit/verify", (r) => r.fulfill(json({ ok: true, checked: 12, first_broken_id: null })));
   await page.route("**/api/admin/audit?*", (r) => {
     calls.auditUrls.push(r.request().url());
-    return r.fulfill(json({ items: [{ id: 9, ts: now, actor: "buyer-1", action: "access.refused", entity: "access", entity_id: "PUT /api/x", outcome: "refused", reason_code: "forbidden_missing_role" }], next_cursor: null }));
+    return r.fulfill(json({ items: [{ id: 9, ts: now, actor: "buyer-1", action: "access.refused", entity: "access", entity_id: "PUT /api/x", outcome: "refused", reason_code: "forbidden_missing_role" }], next_cursor: null, page_info: pageInfo(1) }));
   });
   return calls;
 }
 
-const open = async (page: Page) => {
+const open = async (page: Page, tab?: string) => {
   await page.goto("/");
   await page.getByRole("navigation").getByRole("link", { name: "Administración", exact: true }).click();
+  if (tab) await page.getByRole("tab", { name: tab }).click();
 };
 
 test.describe("Admin operations (feature 010)", () => {
@@ -57,8 +58,9 @@ test.describe("Admin operations (feature 010)", () => {
     const t0 = Date.now();
     await open(page);
     await expect(page.getByRole("region", { name: "Frescura de las fuentes" }).getByRole("row", { name: /Movimientos de stock.*Desactualizado/ })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Trabajos y colas" }).getByText("Fallido")).toBeVisible();
     await expect(page.getByText("La copia es más antigua que el límite acordado.")).toBeVisible();
+    await page.getByRole("tab", { name: "Alertas y colas" }).click();
+    await expect(page.getByRole("region", { name: "Trabajos y colas" }).getByText("Fallido")).toBeVisible();
     expect(Date.now() - t0).toBeLessThan(30_000);
   });
 
@@ -72,7 +74,7 @@ test.describe("Admin operations (feature 010)", () => {
 
   test("retries a failed job, but offers no retry for a platform message", async ({ page }) => {
     const calls = await backend(page);
-    await open(page);
+    await open(page, "Alertas y colas");
     const queue = page.getByRole("region", { name: "Trabajos y colas" });
     await expect(queue.getByRole("button", { name: /Reintentar/ })).toHaveCount(1);
     await queue.getByRole("button", { name: "Reintentar job-1" }).click();
@@ -82,7 +84,7 @@ test.describe("Admin operations (feature 010)", () => {
 
   test("acknowledges an alert and says no e-mail channel exists", async ({ page }) => {
     const calls = await backend(page);
-    await open(page);
+    await open(page, "Alertas y colas");
     const alerts = page.getByRole("region", { name: "Alertas" });
     await expect(alerts.getByText(/No hay canal de correo configurado/)).toBeVisible();
     await alerts.getByRole("button", { name: /Reconocer/ }).click();
@@ -92,11 +94,10 @@ test.describe("Admin operations (feature 010)", () => {
 
   test("filters and verifies the audit trail", async ({ page }) => {
     const calls = await backend(page);
-    await open(page);
+    await open(page, "Registro de auditoría");
     const audit = page.getByRole("region", { name: "Registro de auditoría" });
-    await expect(audit.getByText("access.refused")).toBeVisible();
+    await expect(audit.getByText("Acceso denegado")).toBeVisible();
     await audit.getByLabel("Resultado").selectOption("refused");
-    await audit.getByRole("button", { name: "Aplicar filtros" }).click();
     await expect.poll(() => calls.auditUrls.some((u) => u.includes("outcome=refused"))).toBe(true);
     await audit.getByRole("button", { name: "Verificar integridad" }).click();
     await expect(audit.getByText("La cadena es íntegra (12 entradas comprobadas).")).toBeVisible();
@@ -104,7 +105,7 @@ test.describe("Admin operations (feature 010)", () => {
 
   test("a role edit sends the loaded revision and a conflict is explained in Spanish", async ({ page }) => {
     const calls = await backend(page);
-    await open(page);
+    await open(page, "Usuarios y roles");
     await page.getByLabel("buyer-1 Aprobador").click();
     await page.getByRole("button", { name: "Aplicar cambio" }).click();
     await expect.poll(() => calls.roleBodies.length).toBe(1);
@@ -120,7 +121,8 @@ test.describe("Admin operations (feature 010)", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await backend(page);
     await open(page);
-    for (const [name, label] of [["operaciones-cuentas", "Gasto en Azure"], ["trabajos-y-colas", "Trabajos y colas"], ["alertas", "Alertas"], ["auditoria", "Registro de auditoría"]] as const) {
+    for (const [name, label, tab] of [["operaciones-cuentas", "Gasto en Azure", "Estado del sistema"], ["trabajos-y-colas", "Trabajos y colas", "Alertas y colas"], ["alertas", "Alertas", "Alertas y colas"], ["auditoria", "Registro de auditoría", "Registro de auditoría"]] as const) {
+      await page.getByRole("tab", { name: tab }).click();
       const region = page.getByRole("region", { name: label }).first();
       await expect(region).toBeVisible();
       await expect(region.locator("table, p").first()).toBeVisible();

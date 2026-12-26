@@ -6,7 +6,8 @@ from typing import Any
 
 from auth.session import SessionData
 from clients.procurement import ProcurementClient
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from mmi_common.paging import PAGE_SIZES
 from routes.api import get_procurement_client
 from routes.rbac import require_fresh_mfa, require_roles
 
@@ -22,9 +23,13 @@ async def create(body: dict[str, Any], idempotency_key: str | None = Header(defa
 
 
 @router.get("")
-async def listing(state: str | None = Query(default=None, max_length=14), q: str | None = Query(default=None, max_length=60), page: int = Query(default=1, ge=1),
+async def listing(state: str | None = Query(default=None, max_length=14), q: str | None = Query(default=None, max_length=60), page: int | None = Query(default=None, ge=1),
+                  page_size: int | None = None, sort: str | None = Query(default=None, max_length=20), order: str | None = Query(default=None, pattern="^(asc|desc)$"),
+                  version: str | None = Query(default=None, max_length=40),
                   session: SessionData = Depends(require_roles(*ORDER_ROLES)), proc: ProcurementClient = Depends(get_procurement_client)) -> Any:
-    params = {k: v for k, v in {"state": state, "q": q, "page": page}.items() if v}
+    if (page_size is not None and page_size not in PAGE_SIZES) or (order and not sort):
+        raise HTTPException(422, "request_invalid")
+    params = {k: v for k, v in {"state": state, "q": q, "page": page, "page_size": page_size, "sort": sort, "order": order, "version": version}.items() if v}
     return await proc.forward("GET", "/special-orders", params=params, user_id=session.user_id, roles=session.roles)
 
 

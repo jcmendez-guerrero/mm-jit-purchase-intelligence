@@ -103,14 +103,14 @@ class ProcurementClient(DownstreamClient):
         res.raise_for_status()
         return res.json()
 
-    async def get_proposal(self, proposal_id: str, roles: list[str] | None = None) -> dict[str, Any]:
-        res = await self.get(f"/proposals/{proposal_id}", roles=roles)
+    async def get_proposal(self, proposal_id: str, roles: list[str] | None = None, lines: str | None = None) -> dict[str, Any]:
+        res = await self.get(f"/proposals/{proposal_id}", params={"lines": lines} if lines else None, roles=roles)
         res.raise_for_status()
         return res.json()
 
     async def edit_proposal_line(self, proposal_id: str, line_id: str, payload: dict[str, Any], user_id: str, roles: list[str] | None = None,
-                                 if_match: str | None = None) -> dict[str, Any]:
-        res = await self.patch(f"/proposals/{proposal_id}/lines/{line_id}", json=payload, user_id=user_id, roles=roles,
+                                 if_match: str | None = None, lines: str | None = None) -> dict[str, Any]:
+        res = await self.patch(f"/proposals/{proposal_id}/lines/{line_id}", json=payload, params={"lines": lines} if lines else None, user_id=user_id, roles=roles,
                              extra_headers={"If-Match": if_match} if if_match else None)
         res.raise_for_status()
         return res.json()

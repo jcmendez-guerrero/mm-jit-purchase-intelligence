@@ -26,6 +26,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("labels a product of a local file (T122)", async () => {
+  show({ variant: { sku: "SYN-1", name: "Producto sintético", pack_size: 1, uom: "unit", origin: "local_export", product: { status: "active" } } });
+  expect(await screen.findByText("Producto de la carga local")).toBeTruthy();
+});
+
 describe("why a product has no forecast", () => {
   it("shows every reason and the pattern in Spanish, never as a code", async () => {
     show({ segment: { abc: "C", xyz: "Z", pattern: "lumpy", forecast_eligible: false, reasons: REASONS, metrics: {} }, history: [day] });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Indicator } from "../../src/api/client";
-import { ageInDays, forecastStats, mergeTrend, noFilterMatches, periodFor, trendStats } from "../../src/features/dashboard/dashboardModel";
+import { ageInDays, daysBefore, forecastStats, noFilterMatches, periodFor, trendPoints, trendStats } from "../../src/features/dashboard/dashboardModel";
 
 const today = new Date(Date.UTC(2026, 10, 9, 15));
 
@@ -9,6 +9,12 @@ describe("dashboard model", () => {
     expect(ageInDays("2026-11-09", today)).toBe(0);
     expect(ageInDays("2026-11-06", today)).toBe(3);
     expect(ageInDays("2026-11-20", today)).toBe(0);
+  });
+  it("counts with the day of the shop, already tomorrow in Madrid when it is 23:30 UTC (T125)", () => {
+    const late = new Date(Date.UTC(2026, 10, 9, 23, 30));
+    expect(periodFor(undefined, undefined, late)).toEqual({ from: "2026-09-12", to: "2026-11-10" });
+    expect(ageInDays("2026-11-09", late)).toBe(1);
+    expect(daysBefore(1, late)).toBe("2026-11-09");
   });
   it("gives the range shown: the chosen dates, a missing end is today and a missing start is the default span before the end", () => {
     expect(periodFor(undefined, undefined, today)).toEqual({ from: "2026-09-11", to: "2026-11-09" });
@@ -26,46 +32,18 @@ describe("dashboard model", () => {
     expect(trendStats([])).toBeNull();
   });
   it("merges actual days and forecast days into one ordered list without mixing them", () => {
-    const rows = mergeTrend({
+    const rows = trendPoints({
       series: [{ day: "2026-11-08", actual: 5, censored_rows: 0, kind: "actual_erp" }, { day: "2026-11-09", actual: 7, censored_rows: 0, kind: "actual_erp" }],
       estimated: [{ day: "2026-11-10", mean: "3.50", upper: "5.00", kind: "forecast" }, { day: "2026-11-11", mean: "3.50", upper: "2.00", kind: "forecast" }],
     });
     expect(rows.map((r) => r.day)).toEqual(["2026-11-08", "2026-11-09", "2026-11-10", "2026-11-11"]);
-    expect(rows[1]).toEqual({ day: "2026-11-09", actual: 7 });                                  // an actual day carries no forecast
-    expect(rows[2]).toEqual({ day: "2026-11-10", mean: 3.5, upper: 5, band: [3.5, 5] });         // a forecast day carries no actual
-    expect(rows[3]?.upper).toBe(3.5);                                                           // an inverted upper bound is lifted to the mean
+    expect(rows[1]).toEqual({ day: "2026-11-09", value: "7" });                                  // an actual day carries no forecast
+    expect(rows[2]).toEqual({ day: "2026-11-10", value: null, forecast: "3.50", upper: "5.00" });         // a forecast day carries no actual
+    expect(rows[3]?.upper).toBe("3.50");                                                           // an inverted upper bound is lifted to the mean
   });
   it("summarises the forecast or says there is none", () => {
     expect(forecastStats([])).toBeNull();
     expect(forecastStats([{ day: "2026-11-10", mean: "3.50", upper: "5.00", kind: "forecast" }, { day: "2026-11-11", mean: "3.50", upper: "5.00", kind: "forecast" }])).toEqual({ mean: 3.5, upper: 5, days: 2 });
-  });
-});
-
-import { severitySplitIsReliable, stockoutSeverityCounts } from "../../src/features/dashboard/dashboardModel";
-
-describe("stockout severity split (ruler)", () => {
-  const risks = [
-    { risk_type: "stockout", explanation_key: "risk.stockout.out_of_stock" },
-    { risk_type: "stockout", explanation_key: "risk.stockout.imminent" },
-    { risk_type: "stockout", explanation_key: "risk.stockout.imminent" },
-    { risk_type: "stockout", explanation_key: "risk.stockout.below_reorder_point" },
-    { risk_type: "expiry", explanation_key: "risk.expiry.near" },
-    { risk_type: "data_quality", explanation_key: "risk.data_quality.missing_vat" },
-  ];
-
-  it("counts only stockout items, by severity", () => {
-    expect(stockoutSeverityCounts(risks)).toEqual({ out_of_stock: 1, imminent: 2, below_reorder_point: 1 });
-  });
-
-  it("ignores stockout items with an unknown severity key", () => {
-    expect(stockoutSeverityCounts([{ risk_type: "stockout", explanation_key: "risk.stockout.something_new" }])).toEqual({ out_of_stock: 0, imminent: 0, below_reorder_point: 0 });
-  });
-
-  it("trusts the split only when it adds up to the summary's stockout count", () => {
-    const counts = stockoutSeverityCounts(risks);
-    expect(severitySplitIsReliable(counts, 4)).toBe(true);
-    expect(severitySplitIsReliable(counts, 7)).toBe(false); // the list ignores the category filter
-    expect(severitySplitIsReliable(counts, undefined)).toBe(false);
   });
 });
 

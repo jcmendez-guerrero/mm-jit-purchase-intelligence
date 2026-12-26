@@ -131,4 +131,10 @@ class ProposalDetail(BaseModel):
     dataset_version_id: Any | None = None
     forecast_run_id: Any | None = None
     lines: list[Line]
+    total_cost: Annotated[
+        str | None,
+        Field(
+            description='The cost of the whole proposal: the total_cost of its supplier groups added up by the service (feature 023)'
+        ),
+    ] = None
     supplier_groups: list[SupplierGroup] | None = None

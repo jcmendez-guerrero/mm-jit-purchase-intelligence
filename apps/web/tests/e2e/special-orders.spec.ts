@@ -1,5 +1,5 @@
 import { expect, test, type Route } from "@playwright/test";
-import { json, signIn } from "./dashboard-mock";
+import { json, pageInfo, signIn } from "./dashboard-mock";
 
 /** T062 (feature 022, quickstart step 6): a shop employee registers a special order with a Siweb customer and finds it in "Pedidos". Synthetic data, mocked backend. */
 
@@ -14,9 +14,9 @@ test("register an order with a customer and see it in Pedidos", async ({ page })
   await signIn(page, ["shop"]);
   let created = false;
   const orders: unknown[] = [];
-  await page.route("**/api/special-orders?*", (r) => r.fulfill(json({ orders, total: orders.length, page: 1 })));
+  await page.route("**/api/special-orders?*", (r) => r.fulfill(json({ orders, page_info: pageInfo(orders.length) })));
   await page.route("**/api/special-orders", (r: Route) => {
-    if (r.request().method() !== "POST") return r.fulfill(json({ orders, total: orders.length, page: 1 }));
+    if (r.request().method() !== "POST") return r.fulfill(json({ orders, page_info: pageInfo(orders.length) }));
     expect(r.request().headers()["idempotency-key"]).toBeTruthy();
     created = true;
     orders.push({ ...LINKED, lines: LINKED.lines.map((l) => ({ ...l, stock: undefined })) });

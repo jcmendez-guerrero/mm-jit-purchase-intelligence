@@ -8,6 +8,8 @@ from typing import Annotated, Any
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from . import page_info_v1_schema
+
 
 class Outcome(Enum):
     accepted = 'accepted'
@@ -71,3 +73,7 @@ class PolicyAuditPage(BaseModel):
             description='Sources that returned their full row limit: older matching rows may exist, so the dates should be narrowed'
         ),
     ]
+    page_info: page_info_v1_schema.PageInfo | None = None
+    reachable: Annotated[
+        int | None, Field(description='The last page that can be opened', ge=1)
+    ] = None

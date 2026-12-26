@@ -1,6 +1,7 @@
 """The proposal detail response validates against the shared schema (AGENTS.md rule 9, Agent 00 finding 1)."""
 
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import jsonschema
@@ -15,6 +16,8 @@ def test_a_generated_proposal_matches_the_schema(api):
     body = client.get(f"/proposals/{pid}", headers=h("buyer")).json()
     jsonschema.Draft202012Validator(SCHEMA).validate(body)
     assert body["review_notes"] == []
+    assert body["supplier_groups"]
+    assert Decimal(body["total_cost"]) == sum(Decimal(g["total_cost"]) for g in body["supplier_groups"])
 
 
 def test_schema_rejects_an_unknown_property(api):

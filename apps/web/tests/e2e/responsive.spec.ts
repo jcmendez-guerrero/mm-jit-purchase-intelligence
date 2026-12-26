@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { json } from "./dashboard-mock";
-import { ROUTES, VIEWPORTS, expectNoHorizontalScroll, signInAs } from "./ui-helpers";
+import { json, pageInfo } from "./dashboard-mock";
+import { expectNoHorizontalScroll, mockProposal, ROUTES, signInAs, VIEWPORTS } from "./ui-helpers";
 
 /**
  * T047 — every screen is usable from 768 px up without horizontal page scrolling; navigation collapses to a drawer
@@ -65,7 +65,7 @@ test.describe("navigation collapses below 1024 px", () => {
   test("a wide table scrolls inside its own region and keeps its first column visible", async ({ page }) => {
     await signInAs(page, "buyer");
     const items = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, sku: `SYN-${100 + i}`, reason: "Motivo sintético largo ".repeat(6), quantity: -1, codes: ["negative_quantity", "unknown_reason"], created_at: "2026-11-01T10:00:00Z" }));
-    await page.route("**/api/data-quality/import-errors", (r) => r.fulfill(json({ count: items.length, items })));
+    await page.route("**/api/data-quality/import-errors?*", (r) => r.fulfill(json({ count: items.length, items, page_info: pageInfo(items.length) })));
     await open(page, "/calidad");
     const region = page.getByRole("region", { name: /Tabla desplazable/ });
     await expect(region).toBeVisible();
@@ -149,7 +149,7 @@ test("a proposal prints without the shell, sticky headers or clipped tables", as
     explanation: { policy: "forecast", forecast_eligible: true, service_level: "95", horizon_days: 14, expected_demand: 8, safety_stock: 2, order_up_to: 12, reorder_point: 5, need: 10, top_up: false, clinical_critical: false, position: { on_hand: 0, expiring: 0, usable: 0, inbound: 0, total: 0 }, supplier: { chosen: "s1", reason: "lowest_cost", alternatives: [], rejected: [] }, cost: { unit: "5.2600", source: "manual", status: "ok" }, constraints: [] },
   };
   await page.route("**/api/proposals", (r) => r.fulfill(json([summary])));
-  await page.route("**/api/proposals/prop-1", (r) => r.fulfill(json({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [line] })));
+  await mockProposal(page, () => ({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [line] }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, "/propuestas");
   await expect(page.getByText("Producto sintético")).toBeVisible();
@@ -157,7 +157,7 @@ test("a proposal prints without the shell, sticky headers or clipped tables", as
   await expect(page.locator(".mmi-rail")).toBeHidden();
   await expect(page.locator(".mmi-topbar")).toBeHidden();
   const table = await page.locator('table[aria-label="Tabla de propuestas de compra"]').evaluate((el) => {
-    const wrapper = el.closest(".mmi-table-wrapper") as HTMLElement;
+    const wrapper = el.closest(".mmi-table-region") as HTMLElement;
     return { sticky: getComputedStyle(el.querySelector("th")!).position, overflow: getComputedStyle(wrapper).overflow, maxHeight: getComputedStyle(wrapper).maxHeight };
   });
   expect(table.sticky).not.toBe("sticky");
@@ -182,7 +182,7 @@ test("when the font files cannot be loaded the text stays legible and the layout
   expect(errors).toEqual([]);
 });
 
-test("a plain scroll-region table keeps its first column visible when it scrolls sideways", async ({ page }) => {
+test("the proposal lines table keeps its first column visible when it scrolls sideways", async ({ page }) => {
   await signInAs(page, "buyer");
   const summary = { id: "prop-1", week: "2026-W45", status: "draft", version: 3, created_by: "buyer-1", updated_at: "2026-11-04T10:00:00Z" };
   const line = {
@@ -191,10 +191,10 @@ test("a plain scroll-region table keeps its first column visible when it scrolls
     explanation: { policy: "forecast", forecast_eligible: true, service_level: "95", horizon_days: 14, expected_demand: 8, safety_stock: 2, order_up_to: 12, reorder_point: 5, need: 10, top_up: false, clinical_critical: false, position: { on_hand: 0, expiring: 0, usable: 0, inbound: 0, total: 0 }, supplier: { chosen: "s1", reason: "lowest_cost", alternatives: [], rejected: [] }, cost: { unit: "5.2600", source: "manual", status: "ok" }, constraints: [] },
   };
   await page.route("**/api/proposals", (r) => r.fulfill(json([summary])));
-  await page.route("**/api/proposals/prop-1", (r) => r.fulfill(json({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [line] })));
+  await mockProposal(page, () => ({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [line] }));
   await page.setViewportSize({ width: 420, height: 800 });
   await open(page, "/propuestas");
-  const wrapper = page.locator('.mmi-table-wrapper:has(table[aria-label="Tabla de propuestas de compra"])');
+  const wrapper = page.locator('.mmi-table-region:has(table[aria-label="Tabla de propuestas de compra"])');
   await expect(wrapper).toBeVisible();
   const result = await wrapper.evaluate((el) => {
     el.scrollLeft = 300;
@@ -221,9 +221,9 @@ test.describe("narrow window 375x812", () => {
   test("the quick-jump palette traps focus and returns it to the trigger on Escape", async ({ page }) => {
     await signInAs(page, "buyer");
     await open(page, "/panel");
-    const trigger = page.getByRole("button", { name: "Ir a una pantalla" });
+    const trigger = page.getByRole("button", { name: "Buscar pantalla o producto" });
     await trigger.click();
-    const input = page.getByPlaceholder("Escribe el nombre de una pantalla");
+    const input = page.getByPlaceholder("Escribe una pantalla, un SKU o el nombre de un producto");
     await expect(input).toBeFocused();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");

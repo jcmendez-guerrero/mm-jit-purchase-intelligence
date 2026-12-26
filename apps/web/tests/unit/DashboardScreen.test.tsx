@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, DashOverview, type Indicator, type IndicatorKey } from "../../src/api/client";
+import { api, DashOverview, type Indicator, type IndicatorKey, type RiskPageItem } from "../../src/api/client";
 import { DashboardScreen } from "../../src/features/dashboard/DashboardScreen";
 import "../../src/i18n";
 
@@ -34,7 +34,6 @@ const overview = (over: Partial<DashOverview> = {}): DashOverview => ({
   },
   trend: { ok: true, data: { from: "2026-09-10", to: today, estimated: [], series: [{ day: "2026-11-01", actual: 3, censored_rows: 0, kind: "actual_erp" }, { day: "2026-11-02", actual: 9, censored_rows: 0, kind: "actual_erp" }] } },
   abc_xyz: { ok: true, data: { cells: [{ abc: "A", xyz: "X", variant_count: 4, value: "100.00" }, { abc: "B", xyz: "Y", variant_count: 6, value: "50.00" }] } },
-  risks: { ok: true, data: [{ sku: "SYN-7", risk_type: "stockout", explanation_key: "risk.stockout.out_of_stock", params: {} }] },
   options: { ok: true, data: { warehouses: [{ id: 1, name: "Almacén sintético A" }, { id: 2, name: "Almacén sintético B" }], categories: [{ id: "A", kind: "demand_group" }, { id: "critical", kind: "clinical_critical" }], family_available: false } },
   accuracy: { ok: true, data: { run_id: "r1", window_days: 7, metrics: { all: { wape: "0.2500", bias: "-0.0500", stockout_rate: "0.1000" }, A: { stockout_rate: "1.0000" } } } },
   spend: { ok: true, data: { proposal_id: "p1", week: "2026-W46", status: "draft", total: "300.00", by_supplier: [], budget: "250.00", over_budget: true } },
@@ -42,7 +41,12 @@ const overview = (over: Partial<DashOverview> = {}): DashOverview => ({
   ...over,
 });
 
+const alert7: RiskPageItem = { sku: "SYN-7", name: "Variante sintética", risk_type: "stockout", explanation_key: "risk.stockout.out_of_stock", severity: "out_of_stock", available: 0, expiry_date: null, params: {} };
+const alerts = (items: RiskPageItem[] = [alert7]) => ({ page_info: { total: items.length, total_all: items.length, page: 1, page_size: 25, sort: null, order: null, version: "v", changed: false }, items, severities: { out_of_stock: items.length, imminent: 0, below_reorder_point: 0 } });
+
 beforeEach(() => {
+  vi.spyOn(api, "getPage").mockResolvedValue(alerts() as never);
+  vi.spyOn(api, "getDashboardCharts").mockRejectedValue(new Error("not under test"));
   vi.spyOn(api, "getDashboardOverview").mockResolvedValue(overview());
 });
 afterEach(() => {
@@ -103,7 +107,7 @@ describe("DashboardScreen", () => {
     renderScreen(<DashboardScreen />);
     expect(await screen.findByText(/12 unidades en 2 días; máximo 9/)).toBeTruthy();
     const toggles = screen.getAllByRole("button", { name: "Ver como tabla" });
-    expect(toggles).toHaveLength(2);
+    expect(toggles).toHaveLength(1);                                                          // ABC/XYZ is a table already
     fireEvent.click(toggles[0]!);
     const table = screen.getByRole("table", { name: "Demanda diaria real y previsión" });
     expect(within(table).getAllByRole("row")).toHaveLength(3);
@@ -150,7 +154,7 @@ describe("DashboardScreen", () => {
   it("says so when there is no forecast, or when the warehouse filter hides it", async () => {
     vi.spyOn(api, "getDashboardOverview").mockResolvedValue(withForecast([], { variants: 0, seed_assisted: 0, reason: "no_forecast", upper_level: "0.95" }));
     const first = renderScreen(<DashboardScreen />);
-    expect(await screen.findByText(/No hay previsión disponible: se muestran solo las ventas reales del ERP/)).toBeTruthy();
+    expect(await screen.findByText(/No hay previsión disponible: se muestran solo las ventas/)).toBeTruthy();
     first.unmount();
     vi.spyOn(api, "getDashboardOverview").mockResolvedValue(withForecast([], { variants: 0, seed_assisted: 0, reason: "company_wide_only", upper_level: "0.95" }));
     renderScreen(<DashboardScreen />);
@@ -159,7 +163,7 @@ describe("DashboardScreen", () => {
 
   it("shows the proposed spend against the budget and the forecast accuracy by group", async () => {
     renderScreen(<DashboardScreen />);
-    const spend = await screen.findByLabelText("Gasto propuesto");
+    const spend = (await screen.findByRole("heading", { name: "Gasto propuesto" })).closest("article")!;
     expect(spend.textContent).toContain("300,00");
     expect(spend.textContent).toContain("Propuesta de la semana 2026-W46 (Borrador)");
     expect(spend.textContent).toContain("Presupuesto semanal: 250,00");
@@ -191,8 +195,9 @@ describe("DashboardScreen", () => {
   });
 
   it("shows an empty state when nothing is at risk and a stale warning for old data", async () => {
-    const old = overview({ risks: { ok: true, data: [] }, indicators: indicators({ stock_value: { state: "stale", freshness: fresh("stale") } }) });
+    const old = overview({ indicators: indicators({ stock_value: { state: "stale", freshness: fresh("stale") } }) });
     old.summary.data!.day = "2020-01-01";
+    vi.spyOn(api, "getPage").mockResolvedValue(alerts([]) as never);
     vi.spyOn(api, "getDashboardOverview").mockResolvedValue(old);
     renderScreen(<DashboardScreen />);
     expect(await screen.findByText(/No se detectaron riesgos de inventario hoy/)).toBeTruthy();
@@ -304,7 +309,7 @@ describe("DashboardScreen when the role may not see money", () => {
     expect((await card("Exposición a caducidad")).textContent).toContain("No disponible para tu rol");
     expect((await card("Capital inmovilizado")).textContent).toContain("No disponible para tu rol");
     expect((await card("Riesgo de rotura")).textContent).toContain("3");
-    expect(screen.getByLabelText("Gasto propuesto").textContent).toContain("No disponible para tu rol");
+    expect((await card("Gasto propuesto")).textContent).toContain("No disponible para tu rol");
     expect(container.textContent).not.toMatch(/undefined|NaN/);
   });
 
@@ -333,6 +338,35 @@ describe("DashboardScreen when the role may not see money", () => {
     await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ date_from: "2026-10-01", date_to: "2026-10-19" }));
     fireEvent.click(screen.getByRole("button", { name: "Quitar filtros" }));
     await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ days: 60 }));
+  });
+});
+
+describe("DashboardScreen alerts, matrix and open list (feature 023)", () => {
+  it("asks the service for the alerts with every Panel filter, and the ruler filters the same list", async () => {
+    const pages = vi.spyOn(api, "getPage").mockResolvedValue(alerts() as never);
+    renderScreen(<DashboardScreen />, "/?proveedor=s1&categoria=A");
+    await waitFor(() => expect(pages).toHaveBeenLastCalledWith("/dashboard/risk/page", expect.objectContaining({ supplier_id: "s1", category: "A", page: 1 })));
+    fireEvent.click(await screen.findByRole("button", { name: "1: Sin existencias" }));
+    await waitFor(() => expect(pages).toHaveBeenLastCalledWith("/dashboard/risk/page", expect.objectContaining({ severity: "out_of_stock", supplier_id: "s1" })));
+  });
+
+  it("shows nine ABC/XYZ cells and opens the products of one, which the address can reopen", async () => {
+    const pages = vi.spyOn(api, "getPage").mockImplementation(async (path) => (path === "/dashboard/drilldown" ? { ...alerts([]), kind: "abc_xyz", sum: null, rows: [] } : alerts()) as never);
+    const first = renderScreen(<DashboardScreen />);
+    const matrix = await screen.findByRole("table", { name: "Variantes por grupo ABC/XYZ" });
+    expect(within(matrix).getAllByRole("button")).toHaveLength(9);
+    expect(within(matrix).getByRole("button", { name: /AX/ }).textContent).toMatch(/4.*100,00/);
+    fireEvent.click(within(matrix).getByRole("button", { name: /AX/ }));
+    await waitFor(() => expect(pages).toHaveBeenCalledWith("/dashboard/drilldown", expect.objectContaining({ kind: "abc_xyz", abc: "A", xyz: "X" })));
+    first.unmount();
+    pages.mockClear();
+    renderScreen(<DashboardScreen />, "/?detalle=trend_day.2026-11-02");
+    await waitFor(() => expect(pages).toHaveBeenCalledWith("/dashboard/drilldown", expect.objectContaining({ kind: "trend_day", day: "2026-11-02" })));
+  });
+
+  it("names an unknown list in the address instead of guessing one", async () => {
+    renderScreen(<DashboardScreen />, "/?detalle=secretos");
+    expect((await screen.findByText(/Se han ignorado filtros no válidos/)).textContent).toContain("detalle");
   });
 });
 

@@ -72,10 +72,10 @@ export const SupplierImport: React.FC<Props> = ({ suppliers, onChanged }) => {
       <p className="mmi-muted">{t("suppliers.import.intro")}</p>
       <div className="mmi-actions">
         <Button small variant="secondary" disabled={busy} onClick={() => setPicked(allPicked ? new Set() : new Set(rows.map((r) => r.id)))}>{t("suppliers.import.select_all")}</Button>
-        <Button small disabled={busy || picked.size === 0} onClick={() => void mark("purchasing")}>{t("suppliers.import.mark_purchasing")}</Button>
+        <Button small variant="secondary" disabled={busy || picked.size === 0} onClick={() => void mark("purchasing")}>{t("suppliers.import.mark_purchasing")}</Button>
         <Button small variant="secondary" disabled={busy || picked.size === 0} onClick={() => void mark("non_purchasing")}>{t("suppliers.import.mark_non")}</Button>
       </div>
-      <DataTable ariaLabel={t("suppliers.import.title")} columns={columns} rows={rows} rowKey={(s) => s.id} />
+      <DataTable id="proveedores-importar" ariaLabel={t("suppliers.import.title")} columns={columns} rows={rows} rowKey={(s) => s.id} />
       {error && <p role="alert" className="mmi-error">{error}</p>}
       {note && <p role="status" className="mmi-notice">{note}</p>}
     </Card>

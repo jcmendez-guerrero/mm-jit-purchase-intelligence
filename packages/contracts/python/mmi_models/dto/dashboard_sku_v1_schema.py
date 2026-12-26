@@ -4,10 +4,15 @@
 from __future__ import annotations
 
 from datetime import date
-from enum import StrEnum
+from enum import Enum, StrEnum
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class Origin(Enum):
+    erp = 'erp'
+    local_export = 'local_export'
 
 
 class Stock(BaseModel):
@@ -67,6 +72,13 @@ class Supplier(BaseModel):
             pattern='^[A-Za-z0-9_-]{1,36}$',
         ),
     ]
+    name: Annotated[
+        str | None,
+        Field(
+            description='Feature 023: added by the gateway from the supplier list; absent or null when it is not known',
+            max_length=200,
+        ),
+    ] = None
 
 
 class Band(StrEnum):
@@ -115,6 +127,12 @@ class DashboardSku(BaseModel):
     )
     sku: Annotated[str, Field(max_length=60)]
     name: str | None
+    origin: Annotated[
+        Origin | None,
+        Field(
+            description='Feature 023: local_export is a product loaded from a local file, not collected from the ERP; absent means erp'
+        ),
+    ] = None
     stock: Stock
     coverage: Coverage | None
     demand: Demand

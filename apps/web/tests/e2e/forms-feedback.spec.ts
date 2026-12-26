@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { json } from "./dashboard-mock";
-import { signInAs } from "./ui-helpers";
+import { json, pageInfo } from "./dashboard-mock";
+import { mockPage, mockProposal, mockSuppliers, signInAs } from "./ui-helpers";
 
 /**
  * T055 — field-level validation, the unsaved-change prompt, non-blocking notices and explicit confirmations; the
@@ -12,7 +12,7 @@ const terms = { min_order_value: "150.0000", min_qty_for_delivery: null, free_de
 
 async function suppliers(page: Page) {
   const puts: unknown[] = [];
-  await page.route("**/api/suppliers", (r) => r.fulfill(json([{ id: "s1", name: "Proveedor Sintético A", terms, version: 1 }])));
+  await mockSuppliers(page, () => [{ id: "s1", name: "Proveedor Sintético A", terms, version: 1 }]);
   await page.route("**/api/suppliers/s1/terms", (r) => {
     if (r.request().method() === "GET") return r.fulfill(json({ supplier_id: "s1", version: 1, current: terms, history: [] }));
     puts.push(r.request().postDataJSON());
@@ -60,7 +60,7 @@ test("leaving with unsaved changes asks first; keep editing stays and discard le
   const dialog = page.getByRole("dialog", { name: "Tienes cambios sin guardar" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Seguir editando" }).click();
-  await expect(page).toHaveURL(/\/proveedores$/);
+  await expect(page).toHaveURL(/\/proveedores\?proveedor=s1$/);
   await expect(page.getByLabel("Plazo de entrega (días)")).toHaveValue("9");
   await page.getByRole("navigation").getByRole("link", { name: "Escenarios", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Descartar cambios" }).click();
@@ -88,7 +88,7 @@ test("approving a proposal asks first, sends the same request on confirm and not
   const summary = { id: "prop-1", week: "2026-W45", status: "submitted", version: 5, created_by: "buyer-1", updated_at: "2026-11-04T10:00:00Z" };
   const approvals: Array<{ ifMatch: string | undefined }> = [];
   await page.route("**/api/proposals", (r) => r.fulfill(json([summary])));
-  await page.route("**/api/proposals/prop-1", (r) => r.fulfill(json({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [] })));
+  await mockProposal(page, () => ({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [] }));
   await page.route("**/api/proposals/prop-1/approve", (r) => {
     approvals.push({ ifMatch: r.request().headers()["if-match"] });
     return r.fulfill(json({ version: 6 }));
@@ -111,18 +111,19 @@ test("approving a proposal asks first, sends the same request on confirm and not
 test("releasing a cost names the product, supplier and value; confirming calls the same endpoint", async ({ page }) => {
   await signInAs(page, "buyer");
   const write = {
-    id: "w1", product_id: 10, supplier_id: "s1", trigger: "receipt_matched", proposed_value: "9.0000", previous_siweb_value: "8.0000", status: "pending_review", attempts: 0, last_error: null, median_cost: "9.00",
+    id: "w1", sku: "SYN-1", product_name: "Producto sintético", supplier_id: "s1", supplier_name: "Proveedor Sintético A", created_at: "2026-11-08T10:00:00Z", trigger: "receipt_matched", proposed_value: "9.0000", previous_siweb_value: "8.0000", status: "pending_review", attempts: 0, last_error: null, median_cost: "9.00",
     lots: [{ sku: "SYN-1", lot: "L1", quantity: 3, unit_cost: "9.0000" }], pvp_used: "20.00", pvp_source: "stock_movement_price", margin_before: "0.5000", margin_after: "0.5500", rule_flags: [], tips: { cap: "0.30", cost_at_minimum: "8.50", cost_at_cap: "7.00" }, override: null,
   };
   const approved: string[] = [];
-  await page.route("**/api/suppliers", (r) => r.fulfill(json([{ id: "s1", name: "Proveedor Sintético A", terms: null, version: 0 }])));
-  await page.route("**/api/costs", (r) => r.fulfill(json([])));
-  await page.route("**/api/cost-writes", (r) => r.fulfill(json([write])));
+  await mockSuppliers(page, () => [{ id: "s1", name: "Proveedor Sintético A", terms: null, version: 0 }]);
+  await mockPage(page, "/costs/page", []);
+  await mockPage(page, "/cost-writes/page", [write]);
   await page.route("**/api/cost-writes/w1/approve", (r) => {
     approved.push(r.request().method());
     return r.fulfill(json({}));
   });
   await page.goto("/costes");
+  await page.getByRole("button", { name: /^Revisar/ }).click();
   await page.getByRole("button", { name: /Liberar coste/ }).click();
   const dialog = page.getByRole("dialog", { name: "Liberar la actualización del coste en el ERP" });
   await expect(dialog).toContainText("Proveedor Sintético A");
@@ -146,7 +147,7 @@ test("changing a user's roles asks first", async ({ page }) => {
     updates.push(r.request().postDataJSON());
     return r.fulfill(json({}));
   });
-  await page.goto("/administracion");
+  await page.goto("/administracion/usuarios");
   await page.getByLabel("buyer-1 Aprobador").click();
   await expect(page.getByRole("dialog", { name: "Cambiar el acceso de un usuario" })).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
@@ -156,7 +157,7 @@ test("changing a user's roles asks first", async ({ page }) => {
 test("ignoring a quarantined movement asks first, names it and sends the same decision on confirm", async ({ page }) => {
   await signInAs(page, "buyer");
   const decisions: unknown[] = [];
-  await page.route("**/api/data-quality/import-errors", (r) => r.fulfill(json({ count: 1, items: [{ id: 7, sku: "SYN-42", reason: "Ajuste", quantity: -1, codes: ["negative_quantity"], created_at: "2026-11-01T10:30:00Z" }] })));
+  await page.route("**/api/data-quality/import-errors?*", (r) => r.fulfill(json({ count: 1, items: [{ id: 7, sku: "SYN-42", reason: "Ajuste", quantity: -1, codes: ["negative_quantity"], created_at: "2026-11-01T10:30:00Z" }], page_info: pageInfo(1) })));
   await page.route("**/api/data-quality/import-errors/7/resolve", (r) => {
     decisions.push(r.request().postDataJSON());
     return r.fulfill({ status: 204 });
@@ -175,18 +176,19 @@ test("ignoring a quarantined movement asks first, names it and sends the same de
 test("an admin's cost override asks first and says another buyer must release it", async ({ page }) => {
   await signInAs(page, "admin");
   const write = {
-    id: "w1", product_id: 10, supplier_id: "s1", trigger: "receipt_matched", proposed_value: "9.0000", previous_siweb_value: "8.0000", status: "pending_review", attempts: 0, last_error: null, median_cost: "9.00",
+    id: "w1", sku: "SYN-1", product_name: "Producto sintético", supplier_id: "s1", supplier_name: "Proveedor Sintético A", created_at: "2026-11-08T10:00:00Z", trigger: "receipt_matched", proposed_value: "9.0000", previous_siweb_value: "8.0000", status: "pending_review", attempts: 0, last_error: null, median_cost: "9.00",
     lots: [{ sku: "SYN-1", lot: "L1", quantity: 3, unit_cost: "9.0000" }], pvp_used: "20.00", pvp_source: "stock_movement_price", margin_before: "0.5000", margin_after: "0.5500", rule_flags: [], tips: { cap: "0.30", cost_at_minimum: "8.50", cost_at_cap: "7.00" }, override: null,
   };
   const overrides: unknown[] = [];
-  await page.route("**/api/suppliers", (r) => r.fulfill(json([{ id: "s1", name: "Proveedor Sintético A", terms: null, version: 0 }])));
-  await page.route("**/api/costs", (r) => r.fulfill(json([])));
-  await page.route("**/api/cost-writes", (r) => r.fulfill(json([write])));
+  await mockSuppliers(page, () => [{ id: "s1", name: "Proveedor Sintético A", terms: null, version: 0 }]);
+  await mockPage(page, "/costs/page", []);
+  await mockPage(page, "/cost-writes/page", [write]);
   await page.route("**/api/cost-writes/w1/override", (r) => {
     overrides.push(r.request().postDataJSON());
     return r.fulfill(json({}));
   });
   await page.goto("/costes");
+  await page.getByRole("button", { name: /^Revisar/ }).click();
   await page.getByLabel("Coste (€)").fill("8,5");
   await page.getByLabel("Motivo").fill("oferta puntual");
   await page.getByRole("button", { name: "Guardar valor propio" }).click();
@@ -206,7 +208,7 @@ test("scenario parameters show their message beside the field and focus it", asy
     if (r.request().method() === "POST") created.push(r.request().postDataJSON());
     return r.fulfill(json({ scenarios: [] }));
   });
-  await page.route("**/api/suppliers", (r) => r.fulfill(json([])));
+  await mockSuppliers(page, () => []);
   await page.goto("/escenarios");
   await page.getByLabel("Nombre del escenario").fill("Sin proveedor A");
   const budget = page.getByLabel(/Presupuesto semanal/);
@@ -221,11 +223,11 @@ test("scenario parameters show their message beside the field and focus it", asy
 
 test("the opening-cost form names the field with a problem", async ({ page }) => {
   await signInAs(page, "buyer");
-  await page.route("**/api/suppliers", (r) => r.fulfill(json([{ id: "s1", name: "Proveedor Sintético A", terms: null, version: 0 }])));
-  await page.route("**/api/costs", (r) => r.fulfill(json([])));
-  await page.route("**/api/cost-writes", (r) => r.fulfill(json([])));
+  await mockSuppliers(page, () => [{ id: "s1", name: "Proveedor Sintético A", terms: null, version: 0 }]);
+  await mockPage(page, "/costs/page", []);
+  await mockPage(page, "/cost-writes/page", []);
   await page.goto("/costes");
-  await page.getByLabel("Proveedor", { exact: true }).selectOption("s1");
+  await page.getByRole("region", { name: "Coste inicial y solicitud de actualización" }).getByLabel("Proveedor", { exact: true }).selectOption("s1");
   await page.getByLabel("SKU", { exact: true }).fill("");
   await page.getByLabel("Coste (€)").fill("9,5");
   await page.getByRole("button", { name: "Guardar coste inicial" }).click();
@@ -236,9 +238,9 @@ test("the opening-cost form names the field with a problem", async ({ page }) =>
 
 test("the cost opening form and the policy parameters ask before edits are lost", async ({ page }) => {
   await signInAs(page, "buyer");
-  await page.route("**/api/suppliers", (r) => r.fulfill(json([{ id: "s1", name: "Proveedor Sintético A", terms: null, version: 0 }])));
-  await page.route("**/api/costs", (r) => r.fulfill(json([])));
-  await page.route("**/api/cost-writes", (r) => r.fulfill(json([])));
+  await mockSuppliers(page, () => [{ id: "s1", name: "Proveedor Sintético A", terms: null, version: 0 }]);
+  await mockPage(page, "/costs/page", []);
+  await mockPage(page, "/cost-writes/page", []);
   await page.goto("/costes");
   await page.getByLabel("SKU", { exact: true }).fill("SYN-010");
   await page.getByRole("navigation").getByRole("link", { name: "Escenarios", exact: true }).click();
@@ -251,10 +253,10 @@ test("the cost opening form and the policy parameters ask before edits are lost"
     demand: { ok: true, data: { exclusions: [], rules: [] } },
     forecast: { ok: true, data: { as_of: "2026-11-09", parameters: [{ key: "lead_time", value: "7", min: "1", max: "60", default: "7", revision: 1 }] } },
   };
-  await page.route("**/api/policy-console", (r) => r.fulfill(json(console_)));
+  await page.route("**/api/policy-console*", (r) => r.fulfill(json(console_)));
   await page.getByRole("navigation").getByRole("link", { name: "Configuración", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Descartar cambios" }).click();
-  await expect(page).toHaveURL(/\/configuracion$/);
+  await expect(page).toHaveURL(/\/configuracion\/compras$/);
   await page.getByRole("tab", { name: "Parámetros de previsión" }).click();
   const param = page.locator("#par-lead_time");
   await expect(param).toBeVisible();
@@ -269,13 +271,13 @@ test("each screen's primary action sits in the page header", async ({ page }) =>
 
   const summary = { id: "prop-1", week: "2026-W45", status: "draft", version: 3, created_by: "buyer-1", updated_at: "2026-11-04T10:00:00Z" };
   await page.route("**/api/proposals", (r) => r.fulfill(json([summary])));
-  await page.route("**/api/proposals/prop-1", (r) => r.fulfill(json({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [] })));
+  await mockProposal(page, () => ({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [] }));
   await page.goto("/propuestas");
   await expect(header.getByRole("button", { name: "Enviar a aprobación" })).toBeVisible();
   await expect(header.getByRole("link", { name: "Exportar CSV (formato es-ES)" })).toHaveCount(0);      // FR-010: a draft is not exported; the links appear once it is approved (proposals-export.spec.ts)
 
   await page.route("**/api/scenarios", (r) => r.fulfill(json({ scenarios: [] })));
-  await page.route("**/api/suppliers", (r) => r.fulfill(json([{ id: "s1", name: "Proveedor Sintético A", terms, version: 1 }])));
+  await mockSuppliers(page, () => [{ id: "s1", name: "Proveedor Sintético A", terms, version: 1 }]);
   await page.route("**/api/suppliers/s1/terms", (r) => r.fulfill(json({ supplier_id: "s1", version: 1, current: terms, history: [] })));
   await page.getByRole("navigation").getByRole("link", { name: "Escenarios", exact: true }).click();
   await expect(header.getByRole("button", { name: "Calcular escenario" })).toBeVisible();
@@ -289,13 +291,13 @@ test("each screen's primary action sits in the page header", async ({ page }) =>
   await page.getByRole("navigation").getByRole("link", { name: "Datos predictivos", exact: true }).click();
   await expect(header.getByRole("button", { name: "Subir archivo" })).toBeVisible();
 
-  await page.route("**/api/costs", (r) => r.fulfill(json([])));
-  await page.route("**/api/cost-writes", (r) => r.fulfill(json([])));
+  await mockPage(page, "/costs/page", []);
+  await mockPage(page, "/cost-writes/page", []);
   await page.getByRole("navigation").getByRole("link", { name: "Costes y proveedores", exact: true }).click();
   await expect(header.getByRole("button", { name: "Guardar coste inicial" })).toBeVisible();
 
   const policy = { scope: "global", key: "*", revision: 1, current: { service_level: "0.9500", safety_stock_units: null, min_units: null, max_units: null, replenishment_cadence_days: null, valid_from: "2026-11-01", revision: 1, changed_by: "buyer-1" }, history: [] };
-  await page.route("**/api/policy-console", (r) => r.fulfill(json({
+  await page.route("**/api/policy-console*", (r) => r.fulfill(json({
     purchasing: { ok: true, data: { as_of: "2026-11-09", weekly_budget: null, policies: [{ scope: "global", key: "*", revision: 1, in_force: null }] } },
     demand: { ok: true, data: { exclusions: [], rules: [] } }, forecast: { ok: true, data: { as_of: "2026-11-09", parameters: [] } },
   })));

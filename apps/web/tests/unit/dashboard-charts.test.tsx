@@ -100,10 +100,12 @@ describe("AnalyticChart edge cases (T079)", () => {
     expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);                  // header and the one row
   });
 
-  it("keeps every row of a 730-day series in the table, and a summary names the largest", () => {
+  it("keeps every row of a 730-day series in the table, one page at a time", () => {
     render(<AnalyticChart chart={history({ rows: days(730) })} onRetry={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Ver como tabla" }));
-    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(731);
+    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(51);
+    fireEvent.click(screen.getByRole("button", { name: "Última" }));
+    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(31);
   });
 });
 

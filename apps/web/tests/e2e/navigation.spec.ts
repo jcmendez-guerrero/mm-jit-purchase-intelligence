@@ -16,7 +16,7 @@ const LABELS: Record<string, string> = {
   "/administracion": "Administración",
 };
 
-const palette = (page: import("@playwright/test").Page) => page.getByPlaceholder("Escribe el nombre de una pantalla");
+const palette = (page: import("@playwright/test").Page) => page.getByPlaceholder("Escribe una pantalla, un SKU o el nombre de un producto");
 const nav = (page: import("@playwright/test").Page) => page.getByRole("navigation", { name: "Menú principal de navegación" });
 
 for (const role of Object.keys(ROLES) as RoleName[]) {
@@ -28,7 +28,7 @@ for (const role of Object.keys(ROLES) as RoleName[]) {
     for (const path of allowed) {
       // one interaction: the navigation link
       await nav(page).getByRole("link", { name: LABELS[path]!, exact: true }).click();
-      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(page).toHaveURL(new RegExp(`${path}(/[a-z]+)?$`));                 // a screen with tabs opens on its first one
       await expect(page.getByRole("heading", { level: 1, name: LABELS[path]! })).toBeVisible();
       await expect(nav(page).getByRole("link", { name: LABELS[path]!, exact: true })).toHaveAttribute("aria-current", "page");
     }
@@ -52,7 +52,7 @@ test("the quick-jump reaches a screen with the keyboard (two interactions)", asy
 test("the quick-jump ignores accents and does not offer the administration screen to a buyer", async ({ page }) => {
   await signInAs(page, "buyer");
   await page.goto("/panel");
-  await page.getByRole("button", { name: "Ir a una pantalla" }).click();
+  await page.getByRole("button", { name: "Buscar pantalla o producto" }).click();
   await palette(page).fill("configuracion");
   await expect(page.getByRole("listbox").getByRole("option", { name: /Configuración/ })).toBeVisible();
   await palette(page).fill("administracion");
@@ -141,8 +141,8 @@ test("a screen the server refuses mid-session explains it and offers a way forwa
   await signInAs(page, "buyer");
   await page.goto("/panel");
   await expect(page.getByRole("heading", { level: 1, name: "Panel de control" })).toBeVisible();
-  await page.route("**/api/costs", (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ detail: "auth_forbidden_role" }) }));
-  await page.route("**/api/cost-writes", (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ detail: "auth_forbidden_role" }) }));
+  await page.route("**/api/costs/page?*", (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ detail: "auth_forbidden_role" }) }));
+  await page.route("**/api/cost-writes/page?*", (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ detail: "auth_forbidden_role" }) }));
   await nav(page).getByRole("link", { name: "Costes y proveedores", exact: true }).click();
   await expect(page.getByText("Tu rol no permite ver esta sección.").first()).toBeVisible();
   await page.getByRole("link", { name: "Ir al panel de control" }).first().click();

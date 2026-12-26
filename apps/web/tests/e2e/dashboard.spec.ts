@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { json, overview, signIn } from "./dashboard-mock";
+import { drillPage, json, overview, riskPage, signIn } from "./dashboard-mock";
 
 /** T124: KPIs, charts, filters, drill-down, states, keyboard use and accessibility, in Spanish. */
 
@@ -84,14 +84,14 @@ test.describe("Dashboard (T124)", () => {
       asked.push(new URL(r.request().url()).search);
       const kind = new URL(r.request().url()).searchParams.get("kind");
       const rows = kind === "abc_xyz" ? [] : [{ sku: "SYN-100", name: "Variante sintética", figure: kind === "inventory_value" ? "40.00" : kind === "coverage" ? "4.0" : kind === "trend_day" ? "3" : null }];
-      return r.fulfill(json({ kind, truncated: kind === "inventory_value", total: kind === "inventory_value" ? 80 : rows.length, rows }));
+      return r.fulfill(json(drillPage(kind, rows, { total: kind === "inventory_value" ? 80 : rows.length })));
     });
     await page.goto("/");
     await page.getByLabel("Valor del stock").getByRole("button", { name: "Ver productos" }).click();
     const panel = page.getByRole("complementary", { name: "Productos que forman el valor del inventario" });
-    await expect(panel).toContainText("SYN-100 · Variante sintética");
+    await expect(panel).toContainText("SYN-100");
     await expect(panel).toContainText("40,00");
-    await expect(panel).toContainText("Mostrando 1–1 de 80 productos.");
+    await expect(panel).toContainText("Filas: 80");
     await panel.getByRole("button", { name: /Ver detalle SYN-100/ }).click();
     await expect(page.getByLabel("Detalle del producto")).toBeVisible();
     await page.getByRole("button", { name: "Cerrar detalle" }).click();
@@ -99,15 +99,14 @@ test.describe("Dashboard (T124)", () => {
     for (const kpi of ['Cobertura', 'Variantes con riesgo de rotura', 'Exposición a caducidad']) await page.getByLabel(kpi, { exact: true }).getByRole("button", { name: "Ver productos" }).click();
     expect(asked.some((q) => q.includes("kind=stockout_risk"))).toBe(true);
     expect(asked.some((q) => q.includes("kind=coverage"))).toBe(true);
-    await page.getByRole("button", { name: "Ver como tabla" }).nth(1).click();
-    await page.getByRole("button", { name: "Ver productos del grupo AX" }).click();
+    await page.getByRole("button", { name: /Ver productos del grupo AX/ }).click();
     await expect(page.getByRole("complementary", { name: "Productos del grupo AX" })).toContainText("No hay productos detrás de esta cifra");
     expect(asked.some((q) => q.includes("kind=abc_xyz") && q.includes("abc=A") && q.includes("xyz=X"))).toBe(true);
   });
 
   test("a trend day opens the products sold that day, with the current filters", async ({ page }) => {
     const asked: string[] = [];
-    await page.route("**/api/dashboard/drilldown*", (r) => { asked.push(new URL(r.request().url()).search); return r.fulfill(json({ kind: "trend_day", truncated: false, total: 0, rows: [] })); });
+    await page.route("**/api/dashboard/drilldown*", (r) => { asked.push(new URL(r.request().url()).search); return r.fulfill(json(drillPage("trend_day", []))); });
     await page.goto("/");
     await page.getByLabel("Almacén").selectOption("2");
     await page.getByRole("button", { name: "Ver como tabla" }).first().click();
@@ -140,6 +139,7 @@ test.describe("Dashboard (T124)", () => {
     (old.summary.data as { day: string }).day = "2020-01-01";
     (old.indicators[0]!.freshness as { state: string }).state = "stale";           // the server decides what is stale
     await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(old)));
+    await page.route("**/api/dashboard/risk/page*", (r) => r.fulfill(json(riskPage(0))));
     await page.reload();
     await expect(page.getByText("No se detectaron riesgos de inventario hoy.")).toBeVisible();
     await expect(page.getByText(/puede estar retrasada/)).toBeVisible();

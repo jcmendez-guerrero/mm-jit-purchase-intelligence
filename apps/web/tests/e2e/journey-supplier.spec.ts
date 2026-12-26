@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { json, overview } from "./dashboard-mock";
-import { signInAs } from "./ui-helpers";
+import { mockPage, mockSuppliers, signInAs } from "./ui-helpers";
 
 /**
  * Feature 012, user story 3: find a supplier, edit its terms with a Spanish validation message and focus on the first error,
@@ -20,12 +20,9 @@ async function backend(page: Page, saved: { body: Record<string, unknown> | null
   await signInAs(page, role);
   await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview())));
   await page.route("**/api/local-load/**", (r) => r.fulfill(json({ detail: "not_found" }, 404)));
-  await page.route("**/api/suppliers/review-items", (r) => r.fulfill(json([])));
-  await page.route(/\/api\/suppliers(\?.*)?$/, (r) => {
-    const q = (new URL(r.request().url()).searchParams.get("q") ?? "").toLowerCase();
-    return r.fulfill(json([supplier("s1", "Proveedor Sintético A"), supplier("s2", "Proveedor Sintético B")].filter((s) => s.name.toLowerCase().includes(q))));
-  });
-  await page.route("**/api/suppliers/*/links", (r) => r.fulfill(json([])));
+  await mockPage(page, "/suppliers/review-items/page", []);
+  await mockSuppliers(page, [supplier("s1", "Proveedor Sintético A"), supplier("s2", "Proveedor Sintético B")]);
+  await mockPage(page, "/suppliers/*/links/page", []);
   await page.route("**/api/suppliers/*/terms", (r) => {
     if (r.request().method() === "GET") return r.fulfill(json({ supplier_id: "s1", version: 1, current: terms, history: [] }));
     saved.body = r.request().postDataJSON() as Record<string, unknown>;
@@ -73,7 +70,7 @@ test("leaving with unsaved edits asks first; staying keeps the edit, leaving dis
   const dialog = page.getByRole("dialog", { name: "Tienes cambios sin guardar" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Seguir editando" }).click();
-  await expect(page).toHaveURL(/\/proveedores$/);
+  await expect(page).toHaveURL(/\/proveedores\?proveedor=s1$/);
   await expect(lead).toHaveValue("9");
 
   await nav.getByRole("link", { name: "Propuestas de compra", exact: true }).click();

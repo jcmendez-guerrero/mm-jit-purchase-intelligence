@@ -2,12 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import { api, ApiError, onForbidden, onUnauthorized, UserSession } from "../api/client";
-import { AdminStatusScreen } from "../features/admin/AdminStatusScreen";
-import { AlertsPanel } from "../features/admin/AlertsPanel";
-import { AuditScreen } from "../features/admin/AuditScreen";
-import { OpsCards } from "../features/admin/OpsCards";
-import { QueuePanel } from "../features/admin/QueuePanel";
-import { RolesScreen } from "../features/admin/RolesScreen";
+import { AdminScreen } from "../features/admin/AdminScreen";
 import { CostsScreen } from "../features/costs/CostsScreen";
 import { DashboardScreen } from "../features/dashboard/DashboardScreen";
 import { SkuDetailPage } from "../features/dashboard/SkuDetailPage";
@@ -22,7 +17,6 @@ import { SuppliersScreen } from "../features/suppliers/SuppliersScreen";
 import { NoticeProvider } from "../ui/NoticeProvider";
 import { AppShell } from "./AppShell";
 import { LoginScreen } from "./LoginScreen";
-import { NoAccess } from "./NoAccess";
 import { NotFound } from "./NotFound";
 import { homePath } from "./routes";
 import { SecondFactorResult } from "./SecondFactorResult";
@@ -76,7 +70,7 @@ const ProposalsRoute: React.FC<{ userRoles: string[] }> = ({ userRoles }) => {
       {t("proposals.back_to_product")}
     </Link>
   ) : undefined;
-  return <ProposalsScreen userRoles={userRoles} skuFilter={sku} onClearSku={() => setParams({}, { replace: true })} backAction={backAction} />;
+  return <ProposalsScreen userRoles={userRoles} skuFilter={sku} onClearSku={() => setParams((prev) => new URLSearchParams([...prev].filter(([k]) => k !== "sku" && k !== "volver")), { replace: true })} backAction={backAction} />;
 };
 
 const OrdersRoute: React.FC<{ userRoles: string[] }> = ({ userRoles }) => {
@@ -185,24 +179,8 @@ export const App: React.FC = () => {
         <Route path="proveedores" element={<SuppliersScreen userRoles={userRoles} />} />
         <Route path="importaciones" element={<ImportScreen userRoles={userRoles} />} />
         <Route path="carga-local" element={features.includes("localLoad") ? <LocalLoadScreen userRoles={userRoles} /> : <NotFound />} />
-        <Route path="configuracion" element={<PoliciesScreen userRoles={userRoles} />} />
-        <Route
-          path="administracion"
-          element={
-            userRoles.includes("admin") ? (
-              <>
-                <AdminStatusScreen />
-                <OpsCards />
-                <QueuePanel />
-                <AlertsPanel />
-                <RolesScreen />
-                <AuditScreen />
-              </>
-            ) : (
-              <NoAccess />
-            )
-          }
-        />
+        <Route path="configuracion/:tab?" element={<PoliciesScreen userRoles={userRoles} />} />
+        <Route path="administracion/:tab?" element={<AdminScreen userRoles={userRoles} />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

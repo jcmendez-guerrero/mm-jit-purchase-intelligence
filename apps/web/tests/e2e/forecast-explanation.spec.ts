@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { json, overview, signIn } from "./dashboard-mock";
+import { mockProposal } from "./ui-helpers";
 
 /**
  * T040 (feature 018, quickstart scenarios 3 and 4, SC-003): from a proposal line the buyer reaches the explanation of its forecast in two clicks,
@@ -29,11 +30,11 @@ async function openProposals(page: Page) {
   await signIn(page, ["viewer", "buyer"]);
   await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview())));
   await page.route("**/api/proposals", (r) => r.fulfill(json([summary])));
-  await page.route("**/api/proposals/prop-1", (r) => r.fulfill(json({
+  await mockProposal(page, () => ({
     ...summary, last_edited_by: null, terms_version_ids: null, approval: null,
     supplier_groups: [{ supplier_id: "s1", supplier_name: "Proveedor Sintético A", subtotal: "200.0000", discount: "0.0000", delivery_charge: "0.0000", total_cost: "200.0000", expected_delivery_date: "2026-11-12", minimum_status: "met", free_delivery: false }],
     lines: [line("l1", "EJ-9101", true), line("l2", "EJ-100", false)],
-  })));
+  }));
   await page.route(/\/api\/forecast\/products\/EJ-9101\/explanation$/, (r) => r.fulfill(json(explanation("EJ-9101"))));
   await page.route(/\/api\/forecast\/products\/EJ-100\/explanation$/, (r) => r.fulfill(json(explanation("EJ-100", {
     eligibility: "not_eligible", eligibility_reason_codes: ["new"], expected: null, method: "minmax_conservative", method_reason_code: "min_max_fallback", pattern: "new", abc: "C", xyz: "Z",

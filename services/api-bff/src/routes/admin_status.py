@@ -53,7 +53,7 @@ async def status(session: SessionData = Depends(require_roles("admin")), inv: In
     who = {"user_id": session.user_id, "roles": session.roles}
     freshness, jobs, runs, policy, mirror = await asyncio.gather(
         _card(inv.forward("GET", "/status/sources", **who)), _card(fc.forward("GET", "/imports/jobs", **who)),
-        _card(fc.forward("GET", "/runs", params={"limit": 10}, **who)), _card(proc.forward("GET", "/policy-overrides", params={"status": "all", "limit": 20}, **who)),
+        _card(fc.forward("GET", "/runs", params={"limit": 5000}, **who)), _card(proc.forward("GET", "/policy-overrides", params={"status": "all"}, **who)),
         _local(get_store().mirror_status))
     if policy.get("ok"):
         policy["data"] = without_variant_ids(policy["data"])                      # people see SKUs; the variant id stays inside the platform (rule 5)

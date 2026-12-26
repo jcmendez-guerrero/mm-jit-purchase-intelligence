@@ -11,7 +11,7 @@ export const SECTION_KEYS: ChartSeries["key"][] = ["expiry_bands", "coverage_buc
 interface Props {
   filters: DashFilters;
   onDrillBand: (band: "expired" | "d0_30" | "d31_60") => void;
-  /** Offer "Exportar" under each chart (roles that may see costs). */
+  /** Offer "Exportar" in each chart (roles that may see costs). */
   canExport?: boolean | undefined;
   loadedAt?: string | null | undefined;
   onForbidden?: (() => void) | undefined;
@@ -23,17 +23,19 @@ interface Props {
 export const ChartsSection: React.FC<Props> = ({ filters, onDrillBand, canExport, loadedAt, onForbidden, version }) => {
   const { t } = useTranslation();
   const [charts, setCharts] = useState<ChartSeries[] | null>(null);
+  const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const key = JSON.stringify([filters, version ?? 0]);
 
   const load = useCallback(() => {
     let live = true;
-    setCharts(null);
+    setUpdating(true);                                       // the previous charts stay until the new ones arrive (FR-045)
     setError(null);
     api
       .getDashboardCharts((JSON.parse(key) as [DashFilters, number])[0], SECTION_KEYS)
       .then((r) => live && setCharts(r.charts))
-      .catch((err) => live && setError(errorMessage(err, t("dashboard.chart.error"))));
+      .catch((err) => live && setError(errorMessage(err, t("dashboard.chart.error"))))
+      .finally(() => live && setUpdating(false));
     return () => {
       live = false;
     };
@@ -44,15 +46,14 @@ export const ChartsSection: React.FC<Props> = ({ filters, onDrillBand, canExport
   if (error) return <ScreenState state="error" errorHint={error} onRetry={() => void load()} />;
   if (!charts) return <ScreenState state="loading" skeletonShape="dashboard" skeletonLines={4} />;
   return (
-    <>
+    <div className="mmi-chart-grid">
       {charts.map((c) => (
-        <React.Fragment key={c.key}>
-          <AnalyticChart chart={c} onRetry={() => void load()} onDrillBand={onDrillBand} />
-          {canExport && c.state === "ok" && (
+        <AnalyticChart key={`${c.key} ${key}`} chart={c} updating={updating} onRetry={() => void load()} onDrillBand={onDrillBand}
+          action={canExport && c.state === "ok" && (
             <ExportButton view={{ kind: "chart", chart: c.key }} filters={filters} loadedAt={loadedAt} onForbidden={onForbidden} label={t("dashboard.export.action")} ariaLabel={t("dashboard.export.chart", { title: t(`dashboard.chart.title.${c.key}`) })} />
           )}
-        </React.Fragment>
+        />
       ))}
-    </>
+    </div>
   );
 };

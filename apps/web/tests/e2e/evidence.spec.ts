@@ -1,5 +1,6 @@
 import { test, type Page } from "@playwright/test";
 import { json, overview, signIn } from "./dashboard-mock";
+import { mockScenario, mockSuppliers } from "./ui-helpers";
 
 /** T155: screenshots of the new Spanish screens as review evidence. Synthetic data only. Run with CAPTURE_EVIDENCE=1. */
 
@@ -38,9 +39,9 @@ test("dashboard", async ({ page }) => {
 
 test("scenarios", async ({ page }) => {
   await signIn(page);
-  await page.route("**/api/suppliers", (r) => r.fulfill(json([{ id: "s1", name: "Proveedor A" }, { id: "s2", name: "Proveedor B" }])));
+  await mockSuppliers(page, () => [{ id: "s1", name: "Proveedor A" }, { id: "s2", name: "Proveedor B" }]);
   await page.route("**/api/scenarios", (r) => r.fulfill(json({ scenarios: [{ id: "sc1", name: "Sin proveedor A", status: "ready", created_by: "buyer-1", created_at: recent, delta_total: "100.0000" }] })));
-  await page.route("**/api/scenarios/sc1", (r) => r.fulfill(json(DETAIL)));
+  await mockScenario(page, () => (DETAIL));
   await page.goto("/");
   await page.getByRole("navigation").getByRole("link", { name: "Escenarios", exact: true }).click();
   await page.getByRole("button", { name: "Abrir Sin proveedor A" }).click();

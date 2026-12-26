@@ -11,6 +11,7 @@ from typing import Any
 
 from audit.chain import append as audit
 from db.tables import product_refs, proposal_lines, special_order_allocations, special_order_lines, special_orders
+from mmi_common.paging import PageQuery, paginate
 from sqlalchemy import delete, select, update
 from sqlalchemy.engine import Connection
 
@@ -19,6 +20,7 @@ from special_orders import (
     FINAL,
     HANDED_OVER,
     IN_PROPOSAL,
+    LINE_STATES,
     ORDERED,
     PENDING,
     PENDING_LINK,
@@ -196,24 +198,42 @@ def flag_missing_customer(conn: Connection, customer_ref: int, actor: str, now: 
     return int(rows)
 
 
+def _in_state(order: dict[str, Any], state: str | None) -> bool:
+    return not state or any(ln["state"] == state for ln in order["lines"])
+
+
+def _search_text(order: dict[str, Any]) -> list[str]:
+    """SKU, product and customer; the customer of a blocked or deleted record is already absent from the summary, so no search or count can find it (rule 7b)."""
+    return [x for x in (*(ln[f] for ln in order["lines"] for f in ("sku", "product_name", "description")), order["customer_name"]) if x]
+
+
 def list_orders(conn: Connection, today: date, state: str | None = None, q: str | None = None, page: int = 1, size: int = 50) -> dict[str, Any]:
     """FR-020 and FR-024: summaries with filters, search by SKU, product or open customer, and the overdue and waiting flags."""
+    needle = (q or "").strip().lower()
+    out = [o for o in _summaries(conn, today) if _in_state(o, state) and (not needle or any(needle in x.lower() for x in _search_text(o)))]
+    start = (max(page, 1) - 1) * size
+    return {"orders": out[start:start + size], "total": len(out), "page": max(page, 1)}
+
+
+def page_orders(conn: Connection, today: date, state: str | None, query: PageQuery) -> dict[str, Any]:
+    """``list_orders`` with sort and page information (feature 023). An order is as advanced as its least advanced line."""
+    rows, info = paginate(
+        _summaries(conn, today), query, key=lambda o: o["id"], search=_search_text, keep=lambda o: _in_state(o, state),
+        sorts={"registered": lambda o: datetime.fromisoformat(o["registered_at"]), "needed": lambda o: o["date_needed"],
+               "state": lambda o: min((LINE_STATES.index(ln["state"]) for ln in o["lines"]), default=None)})
+    return {"orders": rows, "total": info["total"], "page": info["page"], "page_info": info}
+
+
+def _summaries(conn: Connection, today: date) -> list[dict[str, Any]]:
     lines = conn.execute(select(special_order_lines, product_refs.c.sku, product_refs.c.name)
                          .outerjoin(product_refs, product_refs.c.variant_id == special_order_lines.c.variant_id)).all()
     by_order: dict[str, list[Any]] = defaultdict(list)
     for ln in lines:
         by_order[ln.order_id].append(ln)
-    needle = (q or "").strip().lower()
     out = []
     for o in conn.execute(select(special_orders).order_by(special_orders.c.registered_at.desc(), special_orders.c.id)).all():
         ls = by_order.get(o.id, [])
-        if state and not any(ln.state == state for ln in ls):
-            continue
         shown = o.customer_state in SHOWN_CUSTOMER
-        if needle:
-            hay = [str(x).lower() for ln in ls for x in (ln.sku, ln.name, ln.description) if x] + ([o.customer_name.lower()] if shown and o.customer_name else [])
-            if not any(needle in h for h in hay):
-                continue
         waiting = [ln for ln in ls if ln.state == RECEIVED]
         days_waiting = max((today - _as_date(ln.state_changed_at)).days for ln in waiting) if waiting else None
         out.append({
@@ -223,8 +243,7 @@ def list_orders(conn: Connection, today: date, state: str | None = None, q: str 
             "waiting_for_collection": bool(waiting), "days_waiting": days_waiting,
             "lines": [{"id": ln.id, "sku": ln.sku, "product_name": ln.name, "description": ln.description, "qty": int(ln.qty), "state": ln.state} for ln in ls],
         })
-    start = (max(page, 1) - 1) * size
-    return {"orders": out[start:start + size], "total": len(out), "page": max(page, 1)}
+    return out
 
 
 def _as_date(ts: datetime) -> date:

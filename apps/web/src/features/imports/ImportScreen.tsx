@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, errorMessage, SeedDataset, SeedDryRun, SeedJob, SeedQuarantineRow, SeedUpload, SeedValidation } from "../../api/client";
-import { formatCurrencyEUR, formatDateTime } from "../../i18n/formatters";
+import { useSearchParams } from "react-router-dom";
+import { api, ApiError, errorMessage, SeedDataset, SeedDryRun, SeedJob, SeedUpload, SeedValidation } from "../../api/client";
+import { formatCurrencyEUR, formatDateTime, formatNumber } from "../../i18n/formatters";
 import { FormField } from "../../ui/FormField";
 import { ALL_FIELDS, canImport, canSelfActivate, detailProblem, fileProblem, hasLiveJob, isQueued, kindMix, MAX_DETAIL, missingFields, REQUIRED_FIELDS, ROLLBACK_REASONS, SELF_ACTIVATION_REASONS, setMapping, tidyDetail } from "./importsModel";
+import { QuarantineTable } from "./QuarantineTable";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { renderScreenState } from "../../ui/ScreenState";
 import { useScreenLoad } from "../../ui/useScreenLoad";
@@ -14,6 +16,7 @@ import { Card } from "../../ui/Card";
 import { Button } from "../../ui/Button";
 import { UnsavedChangesPrompt } from "../../ui/UnsavedChangesPrompt";
 import { PageActions } from "../../ui/PageActions";
+import { AddressNotice } from "../../ui/AddressNotice";
 import { DataTable } from "../../ui/DataTable";
 import { Icon } from "../../ui/Icon";
 
@@ -44,8 +47,12 @@ const ReasonSelect: React.FC<{ id: string; label: string; value: string; onChang
   );
 };
 
+/** The dataset whose set-aside rows are open: a link shows them again. */
+const DATASET = "conjunto";
+
 export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
   const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
   const screen = useScreenLoad(loadDatasets);
   const datasets = screen.data ?? [];
   const loadList = screen.retry;
@@ -54,7 +61,6 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
   const [upload, setUpload] = useState<SeedUpload | null>(null);
   const [map, setMap] = useState<Record<string, string>>({});
   const [validation, setValidation] = useState<SeedValidation | null>(null);
-  const [quarantine, setQuarantine] = useState<SeedQuarantineRow[]>([]);
   const [dry, setDry] = useState<SeedDryRun | null>(null);
   const [ack, setAck] = useState(false);
   const [activateCode, setActivateCode] = useState("");
@@ -102,9 +108,9 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
     try {
       const r = await api.uploadSeed(file, name);
       setUpload(r);
+      setParams({}, { replace: true });
       setMap(r.suggested_mapping);
       setValidation(null);
-      setQuarantine([]);
       setDry(null);
       setAck(false);
       setNotice(t("imports.uploaded", { rows: r.row_count }));
@@ -126,7 +132,7 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
         return;
       }
       setValidation(v);
-      setQuarantine((await api.getSeedQuarantine(upload.id)).rows);
+      setParams({ [DATASET]: upload.id }, { replace: true });
       setDry(null);
       await loadList();
     } catch (err) {
@@ -153,6 +159,7 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
       setActivateCode("");
       setActivateDetail("");
       setUpload(null);
+      setParams({}, { replace: true });
       setValidation(null);
       setDry(null);
       await loadList();
@@ -168,6 +175,7 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
     try {
       await api.rejectSeed(upload.id);
       setUpload(null);
+      setParams({}, { replace: true });
       setValidation(null);
       await loadList();
     } catch (err) {
@@ -191,6 +199,9 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
   const missing = missingFields(map);
 
   const dirty = canEdit && upload !== null;
+  const asked = params.get(DATASET);
+  const linked = datasets.find((d) => d.id === asked);
+  const linkedOpen = canEdit && linked !== undefined && !(validation && linked.id === upload?.id);      // the rows of the file being validated are in its own card
 
   const blocked = renderScreenState(screen, { skeletonLines: 3 });
   if (blocked) {
@@ -228,6 +239,7 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
       <Card as="div">
         <h2 id="imports-title">{t("imports.title")}</h2>
         <p className="mmi-muted">{t("imports.subtitle")}</p>
+        {!linkedOpen && !validation && <AddressNotice known={[DATASET]} unresolved={asked && !linked ? [DATASET] : []} />}
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {!canEdit && <p className="mmi-muted">{t("imports.read_only")}</p>}
@@ -235,12 +247,14 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
         {canEdit && (
           <>
             <h3>{t("imports.step.template")}</h3>
-            <a className="mmi-button mmi-button--secondary" href="/api/imports/template?format=csv" download>
-              {t("imports.template_csv")}
-            </a>{" "}
-            <a className="mmi-button mmi-button--secondary" href="/api/imports/template?format=xlsx" download>
-              {t("imports.template_xlsx")}
-            </a>
+            <div className="mmi-actions">
+              <a className="mmi-button mmi-button--secondary" href="/api/imports/template?format=csv" download>
+                {t("imports.template_csv")}
+              </a>
+              <a className="mmi-button mmi-button--secondary" href="/api/imports/template?format=xlsx" download>
+                {t("imports.template_xlsx")}
+              </a>
+            </div>
 
             <h3>{t("imports.step.upload")}</h3>
             <p className="mmi-muted">{t("imports.limits", { mb: MAX_BYTES / (1024 * 1024) })}</p>
@@ -251,155 +265,154 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
               </div>
               <FormField id="imp-name" label={t("imports.name")} value={name} onChange={setName} />
               <PageActions>
-                <Button disabled={!file} onClick={() => void doUpload()}>
+                <Button variant={upload ? "secondary" : "primary"} disabled={!file} onClick={() => void doUpload()}>
                   {t("imports.upload")}
                 </Button>
               </PageActions>
             </div>
           </>
         )}
+      </Card>
 
-        {canEdit && upload && (
-          <>
-            {upload.duplicate_of && <p role="note">{t("imports.duplicate")}</p>}
-            <h3>{t("imports.step.map")}</h3>
-            <div className="mmi-table-wrapper"><table aria-label={t("imports.step.map")} className="mmi-table">
-              <thead>
-                <tr>
-                  <th>{t("imports.mapping.header")}</th>
-                  <th>{t("imports.mapping.field")}</th>
-                  <th>{t("imports.mapping.use")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {upload.headers.map((h) => (
-                  <tr key={h}>
-                    <td>{h}</td>
-                    <td>
-                      <select aria-label={`${t("imports.mapping.field")}: ${h}`} value={map[h] ?? ""} onChange={(e) => setMap(setMapping(map, h, e.target.value))}>
-                        <option value="">{t("imports.mapping.none")}</option>
-                        {ALL_FIELDS.map((f) => (
-                          <option key={f} value={f}>
-                            {t(`imports.field.${f}`)}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td>{(REQUIRED_FIELDS as readonly string[]).includes(map[h] ?? "") && <StatusBadge domain="tag" code="required" />}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>
-            {missing.length > 0 && (
-              <ul className="mmi-missing-list" aria-label={t("imports.mapping.use")}>
-                {missing.map((f) => (
-                  <li key={f}>
-                    <Icon name="error" />
-                    {t("imports.mapping.missing_one", { field: t(`imports.field.${f}`) })}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {missing.length > 0 && <p role="alert" id="imp-missing">{t("imports.mapping.missing", { fields: missing.map((f) => t(`imports.field.${f}`)).join(", ") })}</p>}
-
-            <h4>{t("imports.preview")}</h4>
-            <div className="mmi-table-wrapper"><table aria-label={t("imports.preview")} className="mmi-table">
-              <thead>
-                <tr>
-                  {Object.values(map).map((f) => (
-                    <th key={f}>{t(`imports.field.${f}`)}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {upload.preview.map((row, i) => (
-                  <tr key={i}>
-                    {Object.values(map).map((f) => (
-                      <td key={f}>{row[f] ?? ""}</td>
+      {canEdit && upload && (
+        <Card as="div">
+          {upload.duplicate_of && <p role="note">{t("imports.duplicate")}</p>}
+          <h3>{t("imports.step.map")}</h3>
+          <p className="mmi-muted">{t("imports.mapping.count", { total: formatNumber(upload.headers.length), used: formatNumber(Object.keys(map).length) })}</p>
+          <DataTable
+            id="importacion-columnas"
+            ariaLabel={t("imports.step.map")}
+            rows={upload.headers}
+            rowKey={(h) => h}
+            columns={[
+              { id: "header", header: t("imports.mapping.header"), cell: (h) => h },
+              {
+                id: "field",
+                header: t("imports.mapping.field"),
+                cell: (h) => (
+                  <select aria-label={`${t("imports.mapping.field")}: ${h}`} value={map[h] ?? ""} onChange={(e) => setMap(setMapping(map, h, e.target.value))}>
+                    <option value="">{t("imports.mapping.none")}</option>
+                    {ALL_FIELDS.map((f) => (
+                      <option key={f} value={f}>
+                        {t(`imports.field.${f}`)}
+                      </option>
                     ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>
+                  </select>
+                ),
+              },
+              { id: "use", header: t("imports.mapping.use"), cell: (h) => (REQUIRED_FIELDS as readonly string[]).includes(map[h] ?? "") && <StatusBadge domain="tag" code="required" /> },
+            ]}
+          />
+          {missing.length > 0 && (
+            <ul className="mmi-missing-list" aria-label={t("imports.mapping.use")}>
+              {missing.map((f) => (
+                <li key={f}>
+                  <Icon name="error" />
+                  {t("imports.mapping.missing_one", { field: t(`imports.field.${f}`) })}
+                </li>
+              ))}
+            </ul>
+          )}
+          {missing.length > 0 && <p role="alert" id="imp-missing">{t("imports.mapping.missing", { fields: missing.map((f) => t(`imports.field.${f}`)).join(", ") })}</p>}
 
-            <h3>{t("imports.step.validate")}</h3>
-            <Button disabled={missing.length > 0} {...(missing.length > 0 ? { "aria-describedby": "imp-missing" } : {})} onClick={() => void doValidate()}>
+          <h4>{t("imports.preview")}</h4>
+          <p className="mmi-muted">{t("imports.preview_count", { shown: formatNumber(upload.preview.length), total: formatNumber(upload.row_count) })}</p>
+          <DataTable
+            id="importacion-muestra"
+            ariaLabel={t("imports.preview")}
+            rows={upload.preview.map((values, position) => ({ values, position }))}
+            rowKey={(row) => row.position}
+            columns={Object.values(map).map((f) => ({ id: f, header: t(`imports.field.${f}`), cell: (row: { values: Record<string, string> }) => row.values[f] ?? "", ...(f === "quantity" ? { align: "end" as const } : {}) }))}
+          />
+
+          <h3>{t("imports.step.validate")}</h3>
+          <div className="mmi-actions">
+            <Button variant={validation ? "secondary" : "primary"} disabled={missing.length > 0} {...(missing.length > 0 ? { "aria-describedby": "imp-missing" } : {})} onClick={() => void doValidate()}>
               {t("imports.validate")}
-            </Button>{" "}
+            </Button>
             <Button variant="secondary" onClick={() => setConfirming("reject")}>
               {t("imports.reject")}
             </Button>
-          </>
-        )}
+          </div>
+        </Card>
+      )}
 
-        {canEdit && validation && upload && (
-          <>
-            <p role="status">{t("imports.validated", { accepted: validation.accepted, quarantined: validation.quarantined, origin: t(`imports.origin.${validation.origin}`) })}</p>
-            <h4>{t("imports.quarantine")}</h4>
-            {quarantine.length === 0 ? (
-              <p>{t("imports.quarantine_none")}</p>
-            ) : (
-              <>
-                <ul>
-                  {quarantine.slice(0, 50).map((q) => (
-                    <li key={q.row_no}>
-                      {t("imports.quarantine_row", { row: q.row_no })}: {t(`errors.${q.reason_key}`, { defaultValue: q.reason_key })}
-                    </li>
-                  ))}
-                </ul>
+      {linkedOpen && (
+        <Card as="div">
+          <h3>{t("imports.quarantine")}</h3>
+          <p>{`v${linked.version} · ${linked.name}`}</p>
+          <QuarantineTable key={linked.id} datasetId={linked.id} round={0} />
+          <div className="mmi-actions">
+            <Button variant="secondary" onClick={() => setParams({}, { replace: true })}>{t("imports.quarantine_close")}</Button>
+          </div>
+        </Card>
+      )}
+
+      {canEdit && validation && upload && (
+        <Card as="div">
+          <p role="status">{t("imports.validated", { accepted: validation.accepted, quarantined: validation.quarantined, origin: t(`imports.origin.${validation.origin}`) })}</p>
+          <h4>{t("imports.quarantine")}</h4>
+          {validation.quarantined === 0 ? (
+            <p>{t("imports.quarantine_none")}</p>
+          ) : (
+            <>
+              {!linkedOpen && <QuarantineTable datasetId={upload.id} round={validation} />}
+              <div className="mmi-actions">
                 <a className="mmi-button mmi-button--secondary" href={`/api/imports/${upload.id}/quarantine?format=csv`} download>
                   {t("imports.download_csv")}
-                </a>{" "}
+                </a>
                 <a className="mmi-button mmi-button--secondary" href={`/api/imports/${upload.id}/quarantine?format=xlsx`} download>
                   {t("imports.download_xlsx")}
                 </a>
-              </>
-            )}
-
-            <h3>{t("imports.step.dryrun")}</h3>
-            <Button variant="secondary" onClick={() => void doDry()}>
-              {t("imports.dryrun")}
-            </Button>
-            {dry && (
-              <div role="region" aria-label={t("imports.step.dryrun")}>
-                <p>{t("imports.dryrun_rows", dry.rows)}</p>
-                <p>{t("imports.dryrun_gain", { count: dry.variants_gaining_history.length })}</p>
-                <p>{t("imports.dryrun_sparse", { count: dry.skipped_sparse.length })}</p>
-                {dry.overlap && (dry.overlap.days > 0 ? <p role="note">{t("imports.dryrun_overlap", dry.overlap)}</p> : <p>{t("imports.dryrun_overlap_none")}</p>)}
-                {dry.backtest.status === "ok" ? (
-                  <div>
-                    <p>{t("imports.dryrun_backtest_title", { basis: t(`imports.dryrun_basis.${dry.backtest.basis === "actual_demand_only" ? "actual" : "active"}`) })}</p>
-                    <ul>
-                      <li>{t("imports.dryrun_backtest_before", { variants: dry.backtest.before.variants, cost: formatCurrencyEUR(dry.backtest.before.cost) })}</li>
-                      <li>{t("imports.dryrun_backtest_after", { variants: dry.backtest.after.variants, cost: formatCurrencyEUR(dry.backtest.after.cost) })}</li>
-                      <li>{t("imports.dryrun_backtest_delta", { value: formatCurrencyEUR(dry.backtest.delta_cost ?? "0") })}</li>
-                    </ul>
-                    <p className="mmi-muted">{t("imports.dryrun_backtest_note")}</p>
-                  </div>
-                ) : (
-                  <p className="mmi-muted">{t("imports.dryrun_backtest_insufficient")}</p>
-                )}
               </div>
-            )}
+            </>
+          )}
 
-            <h3>{t("imports.step.activate")}</h3>
-            {upload.duplicate_of && (
-              <label>
-                <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> {t("imports.acknowledge_duplicate")}
-              </label>
-            )}
-            {canSelfActivate(userRoles) && (
-              <>
-                <ReasonSelect id="imp-activate-reason" label={t("imports.reason.activate_label")} value={activateCode} onChange={setActivateCode} codes={SELF_ACTIVATION_REASONS} prefix="imports.reason.activate" />
-                <FormField id="imp-activate-detail" label={t("imports.reason.detail", { max: MAX_DETAIL })} value={activateDetail} onChange={setActivateDetail} maxLength={MAX_DETAIL} />
-              </>
-            )}
-            <Button disabled={validation.accepted === 0} onClick={() => setConfirming("activate")}>
-              {t("imports.activate")}
-            </Button>
-          </>
-        )}
+          <h3>{t("imports.step.dryrun")}</h3>
+          <Button variant="secondary" onClick={() => void doDry()}>
+            {t("imports.dryrun")}
+          </Button>
+          {dry && (
+            <div role="region" aria-label={t("imports.step.dryrun")}>
+              <p>{t("imports.dryrun_rows", dry.rows)}</p>
+              <p>{t("imports.dryrun_gain", { count: dry.variants_gaining_history.length })}</p>
+              <p>{t("imports.dryrun_sparse", { count: dry.skipped_sparse.length })}</p>
+              {dry.overlap && (dry.overlap.days > 0 ? <p role="note">{t("imports.dryrun_overlap", dry.overlap)}</p> : <p>{t("imports.dryrun_overlap_none")}</p>)}
+              {dry.backtest.status === "ok" ? (
+                <div>
+                  <p>{t("imports.dryrun_backtest_title", { basis: t(`imports.dryrun_basis.${dry.backtest.basis === "actual_demand_only" ? "actual" : "active"}`) })}</p>
+                  <ul>
+                    <li>{t("imports.dryrun_backtest_before", { variants: dry.backtest.before.variants, cost: formatCurrencyEUR(dry.backtest.before.cost) })}</li>
+                    <li>{t("imports.dryrun_backtest_after", { variants: dry.backtest.after.variants, cost: formatCurrencyEUR(dry.backtest.after.cost) })}</li>
+                    <li>{t("imports.dryrun_backtest_delta", { value: formatCurrencyEUR(dry.backtest.delta_cost ?? "0") })}</li>
+                  </ul>
+                  <p className="mmi-muted">{t("imports.dryrun_backtest_note")}</p>
+                </div>
+              ) : (
+                <p className="mmi-muted">{t("imports.dryrun_backtest_insufficient")}</p>
+              )}
+            </div>
+          )}
 
+          <h3>{t("imports.step.activate")}</h3>
+          {upload.duplicate_of && (
+            <label>
+              <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> {t("imports.acknowledge_duplicate")}
+            </label>
+          )}
+          {canSelfActivate(userRoles) && (
+            <>
+              <ReasonSelect id="imp-activate-reason" label={t("imports.reason.activate_label")} value={activateCode} onChange={setActivateCode} codes={SELF_ACTIVATION_REASONS} prefix="imports.reason.activate" />
+              <FormField id="imp-activate-detail" label={t("imports.reason.detail", { max: MAX_DETAIL })} value={activateDetail} onChange={setActivateDetail} maxLength={MAX_DETAIL} />
+            </>
+          )}
+          <Button disabled={validation.accepted === 0} onClick={() => setConfirming("activate")}>
+            {t("imports.activate")}
+          </Button>
+        </Card>
+      )}
+
+      <Card as="div">
         <h3>{t("imports.jobs")}</h3>
         <Button variant="secondary" onClick={() => void loadJobs()}>
           {t("imports.jobs_refresh")}
@@ -407,7 +420,7 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
         {jobs.length === 0 ? (
           <p>{t("imports.jobs_empty")}</p>
         ) : (
-          <DataTable
+          <DataTable id="importaciones"
             ariaLabel={t("imports.jobs")}
             rows={jobs}
             rowKey={(j) => j.id}
@@ -421,12 +434,14 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
             ]}
           />
         )}
+      </Card>
 
+      <Card as="div">
         <h3>{t("imports.datasets")}</h3>
         {datasets.length === 0 ? (
           <EmptyState title={t("imports.none")} hint="" />
         ) : (
-          <DataTable
+          <DataTable id="conjuntos"
             ariaLabel={t("imports.datasets")}
             rows={datasets}
             rowKey={(d) => d.id}
@@ -434,12 +449,19 @@ export const ImportScreen: React.FC<Props> = ({ userRoles }) => {
               { id: "version", header: t("imports.col.version"), cell: (d) => d.version, sortValue: (d) => d.version, align: "end" },
               { id: "status", header: t("imports.col.status"), cell: (d) => <StatusBadge domain="import" code={d.status} />, sortValue: (d) => d.status },
               { id: "origin", header: t("imports.col.origin"), cell: (d) => t(`imports.origin.${d.origin}`), sortValue: (d) => d.origin },
-              { id: "rows", header: t("imports.col.rows"), cell: (d) => d.accepted, sortValue: (d) => d.accepted, align: "end" },
+              { id: "rows", header: t("imports.col.rows"), cell: (d) => formatNumber(d.accepted), sortValue: (d) => d.accepted, align: "end" },
               { id: "by", header: t("imports.col.by"), cell: (d) => d.uploader, sortValue: (d) => d.uploader },
               { id: "validated", header: t("imports.col.validated_by"), cell: (d) => d.validated_by ?? "—", sortValue: (d) => d.validated_by ?? "" },
               { id: "activated", header: t("imports.col.activated_by"), cell: (d) => (d.activated_by ? (d.self_activated ? t("imports.self_activated", { who: d.activated_by }) : d.activated_by) : "—"), sortValue: (d) => d.activated_by ?? "" },
               { id: "kinds", header: t("imports.col.kinds"), cell: (d) => kindMix(d.kinds, (k) => t(`imports.kind.${k}`, { defaultValue: k })) },
               { id: "reason", header: t("imports.col.rollback_reason"), cell: (d) => (d.rollback_reason_code ? [t(`imports.reason.rollback.${d.rollback_reason_code}`, { defaultValue: d.rollback_reason_code }), d.rollback_reason_detail].filter(Boolean).join(" · ") : "—") },
+              ...(canEdit ? [{
+                id: "quarantine", header: t("imports.quarantine"), cell: (d: (typeof datasets)[number]) => (d.quarantined === 0 ? "—" : (
+                  <Button variant="secondary" small aria-label={t("imports.quarantine_open", { n: d.quarantined, version: d.version })} onClick={() => setParams({ [DATASET]: d.id }, { replace: true })}>
+                    {formatNumber(d.quarantined)}
+                  </Button>
+                )),
+              }] : []),
             ]}
           />
         )}

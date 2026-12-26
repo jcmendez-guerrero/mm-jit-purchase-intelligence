@@ -16,7 +16,6 @@ export interface DraftLine {
   stock?: StockFigure | null;
 }
 
-export const PAGE_SIZE = 50; // orders in one answer of the list
 export const DESCRIPTION_MAX = 120;
 export const ORDER_ROLES = ["shop", "buyer", "admin"];
 export const LINE_STATES = [

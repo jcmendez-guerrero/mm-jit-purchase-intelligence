@@ -35,4 +35,9 @@ describe("dashboard filters in the address", () => {
     const f = { warehouse: 3, supplier: "sup-b", from: "2026-10-01", to: "2026-10-31" };
     expect(parseDashboardFilters(writeDashboardFilters(f, p(""))).filters).toEqual(f);
   });
+
+  it("drops a range that the service does not answer: under 7 days or over 1,096 (T101)", () => {
+    for (const q of ["desde=2026-11-04&hasta=2026-11-09", "desde=2023-11-09&hasta=2026-11-09"]) expect(parseDashboardFilters(p(q))).toEqual({ filters: {}, ignored: ["desde", "hasta"] });
+    for (const q of ["desde=2026-11-03&hasta=2026-11-09", "desde=2023-11-10&hasta=2026-11-09"]) expect(parseDashboardFilters(p(q)).ignored).toEqual([]);
+  });
 });

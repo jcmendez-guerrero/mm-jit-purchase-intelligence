@@ -22,10 +22,21 @@
         "expiry_band"
       ]
     },
-    "truncated": { "type": "boolean" },
-    "total": { "type": "integer", "minimum": 0 },
-    "offset": { "type": "integer", "minimum": 0 },
-    "sum": { "type": ["string", "null"], "pattern": "^-?\\d+(\\.\\d+)?$" },
+    "truncated": {
+      "type": "boolean"
+    },
+    "total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sum": {
+      "type": ["string", "null"],
+      "pattern": "^-?\\d+(\\.\\d+)?$"
+    },
     "rows": {
       "type": "array",
       "items": {
@@ -33,15 +44,24 @@
         "additionalProperties": false,
         "required": ["variant_id", "sku", "name", "figure"],
         "properties": {
-          "variant_id": { "type": "integer" },
-          "sku": { "type": ["string", "null"] },
-          "name": { "type": ["string", "null"] },
+          "variant_id": {
+            "type": "integer"
+          },
+          "sku": {
+            "type": ["string", "null"]
+          },
+          "name": {
+            "type": ["string", "null"]
+          },
           "figure": {
             "type": ["string", "null"],
             "pattern": "^-?\\d+(\\.\\d+)?$"
           }
         }
       }
+    },
+    "page_info": {
+      "$ref": "page_info.v1.schema.json"
     }
   }
 }

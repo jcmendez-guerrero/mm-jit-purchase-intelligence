@@ -1,29 +1,23 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorMessage, QueueItem } from "../../api/client";
 import { useActionNotice } from "../../ui/NoticeProvider";
 import { Button } from "../../ui/Button";
 import { Card as Panel } from "../../ui/Card";
 import { DataTable } from "../../ui/DataTable";
+import { renderScreenState } from "../../ui/ScreenState";
+import { useScreenLoad } from "../../ui/useScreenLoad";
 import { canRetryItem } from "./opsModel";
+
+const loadQueue = async () => (await api.getQueue()).items;
 
 /** One list for role-mirror items, import jobs, forecast runs and queue dead letters, with a safe retry. */
 export const QueuePanel: React.FC = () => {
   const { t } = useTranslation();
-  const [items, setItems] = useState<QueueItem[] | null>(null);
+  const screen = useScreenLoad(loadQueue);
+  const items = screen.data;
   const [error, setError] = useState<string | null>(null);
   const [, setNotice] = useActionNotice();
-
-  const load = useCallback(async () => {
-    try {
-      setItems((await api.getQueue()).items);
-    } catch (err) {
-      setError(errorMessage(err, t("common.error")));
-    }
-  }, [t]);
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const retry = async (i: QueueItem & { kind: "mirror" | "import" | "forecast" }) => {
     setError(null);
@@ -33,15 +27,16 @@ export const QueuePanel: React.FC = () => {
     } catch (err) {
       setError(errorMessage(err, t("common.error")));
     }
-    await load();
+    await screen.retry();
   };
 
   return (
     <Panel className="mmi-mb-4" aria-label={t("admin.queue.title")}>
       <h4>{t("admin.queue.title")}</h4>
       {error && <p className="mmi-error" role="alert">{error}</p>}
+      {renderScreenState(screen, { skeletonShape: "table", skeletonLines: 3 })}
       {items && (items.length === 0 ? <p>{t("admin.queue.empty")}</p> : (
-        <DataTable
+        <DataTable id="admin-cola"
           ariaLabel={t("admin.queue.title")}
           rows={items}
           rowKey={(i) => `${i.kind}:${i.id}`}

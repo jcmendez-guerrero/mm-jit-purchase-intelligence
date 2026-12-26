@@ -102,6 +102,10 @@
         }
       }
     },
+    "total_cost": {
+      "type": "string",
+      "description": "The cost of the whole proposal: the total_cost of its supplier groups added up by the service (feature 023)"
+    },
     "supplier_groups": {
       "type": "array",
       "items": {

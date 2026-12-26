@@ -9,8 +9,9 @@ from typing import Any
 
 from db.tables import seed_datasets
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Response, UploadFile
-from i18n import t
+from i18n import catalogue, t
 from mmi_common.errors import error_code
+from mmi_common.paging import PageQuery, optional_page_query, paginate
 from mmi_common.service import reject_nul
 from pydantic import BaseModel
 from runs.runner import RunConfig
@@ -169,12 +170,22 @@ def build_router(app: FastAPI) -> APIRouter:
             raise refuse(exc) from exc
 
     @router.get("/{dataset_id}/quarantine")
-    def quarantine(dataset_id: str, format: str = Query(default="json", pattern="^(json|csv|xlsx)$"), conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> Any:
+    def quarantine(dataset_id: str, format: str = Query(default="json", pattern="^(json|csv|xlsx)$"), page: PageQuery | None = Depends(optional_page_query),
+                   reason: str | None = Query(default=None, max_length=60), conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> Any:
+        """Every quarantined row, or one page of them when ``page`` is present (feature 023). A file always has every row."""
         if conn.execute(select(seed_datasets.c.id).where(seed_datasets.c.id == dataset_id)).first() is None:
             raise HTTPException(404, "import_unknown_dataset")
         rows = lc.quarantine_list(conn, dataset_id)
-        if format == "json":
+        if format == "json" and page is None:
             return {"rows": rows}
+        if format == "json" and page is not None:
+            if reason is not None and f"reason.{reason}" not in catalogue():
+                raise HTTPException(422, "request_invalid")
+            text = lambda r: catalogue().get(f"reason.{r['reason_key']}", r["reason_key"])                    # noqa: E731
+            shown, info = paginate(rows, page, key=lambda r: (r["row_no"], r["reason_key"]), sorts={"row": lambda r: r["row_no"], "reason": text},
+                                   search=lambda r: (str(r["row_no"]), text(r), *(str(v) for v in r["params"].values())),
+                                   keep=(lambda r: r["reason_key"] == reason) if reason else None)
+            return {"rows": shown, "page_info": info}
         texts = [(r["row_no"], t(f"reason.{r['reason_key']}")) for r in rows]
         if format == "xlsx":
             return Response(tpl.quarantine_xlsx(texts), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

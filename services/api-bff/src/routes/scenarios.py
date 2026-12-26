@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from auth.session import SessionData
 from clients.procurement import ProcurementClient
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
-from routes.api import EXPORT_ROLES, get_procurement_client
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response
+from mmi_common.paging import PageQuery, page_query
+from routes.api import EXPORT_ROLES, ID_FILTER, fetch_page, get_procurement_client
 from routes.rbac import require_roles
 
 router = APIRouter(prefix="/scenarios")
@@ -36,8 +37,15 @@ async def listing(session: SessionData = Depends(require_roles(*READ)), proc: Pr
 
 
 @router.get("/{sid}")
-async def read(sid: str, session: SessionData = Depends(require_roles(*READ)), proc: ProcurementClient = Depends(get_procurement_client)) -> Any:
-    return _without_ids(await proc.forward("GET", f"/scenarios/{sid}", user_id=session.user_id, roles=session.roles))
+async def read(sid: str, lines: Literal["none"] | None = Query(None, description="none leaves out the lines; totals stay"), session: SessionData = Depends(require_roles(*READ)),
+               proc: ProcurementClient = Depends(get_procurement_client)) -> Any:
+    return _without_ids(await proc.forward("GET", f"/scenarios/{sid}", params={"lines": lines} if lines else None, user_id=session.user_id, roles=session.roles))
+
+
+@router.get("/{sid}/lines")
+async def lines_page(sid: str = Path(pattern=ID_FILTER), page: PageQuery = Depends(page_query), supplier_id: str | None = Query(None, pattern=ID_FILTER),
+                     session: SessionData = Depends(require_roles(*READ)), proc: ProcurementClient = Depends(get_procurement_client)) -> Any:
+    return await fetch_page(proc, session, f"/scenarios/{sid}/lines", page, supplier_id=supplier_id)
 
 
 @router.post("/{sid}/promote", status_code=201)

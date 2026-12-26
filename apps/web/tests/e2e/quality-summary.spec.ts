@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { json } from "./dashboard-mock";
+import { json, pageInfo } from "./dashboard-mock";
 import { signInAs } from "./ui-helpers";
 
 /**
@@ -33,8 +33,8 @@ type Decision = "pending" | "accepted" | "excluded";
 async function mockQuality(page: Page, opts: { staleMfa?: boolean } = {}) {
   let decision: Decision = "pending";
   const decisions: unknown[] = [];
-  await page.route("**/api/data-quality/import-errors**", (r) => r.fulfill(json({ items: [] })));
-  await page.route("**/api/data-quality/sync-issues**", (r) => r.fulfill(json({ total: 0, items: [] })));   // feature 022 section
+  await page.route("**/api/data-quality/import-errors**", (r) => r.fulfill(json({ count: 0, items: [], page_info: pageInfo(0) })));
+  await page.route("**/api/data-quality/sync-issues**", (r) => r.fulfill(json({ total: 0, items: [], page_info: pageInfo(0) })));   // feature 022 section
   await page.route(/\/api\/quality\/products\/EJ-9104$/, (r) => r.fulfill(json(summary)));
   await page.route(/\/api\/quality\/products\/NOPE$/, (r) => r.fulfill(json({ detail: "quality_product_not_found" }, 404)));
   await page.route(/\/api\/quality\/products\/EJ-9104\/anomalies$/, (r) =>

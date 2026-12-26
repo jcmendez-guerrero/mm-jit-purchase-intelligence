@@ -137,9 +137,9 @@ class DownstreamClient:
             return await client.put(path, json=json, headers={**self._headers(user_id, roles), **(extra_headers or {})})
 
     async def patch(self, path: str, json: Any = None, user_id: str | None = None, roles: list[str] | None = None,
-                    extra_headers: dict[str, str] | None = None) -> httpx.Response:
+                    extra_headers: dict[str, str] | None = None, params: dict[str, Any] | None = None) -> httpx.Response:
         async with httpx.AsyncClient(base_url=self.base_url, timeout=downstream_timeout()) as client:
-            return await client.patch(path, json=json, headers={**self._headers(user_id, roles), **(extra_headers or {})})
+            return await client.patch(path, json=json, params=params, headers={**self._headers(user_id, roles), **(extra_headers or {})})
 
     async def forward(self, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None, user_id: str | None = None,
                       roles: list[str] | None = None, if_match: str | None = None, extra_headers: dict[str, str] | None = None) -> Any:

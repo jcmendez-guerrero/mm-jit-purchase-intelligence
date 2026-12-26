@@ -61,3 +61,12 @@ def test_a_bad_chart_request_is_refused_before_inventory_is_called(role_store):
         assert call("/api/dashboard/charts?" + bad, headers_for("v", ["viewer"]), inv).status_code == 422, bad
     inv.forward.assert_not_called()
     assert call("/api/dashboard/charts", {}, inv).status_code == 401
+
+
+def test_the_sku_page_names_the_supplier_and_opens_without_the_name(role_store):
+    page = {"sku": "SYN-001", "supplier": {"id": "sup-a"}}
+    inv = lambda: inventory(**{"/dashboard/skus/SYN-001": json.loads(json.dumps(page))})      # noqa: E731
+    res = call("/api/dashboard/skus/SYN-001", headers_for("v", ["viewer"]), inv(), inventory(**{"/suppliers": [{"id": "sup-a", "name": "Proveedor Sintético"}]}))
+    assert res.json()["supplier"] == {"id": "sup-a", "name": "Proveedor Sintético"}
+    res = call("/api/dashboard/skus/SYN-001", headers_for("v", ["viewer"]), inv(), inventory(**{"/suppliers": RuntimeError("down")}))
+    assert res.status_code == 200 and res.json()["supplier"] == {"id": "sup-a", "name": None}

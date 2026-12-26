@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/scenario_line_page.v1",
+  "title": "ScenarioLinePage",
+  "description": "GET /scenarios/{id}/lines: the order lines of a scenario as GET /scenarios/{id} sends them, plus their supplier (feature 023).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["page_info", "items", "supplier_counts"],
+  "properties": {
+    "page_info": {
+      "$ref": "page_info.v1.schema.json"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "sku",
+          "name",
+          "supplier_id",
+          "supplier_name",
+          "qty",
+          "line_total"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "integer"
+          },
+          "sku": {
+            "type": ["string", "null"]
+          },
+          "name": {
+            "type": ["string", "null"]
+          },
+          "supplier_id": {
+            "type": "string"
+          },
+          "supplier_name": {
+            "type": ["string", "null"]
+          },
+          "qty": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "line_total": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          }
+        }
+      }
+    },
+    "supplier_counts": {
+      "type": "array",
+      "description": "Lines of each supplier in the whole proposal or scenario, before search and filters",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["supplier_id", "supplier_name", "count"],
+        "properties": {
+          "supplier_id": {
+            "type": "string"
+          },
+          "supplier_name": {
+            "type": ["string", "null"]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

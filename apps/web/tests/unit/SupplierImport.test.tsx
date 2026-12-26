@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, SupplierSummary } from "../../src/api/client";
 import { LocalLoadScreen } from "../../src/features/localload/LocalLoadScreen";
 import { SupplierImport } from "../../src/features/suppliers/SupplierImport";
-import { SupplierReview } from "../../src/features/suppliers/SupplierReview";
+import { SupplierReview, useSupplierReview } from "../../src/features/suppliers/SupplierReview";
 import { SuppliersScreen } from "../../src/features/suppliers/SuppliersScreen";
 import "../../src/i18n";
+import { listOf, mockPages, renderAt } from "./paged";
+
+/** The list with its own view, as the screen gives it. */
+const Review: React.FC<Omit<React.ComponentProps<typeof SupplierReview>, "view">> = (props) => <SupplierReview view={useSupplierReview()} {...props} />;
 
 const sup = (id: string, over: Partial<SupplierSummary> = {}): SupplierSummary => ({
   id, name: `Proveedor ${id}`, terms: null, version: 0, supplier_version: 2, status: "active", classification: "unclassified", origin: "imported",
@@ -14,9 +19,7 @@ const sup = (id: string, over: Partial<SupplierSummary> = {}): SupplierSummary =
 });
 
 beforeEach(() => {
-  vi.spyOn(api, "getSupplierReviewItems").mockResolvedValue([]);
-  vi.spyOn(api, "getLocalLoadReview").mockResolvedValue([]);
-  vi.spyOn(api, "getLocalLoadDifferences").mockResolvedValue([]);
+  mockPages({});
 });
 afterEach(() => {
   cleanup();
@@ -66,20 +69,21 @@ describe("SupplierImport", () => {
 
   it("is offered to managers only on the suppliers screen", async () => {
     vi.spyOn(api, "getSuppliers").mockResolvedValue([sup("a")]);
-    const { unmount } = render(<SuppliersScreen userRoles={["viewer"]} />);
+    mockPages({ "/suppliers/page": listOf([sup("a")]) });
+    const { unmount } = renderAt(<SuppliersScreen userRoles={["viewer"]} />);
     await screen.findByRole("button", { name: "Proveedor a" });
     expect(screen.queryByText("Proveedores importados por clasificar")).toBeNull();
     unmount();
-    render(<SuppliersScreen userRoles={["viewer", "buyer"]} />);
+    renderAt(<SuppliersScreen userRoles={["viewer", "buyer"]} />);
     expect(await screen.findByText("Proveedores importados por clasificar")).toBeTruthy();
   });
 });
 
 describe("review of unparsed payment terms", () => {
   it("tells the buyer to edit the supplier", async () => {
-    vi.spyOn(api, "getSupplierReviewItems").mockResolvedValue([{ id: "i1", kind: "payment_terms_unparsed", supplier_id: "a", detail: "", status: "open", created_at: "x" }]);
-    render(<SupplierReview suppliers={[sup("a")]} onChanged={() => undefined} />);
-    const item = (await screen.findByText("Plazo de pago no interpretado")).closest("li") as HTMLElement;
+    mockPages({ "/suppliers/review-items/page": listOf([{ id: "i1", kind: "payment_terms_unparsed", supplier_id: "a", detail: "", status: "open", created_at: "2026-12-20T09:00:00Z" }]) });
+    renderAt(<Review suppliers={[sup("a")]} onChanged={() => undefined} />);
+    const item = (await screen.findByText("Plazo de pago no interpretado", { selector: "strong" })).closest("tr") as HTMLElement;
     expect(within(item).getByText(/indica el plazo de pago en días/)).toBeTruthy();
   });
 });
@@ -89,7 +93,8 @@ describe("local load of suppliers", () => {
     const result = { run_id: "r", kind: "suppliers" as const, rows: 4, loaded: 3, updated: 0, unchanged: 0, quarantined: 0, excluded: 1, services: 0, review: [] };
     const check = vi.spyOn(api, "checkLocalLoad").mockResolvedValue(result);
     const run = vi.spyOn(api, "runLocalLoad").mockResolvedValue(result);
-    render(<LocalLoadScreen userRoles={["buyer"]} />);
+    mockPages({});
+    renderAt(<LocalLoadScreen userRoles={["buyer"]} />);
     const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     expect(headings.slice(0, 3)).toEqual(["Proveedores", "Inventario y stock", "Movimientos de stock"]);
     fireEvent.change(screen.getByLabelText("Archivo de proveedores (CSV)"), { target: { files: [new File([new Uint8Array(5)], "proveedores.csv", { type: "text/csv" })] } });

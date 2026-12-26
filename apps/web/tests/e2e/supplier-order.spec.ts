@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { json, overview, signIn } from "./dashboard-mock";
+import { mockProposal } from "./ui-helpers";
 
 /** Feature 022, T092: once a proposal is approved, the buyer records the order placed with a supplier. Synthetic data, mocked backend. */
 
@@ -13,9 +14,7 @@ test("the buyer confirms the order of an approved proposal", async ({ page }) =>
   const group = () => ({ supplier_id: "s1", supplier_name: "Proveedor Sintético", supplier_name_short: "Proveedor Sintético", subtotal: "70.00", shipping: "0.00", total: "70.00", minimum_status: "met", free_delivery: true, confirmed_at: confirmed });
   await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview())));
   await page.route("**/api/proposals", (r) => r.fulfill(json([summary])));
-  await page.route("**/api/proposals/prop-12345678", (r) =>
-    r.fulfill(json({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [group()], lines: [line("l1", "SYN-1", 10), line("l2", "SYN-2", 10)] })),
-  );
+  await mockProposal(page, () => ({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [group()], lines: [line("l1", "SYN-1", 10), line("l2", "SYN-2", 10)] }));
   await page.route("**/api/proposals/prop-12345678/orders/s1/confirm", (r) => {
     sent = r.request().postDataJSON();
     confirmed = "2026-11-05T10:00:00Z";

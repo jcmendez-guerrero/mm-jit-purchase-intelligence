@@ -4,6 +4,7 @@ import { api, errorMessage, ProposalLine, SupplierGroup } from "../../api/client
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FormField } from "../../ui/FormField";
+import { UnsavedChangesPrompt } from "../../ui/UnsavedChangesPrompt";
 import { parseAmount } from "../costs/costsModel";
 import { parseQty } from "./proposalModel";
 
@@ -20,13 +21,17 @@ export const SupplierOrderForm: React.FC<{
 }> = ({ proposalId, group, lines, onConfirmed, onCancel }) => {
   const { t } = useTranslation();
   const [values, setValues] = useState(() => Object.fromEntries(lines.map((l) => [l.id, { qty: String(l.qty), cost: typed(l.unit_cost_with_recargo) }])));
+  const [touched, setTouched] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const read = lines.map((l) => ({ line_id: l.id, qty: parseQty(values[l.id]!.qty), cost_with_recargo: parseAmount(values[l.id]!.cost) }));
   const valid = read.every((r) => r.qty !== null && r.cost_with_recargo !== null);
-  const set = (id: string, patch: Partial<{ qty: string; cost: string }>) => setValues({ ...values, [id]: { ...values[id]!, ...patch } });
+  const set = (id: string, patch: Partial<{ qty: string; cost: string }>) => {
+    setTouched(true);
+    setValues({ ...values, [id]: { ...values[id]!, ...patch } });
+  };
   const supplier = group.supplier_name ?? "";
 
   const send = async () => {
@@ -45,6 +50,7 @@ export const SupplierOrderForm: React.FC<{
 
   return (
     <section aria-labelledby="supplier-order-title">
+      <UnsavedChangesPrompt dirty={touched} param="propuesta" />
       <h4 id="supplier-order-title">{t("proposals.order.title", { supplier })}</h4>
       <p>{t("proposals.order.hint")}</p>
       {error && (

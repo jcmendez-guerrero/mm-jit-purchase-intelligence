@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { json, pageInfo } from "./dashboard-mock";
 
 /** T105: the import wizard in Spanish, with a valid synthetic file and hostile ones. The backend is a small in-test store. */
 
-const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 const CSV = "SKU;Fecha;Cantidad;Tipo de dato;Origen;Sintético/Real;Notas\nEJ-9001;2026-01-05;2;estimado;Hoja sintética A;sintético;nota\nEJ-9999;2026-01-06;2;estimado;Hoja sintética A;sintético;\n";
 
 async function backend(page: Page, roles: string[]) {
@@ -22,7 +22,7 @@ async function backend(page: Page, roles: string[]) {
     state.validated.push(r.request().postDataJSON());
     return r.fulfill(json({ id: "d1", origin: "synthetic", accepted: 1, quarantined: 1, kinds: { estimated: 1 } }));
   });
-  await page.route("**/api/imports/d1/quarantine", (r) => r.fulfill(json({ rows: [{ row_no: 3, reason_key: "import_unknown_variant", params: {} }] })));
+  await page.route("**/api/imports/d1/quarantine?*", (r) => r.fulfill(json({ rows: [{ row_no: 3, reason_key: "import_unknown_variant", params: {} }], page_info: pageInfo(1) })));
   await page.route("**/api/imports/d1/dry-run", (r) => r.fulfill(json({ dataset_id: "d1", compared_with: null, rows: { added: 1, removed: 0, changed: 0, unchanged: 0 }, variants_gaining_history: [9001], variants_losing_history: [], skipped_sparse: [], overlap: { variants: 0, days: 0 }, backtest: { status: "ok", basis: "actual_demand_only", before: { variants: 3, windows: 90, cost: "120.00" }, after: { variants: 4, windows: 120, cost: "110.50" }, delta_cost: "-9.50" } })));
   await page.route("**/api/imports/d1/activate", (r) => {
     const body = r.request().postDataJSON() as { reason_code?: string };
@@ -56,7 +56,7 @@ test.describe("Predictive data import (T105)", () => {
     await expect(page.getByLabel("Campo: Notas")).toHaveValue("");                              // the notes column is not mapped, so it is never sent on
     await page.click("button:has-text('Validar')");
     await expect(page.getByText(/Aceptadas: 1 · En cuarentena: 1 · Datos sintéticos/)).toBeVisible();
-    await expect(page.getByText("Fila 3: La variante no existe en el catálogo.")).toBeVisible();
+    await expect(page.getByRole("table", { name: "Filas en cuarentena" }).getByRole("row", { name: /^3 .*La variante no existe en el catálogo/ })).toBeVisible();
     expect(JSON.stringify(state.validated[0])).not.toContain("Notas");
     await page.click("button:has-text('Comparar con el conjunto activo')");
     await expect(page.getByText(/Filas nuevas 1/)).toBeVisible();

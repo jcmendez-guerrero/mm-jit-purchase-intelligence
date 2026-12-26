@@ -117,7 +117,7 @@ export const SupplierTermsEditor: React.FC<Props> = ({ supplierId, supplierName,
 
   return (
     <Card as="div" aria-labelledby="terms-title" ref={formRef}>
-      <UnsavedChangesPrompt dirty={dirty} />
+      <UnsavedChangesPrompt dirty={dirty} param="proveedor" />
       <h3 className="mmi-title-md mmi-mt-0" id="terms-title">
         {t("suppliers.editor.title", { name: supplierName })}
       </h3>
@@ -158,8 +158,8 @@ export const SupplierTermsEditor: React.FC<Props> = ({ supplierId, supplierName,
         {weekdays("suppliers.f.delivery_weekdays", "delivery_weekdays")}
       </div>
 
-      <div className="mmi-mb-4">
-        <label className="mmi-mr-5">
+      <div className="mmi-cluster mmi-cluster--loose mmi-mb-4">
+        <label>
           <input type="checkbox" disabled={readOnly} checked={form.preferred} onChange={(e) => set("preferred", e.target.checked)} /> {t("suppliers.f.preferred")}
         </label>
         <label>
@@ -230,7 +230,7 @@ export const SupplierTermsEditor: React.FC<Props> = ({ supplierId, supplierName,
       {view && view.history.length > 0 && (
         <div className="mmi-mt-5">
           <h4 className="mmi-mb-2">{t("suppliers.history")}</h4>
-          <DataTable
+          <DataTable id="condiciones-historial"
             ariaLabel={t("a11y.history_table")}
             rows={[...view.history].reverse()}
             rowKey={(h) => h.version}

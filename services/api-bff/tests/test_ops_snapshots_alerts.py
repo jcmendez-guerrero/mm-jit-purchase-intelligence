@@ -249,6 +249,7 @@ def test_the_queue_unifies_mirror_jobs_runs_and_snapshot_dead_letters():
     assert ("message", "empty") not in by
     assert [by[("import", j)]["state"] for j in ("j1", "j2", "j3")] == ["waiting", "succeeded", "failed"] and by[("import", "j3")]["reason_code"] == "import_bad"
     assert [by[("forecast", r)]["state"] for r in ("r1", "r2")] == ["succeeded", "running"]
+    assert [c.kwargs["params"] for c in fc.forward.call_args_list if c.args[1] == "/runs"] == [{"limit": 5000}]      # every run, not the last ones
 
 
 def test_retrying_a_dead_lettered_mirror_item_twice_has_one_effect_and_two_audit_entries():

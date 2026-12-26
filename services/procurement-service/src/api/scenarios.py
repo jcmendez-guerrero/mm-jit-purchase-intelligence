@@ -11,6 +11,7 @@ from audit.chain import record_refusal
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from mmi_common.errors import error_code
+from mmi_common.paging import PageQuery, page_query, paginate
 from proposals.generate import ProposalConflictError
 from proposals.inputs import InputsUnavailableError
 from pydantic import BaseModel, Field
@@ -20,7 +21,7 @@ from sku_labels import with_skus
 from sqlalchemy.engine import Connection, Engine
 
 from api.costs import get_engine
-from api.proposals import EXPORT_ROLES, _iso_week
+from api.proposals import EXPORT_ROLES, _iso_week, supplier_counts
 
 CT = {"csv": "text/csv; charset=utf-8", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 
@@ -86,11 +87,28 @@ def build_router(app: FastAPI) -> APIRouter:
         return {"scenarios": sc.listing(conn)}
 
     @router.get("/scenarios/{sid}")
-    def read(sid: str, conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+    def read(sid: str, lines: str | None = Query(default=None, pattern="^none$"), conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+        out = found(conn, sid)
+        if lines is not None:
+            out["results"] = [{**r, "lines": []} for r in out["results"]]
+        return with_skus(conn, out)
+
+    def found(conn: Connection, sid: str) -> dict[str, Any]:
         try:
-            return with_skus(conn, sc.get(conn, sid))
+            return sc.get(conn, sid)
         except sc.ScenarioStateError as exc:
             raise HTTPException(404, error_code(exc)) from exc
+
+    @router.get("/scenarios/{sid}/lines")
+    def lines_page(sid: str, supplier_id: str | None = Query(default=None, max_length=36), query: PageQuery = Depends(page_query), conn: Connection = Depends(conn_dep),
+                   _p: Any = Depends(require())) -> dict[str, Any]:
+        results = found(conn, sid)["results"]
+        lines = [{**ln, "supplier_id": r["supplier_id"], "supplier_name": r["supplier_name"]} for r in results for ln in r["lines"]]
+        rows, info = paginate(
+            lines, query, key=lambda ln: f"{ln['supplier_id']}:{ln['variant_id']}", sku=lambda ln: ln["sku"], search=lambda ln: (ln["sku"], ln["name"]),
+            sorts={"sku": lambda ln: ln["sku"], "name": lambda ln: ln["name"], "qty": lambda ln: ln["qty"], "unit_cost": lambda ln: Decimal(ln["unit_cost"]),
+                   "total": lambda ln: Decimal(ln["line_total"])}, keep=lambda ln: supplier_id is None or ln["supplier_id"] == supplier_id)
+        return {"page_info": info, "items": rows, "supplier_counts": supplier_counts((ln["supplier_id"] for ln in lines), {r["supplier_id"]: r["supplier_name"] for r in results})}
 
     @router.post("/scenarios/{sid}/promote", status_code=201)
     def promote(sid: str, body: PromoteBody | None = None, conn: Connection = Depends(conn_dep), principal: Any = Depends(require("buyer"))) -> dict[str, Any]:

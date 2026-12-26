@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { json, overview, signIn } from "./dashboard-mock";
+import { mockProposal } from "./ui-helpers";
 
 /** T036 (FR-015, SC-007): the proposal screen is Spanish, amounts are EUR in Spanish format, dates are dd/mm/aaaa, and a viewer gets no export. */
 
@@ -10,9 +11,7 @@ test("the proposal screen is Spanish with EUR and Spanish dates, and a viewer se
   await signIn(page, ["viewer"]);
   await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview())));
   await page.route("**/api/proposals", (r) => r.fulfill(json([summary])));
-  await page.route("**/api/proposals/prop-12345678", (r) =>
-    r.fulfill(json({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [group], lines: [], review_notes: [] })),
-  );
+  await mockProposal(page, () => ({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [group], lines: [], review_notes: [] }));
   await page.goto("/");
   await page.getByRole("navigation").getByRole("link", { name: "Propuestas de compra", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Propuestas de compra" })).toBeVisible();

@@ -8,6 +8,7 @@ import { useActionNotice } from "../../ui/NoticeProvider";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { Card } from "../../ui/Card";
 import { Button } from "../../ui/Button";
+import { DataTable } from "../../ui/DataTable";
 
 interface Props {
   supplierId: string;
@@ -100,7 +101,7 @@ export const OverrideEditor: React.FC<Props> = ({ supplierId, canEdit }) => {
 
   return (
     <Card as="div" aria-labelledby="override-title" ref={formRef}>
-      <UnsavedChangesPrompt dirty={dirty} />
+      <UnsavedChangesPrompt dirty={dirty} param="proveedor" />
       <h3 className="mmi-title-md mmi-mt-0" id="override-title">
         {t("suppliers.override.title")}
       </h3>
@@ -122,28 +123,21 @@ export const OverrideEditor: React.FC<Props> = ({ supplierId, canEdit }) => {
         <>
           {view.effective.flags.includes("no_supplier_terms") && <p>{t("suppliers.override.no_supplier_terms")}</p>}
           <h4>{t("suppliers.override.effective")}</h4>
-          <div className="mmi-table-wrapper">
-            <table className="mmi-table" aria-label={t("a11y.effective_table")}>
-              <thead>
-                <tr>
-                  <th scope="col">{t("suppliers.override.field")}</th>
-                  <th scope="col">{t("suppliers.override.value")}</th>
-                  <th scope="col">{t("suppliers.override.origin")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {EFFECTIVE_FIELDS.map((f) => (
-                  <tr key={f}>
-                    <th scope="row">{t(`suppliers.eff.${f}`)}</th>
-                    <td>{shown(f)}</td>
-                    <td>
-                      <StatusBadge domain="tag" code={sourceKey(view.effective.sources[f]).replace("suppliers.source.", "source_")} label={t(sourceKey(view.effective.sources[f]))} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable id="valores-efectivos"
+            ariaLabel={t("a11y.effective_table")}
+            rows={[...EFFECTIVE_FIELDS]}
+            rowKey={(f) => f}
+            hideToolbar
+            columns={[
+              { id: "field", header: t("suppliers.override.field"), cell: (f) => <strong>{t(`suppliers.eff.${f}`)}</strong> },
+              { id: "value", header: t("suppliers.override.value"), cell: (f) => shown(f), align: "end" },
+              {
+                id: "origin",
+                header: t("suppliers.override.origin"),
+                cell: (f) => <StatusBadge domain="tag" code={sourceKey(view.effective.sources[f]).replace("suppliers.source.", "source_")} label={t(sourceKey(view.effective.sources[f]))} />,
+              },
+            ]}
+          />
           {view.effective.conflicts.length > 0 && (
             <div className="mmi-mt-3" role="alert">
               <strong>{t("suppliers.override.conflicts")}</strong>
@@ -167,7 +161,7 @@ export const OverrideEditor: React.FC<Props> = ({ supplierId, canEdit }) => {
                 {tri("o-dis", t("suppliers.eff.disabled"), "disabled")}
                 <FormField id="o-reason" label={t("suppliers.f.reason")} value={form.reason} onChange={(v) => set("reason", v)} />
               </div>
-              <Button onClick={() => void save()}>
+              <Button variant="secondary" onClick={() => void save()}>
                 {t("suppliers.override.save")}
               </Button>
             </div>

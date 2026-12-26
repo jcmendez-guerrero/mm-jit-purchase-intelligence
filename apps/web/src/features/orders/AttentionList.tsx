@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, AttentionLine, errorMessage } from "../../api/client";
+import { Card } from "../../ui/Card";
 
 /** Feature 022 (FR-010): open order lines the buyer must act on, with the reason. No customer data. */
 export const AttentionList: React.FC<{
@@ -33,7 +34,7 @@ export const AttentionList: React.FC<{
     );
   if (!lines || lines.length === 0) return null;
   return (
-    <section aria-labelledby="attention-title">
+    <Card aria-labelledby="attention-title">
       <h3 id="attention-title">{t("orders.attention.title")}</h3>
       <ul>
         {lines.map((l) => (
@@ -54,6 +55,6 @@ export const AttentionList: React.FC<{
           </li>
         ))}
       </ul>
-    </section>
+    </Card>
   );
 };

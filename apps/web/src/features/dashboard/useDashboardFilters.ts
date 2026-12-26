@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
+import { periodFor } from "./dashboardModel";
 
 /** The dashboard filters as the address carries them (research R11): a link reproduces the view. Invalid values are ignored and reported, never guessed. */
 export interface DashboardFilters {
@@ -35,8 +36,10 @@ export function parseDashboardFilters(params: URLSearchParams): { filters: Dashb
   take("family", (v) => v.length > 0 && v.length <= 120, (v) => (filters.family = v));
   take("from", isIsoDate, (v) => (filters.from = v));
   take("to", isIsoDate, (v) => (filters.to = v));
-  if (filters.from && filters.to && filters.from > filters.to) {
-    ignored.push(PARAM.from, PARAM.to);
+  const period = periodFor(filters.from, filters.to);
+  const span = (Date.parse(period.to) - Date.parse(period.from)) / 86_400_000 + 1;
+  if (span < 7 || span > 1096) {                                    // the ranges the service answers
+    ignored.push(...([["from", PARAM.from], ["to", PARAM.to]] as const).filter(([k]) => filters[k]).map(([, name]) => name));
     delete filters.from;
     delete filters.to;
   }

@@ -12,7 +12,7 @@ test("with no saved choice the app follows the device preference", async ({ page
   await page.goto("/panel");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   expect(await theme(page)).toBe("dark");
-  expect(await background(page)).toBe("rgb(0, 32, 40)"); // Azul noche
+  expect(await background(page)).toBe("rgb(0, 23, 29)"); // the page of the dark Stitch screens
   await page.emulateMedia({ colorScheme: "light" });
   await expect.poll(() => theme(page)).toBe("light");
   expect(await background(page)).toBe("rgb(242, 248, 249)"); // Blanco hielo

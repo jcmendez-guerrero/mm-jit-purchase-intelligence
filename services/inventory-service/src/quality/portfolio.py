@@ -14,6 +14,7 @@ from typing import Any
 from dashboard.kpis import Filters, variant_scope
 from db.tables import data_quality_snapshot, portfolio_aggregate, product_segments, variants
 from demand.provenance import SURROGATE_BASE
+from mmi_common.paging import PageQuery, paginate
 from sqlalchemy import delete, insert, select
 from sqlalchemy.engine import Connection
 
@@ -62,7 +63,7 @@ def _class_key(abc: str, xyz: str) -> str:
 
 def _in_scope(conn: Connection, f: Filters, origin: str = "erp") -> list[Any]:
     scope = variant_scope(conn, f, local=origin == "local_export")
-    rows = conn.execute(select(portfolio_aggregate, variants.c.sku).join(variants, variants.c.external_id == portfolio_aggregate.c.variant_id)).all()
+    rows = conn.execute(select(portfolio_aggregate, variants.c.sku, variants.c.name).join(variants, variants.c.external_id == portfolio_aggregate.c.variant_id)).all()
     return [r for r in rows if r.variant_id in scope and r.origin == origin]
 
 
@@ -86,13 +87,18 @@ def portfolio(conn: Connection, f: Filters, worst: int = 10, origin: str = "erp"
                                "anomaly_share": None if r.anomaly_share is None else str(Decimal(r.anomaly_share).quantize(SIX))} for r in ranked[:worst]]}
 
 
-def bucket_products(conn: Connection, f: Filters, bucket: str, key: str, limit: int = 50, offset: int = 0, origin: str = "erp") -> dict[str, Any]:
-    """The SKUs behind one count, in SKU order, paged. The same scope as ``portfolio``, so a count and its list always match."""
+def bucket_products(conn: Connection, f: Filters, bucket: str, key: str, limit: int = 50, offset: int = 0, origin: str = "erp", query: PageQuery | None = None) -> dict[str, Any]:
+    """The SKUs behind one count, in SKU order, paged. The same scope as ``portfolio``, so a count and its list always match.
+    With ``query`` (feature 023) the list is searched, sorted and paged and ``total`` counts the matches."""
     if bucket == "class":
         pick = lambda r: _class_key(r.abc, r.xyz) == key  # noqa: E731
     elif bucket == "eligibility":
         pick = lambda r: r.eligibility == key  # noqa: E731
     else:
         pick = lambda r: (r.confidence or "none") == key  # noqa: E731
-    skus = sorted(r.sku or "" for r in _in_scope(conn, f, origin) if pick(r))
+    rows = sorted((r for r in _in_scope(conn, f, origin) if pick(r)), key=lambda r: (r.sku or "", r.variant_id))
+    if query is not None:
+        shown, info = paginate(rows, query, key=lambda r: r.variant_id, sku=lambda r: r.sku, search=lambda r: (r.sku, r.name), sorts={"sku": lambda r: r.sku or None})
+        return {"bucket": bucket, "key": key, "total": info["total"], "skus": [r.sku or "" for r in shown], "page_info": info}
+    skus = [r.sku or "" for r in rows]
     return {"bucket": bucket, "key": key, "total": len(skus), "skus": skus[offset:offset + limit]}

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { json, overview } from "./dashboard-mock";
+import { json, overview, riskPage } from "./dashboard-mock";
 import { signInAs } from "./ui-helpers";
 
 test.describe("Accessibility labels and keyboard navigation (T119)", () => {
@@ -18,6 +18,7 @@ test.describe("Accessibility labels and keyboard navigation (T119)", () => {
     });
 
     await page.route("**/api/dashboard/overview*", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(overview()) }));
+    await page.route("**/api/dashboard/risk/page*", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(riskPage()) }));
   });
 
   test("main navigation and tables have proper aria labels and headings", async ({ page }) => {
@@ -53,7 +54,7 @@ test.describe("disclosures and help buttons from the keyboard", () => {
       demand: { ok: true, data: { exclusions: [], rules: [] } },
       forecast: { ok: true, data: { as_of: "2026-11-09", parameters: [] } },
     };
-    await page.route("**/api/policy-console", (r) => r.fulfill(json(consoleData)));
+    await page.route("**/api/policy-console*", (r) => r.fulfill(json(consoleData)));
   });
 
   const focusRing = (page: Page) =>

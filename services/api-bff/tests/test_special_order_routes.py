@@ -55,10 +55,10 @@ def test_product_search_is_forwarded_for_shop(role_store):
 
 def test_list_and_state_actions_are_forwarded_and_linking_is_for_buyers(role_store):
     proc = AsyncMock()
-    proc.forward.return_value = {"orders": [], "total": 0, "page": 1}
+    proc.forward.return_value = {"orders": [], "total": 0}
     shop = headers_for("shop-1", ["shop"])
     assert call("GET", "/api/special-orders?state=received&q=syn", shop, proc).status_code == 200
-    assert proc.forward.call_args.kwargs["params"] == {"state": "received", "q": "syn", "page": 1}
+    assert proc.forward.call_args.kwargs["params"] == {"state": "received", "q": "syn"}
     for path, body in (("/api/special-orders/o1/lines/l1/received", {"qty": 1}), ("/api/special-orders/o1/lines/l1/handed-over", None),
                        ("/api/special-orders/o1/cancel", {"version": 1, "confirm": True})):
         assert call("POST", path, shop, proc, json=body).status_code == 200

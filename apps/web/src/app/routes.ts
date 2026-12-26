@@ -8,6 +8,14 @@ import type { IconName } from "../ui/icons/paths";
 
 export type GroupId = "seguimiento" | "compras" | "configuracion" | "administracion";
 
+/** A section of a screen with its own address, /<screen>/<tab> (feature 023). Shown in the order of the list. */
+export interface TabDef {
+  id: string;
+  labelKey: string;
+  /** Empty means every role that may open the screen. */
+  roles: string[];
+}
+
 export interface NavItem {
   id: string;
   path: string;
@@ -20,6 +28,7 @@ export interface NavItem {
   order: number;
   /** Offered only when the application reports this optional capability (for example the local-only loader). */
   feature?: string;
+  tabs?: TabDef[];
 }
 
 export interface NavGroup {
@@ -44,10 +53,23 @@ export const NAV_ITEMS: NavItem[] = [
   { id: "costes", path: "/costes", labelKey: "nav.costs", descriptionKey: "nav.desc.costs", group: "compras", icon: "costs", roles: [], order: 3 },
   { id: "proveedores", path: "/proveedores", labelKey: "nav.suppliers", descriptionKey: "nav.desc.suppliers", group: "configuracion", icon: "suppliers", roles: [], order: 1 },
   { id: "importaciones", path: "/importaciones", labelKey: "nav.imports", descriptionKey: "nav.desc.imports", group: "configuracion", icon: "imports", roles: [], order: 2 },
-  { id: "configuracion", path: "/configuracion", labelKey: "nav.config", descriptionKey: "nav.desc.config", group: "configuracion", icon: "config", roles: [], order: 3 },
-  { id: "carga-local", path: "/carga-local", labelKey: "nav.localLoad", descriptionKey: "nav.desc.localLoad", group: "configuracion", icon: "imports", roles: ["buyer", "admin"], order: 4, feature: "localLoad" },
+  { id: "configuracion", path: "/configuracion", labelKey: "nav.config", descriptionKey: "nav.desc.config", group: "configuracion", icon: "config", roles: [], order: 3,
+    tabs: [
+      { id: "compras", labelKey: "policies.section.purchasing", roles: [] },
+      { id: "stock-seguridad", labelKey: "policies.section.safety", roles: [] },
+      { id: "demanda", labelKey: "policies.section.demand", roles: [] },
+      { id: "prevision", labelKey: "policies.section.forecast", roles: [] },
+      { id: "auditoria", labelKey: "policies.section.audit", roles: ["admin"] },
+    ] },
+  { id: "carga-local", path: "/carga-local", labelKey: "nav.localLoad", descriptionKey: "nav.desc.localLoad", group: "configuracion", icon: "local-load", roles: ["buyer", "admin"], order: 4, feature: "localLoad" },
   { id: "pedidos", path: "/pedidos", labelKey: "nav.orders", descriptionKey: "nav.desc.orders", group: "compras", icon: "orders", roles: ["shop", "buyer", "admin"], order: 4 },
-  { id: "administracion", path: "/administracion", labelKey: "nav.admin", descriptionKey: "nav.desc.admin", group: "administracion", icon: "admin", roles: ["admin"], order: 1 },
+  { id: "administracion", path: "/administracion", labelKey: "nav.admin", descriptionKey: "nav.desc.admin", group: "administracion", icon: "admin", roles: ["admin"], order: 1,
+    tabs: [
+      { id: "estado", labelKey: "admin.tab.status", roles: [] },
+      { id: "alertas", labelKey: "admin.tab.alerts", roles: [] },
+      { id: "usuarios", labelKey: "admin.tab.users", roles: [] },
+      { id: "registro", labelKey: "admin.tab.audit", roles: [] },
+    ] },
 ];
 
 const OFFICE_ROLES = ["viewer", "buyer", "approver", "admin"];
@@ -76,8 +98,13 @@ export function groupedItems(roles: readonly string[], features: readonly string
   return GROUPS.map((g) => ({ ...g, items: visible.filter((i) => i.group === g.id).sort((a, b) => a.order - b.order) })).filter((g) => g.items.length > 0);
 }
 
+/** The destination an address belongs to: its own path or a page below it (a product, a tab). */
 export function findItem(pathname: string): NavItem | undefined {
-  return NAV_ITEMS.find((i) => i.path === pathname);
+  return NAV_ITEMS.find((i) => pathname === i.path || pathname.startsWith(`${i.path}/`));
+}
+
+export function tabsFor(itemId: string, roles: readonly string[]): TabDef[] {
+  return (NAV_ITEMS.find((i) => i.id === itemId)?.tabs ?? []).filter((tab) => tab.roles.length === 0 || tab.roles.some((r) => roles.includes(r)));
 }
 
 /** Lower-case and strip accents so "configuracion" finds "Configuración". */

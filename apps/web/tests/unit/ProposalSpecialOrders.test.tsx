@@ -7,6 +7,7 @@ import { AttentionList } from "../../src/features/orders/AttentionList";
 import { ProposalLineExplanation } from "../../src/features/proposals/ProposalLineExplanation";
 import { ProposalsScreen } from "../../src/features/proposals/ProposalsScreen";
 import "../../src/i18n";
+import { mockProposal, renderAt } from "./paged";
 
 afterEach(() => {
   cleanup();
@@ -41,9 +42,9 @@ describe("special orders in the purchase proposal (feature 022, US4)", () => {
 
   it("warns which orders a reduction leaves uncovered", async () => {
     vi.spyOn(api, "getProposals").mockResolvedValue([{ id: "p1", week: "2026-W45", status: "draft", version: 3, created_by: "buyer-1", updated_at: "2026-11-05T10:00:00Z" }]);
-    vi.spyOn(api, "getProposal").mockResolvedValue(proposal());
+    mockProposal(proposal());
     vi.spyOn(api, "editProposalLine").mockResolvedValue(proposal({ uncovered_special_orders: ORDERS.slice(1) }));
-    render(<ProposalsScreen userRoles={["viewer", "buyer"]} />);
+    renderAt(<ProposalsScreen userRoles={["viewer", "buyer"]} />);
     fireEvent.change(await screen.findByLabelText("Cantidad para Producto Sintético"), { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar cantidad" }));
     expect((await screen.findByText(/ya no cubre todos los pedidos/)).textContent).toContain("Pedido del 03/11/2026 · SYN-001: 1 uds.");

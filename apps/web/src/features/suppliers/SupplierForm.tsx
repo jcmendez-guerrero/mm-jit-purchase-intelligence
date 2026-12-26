@@ -1,19 +1,30 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, errorMessage, SupplierSummary } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { FormField } from "../../ui/FormField";
+import { UnsavedChangesPrompt } from "../../ui/UnsavedChangesPrompt";
 import { CHANNELS, CLASSIFICATIONS, diff, EMPTY_FORM, FISCAL_TYPES, formFrom, SupplierForm as Form, toPayload, validate } from "./supplierModel";
 
 interface Props {
   supplier?: SupplierSummary;
-  onSaved: (s: SupplierSummary) => void;
+  /** `shown` is false when the user left the form while it was being saved. */
+  onSaved: (s: SupplierSummary, shown: boolean) => void;
+  /** The save failed after the user left the form. */
+  onLateError: (message: string) => void;
   onCancel: () => void;
 }
 
 /** Create or edit a supplier. No tax id, bank data or notes exist here: the platform does not keep them (rule 7). */
-export const SupplierForm: React.FC<Props> = ({ supplier, onSaved, onCancel }) => {
+export const SupplierForm: React.FC<Props> = ({ supplier, onSaved, onLateError, onCancel }) => {
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const { t } = useTranslation();
   const original = supplier ? formFrom(supplier) : EMPTY_FORM;
   const [form, setForm] = useState<Form>(original);
@@ -42,9 +53,10 @@ export const SupplierForm: React.FC<Props> = ({ supplier, onSaved, onCancel }) =
       } else {
         saved = await api.createSupplier(toPayload(form), confirmDuplicate);
       }
-      onSaved(saved);
+      onSaved(saved, shown.current);
     } catch (err) {
-      if (err instanceof ApiError && err.code === "supplier_possible_duplicate") setDuplicate(true);
+      if (!shown.current) onLateError(t("suppliers.form.late_error", { name: form.name, message: errorMessage(err, t("common.error")) }));
+      else if (err instanceof ApiError && err.code === "supplier_possible_duplicate") setDuplicate(true);
       else if (err instanceof ApiError && err.status === 412) setMessage(t("suppliers.form.conflict"));
       else setMessage(errorMessage(err, t("common.error")));
     } finally {
@@ -54,6 +66,7 @@ export const SupplierForm: React.FC<Props> = ({ supplier, onSaved, onCancel }) =
 
   return (
     <Card as="form" aria-labelledby="supplier-form-title" onSubmit={(e: React.FormEvent) => { e.preventDefault(); void save(false); }}>
+      <UnsavedChangesPrompt dirty={!busy && Object.keys(diff(original, form)).length > 0} param="proveedor" />
       <h3 id="supplier-form-title">{supplier ? t("suppliers.form.edit_title") : t("suppliers.form.create_title")}</h3>
       <p className="mmi-muted mmi-text-sm">{t("suppliers.form.privacy")}</p>
       <FormField id="sup-name" label={t("suppliers.form.name")} value={form.name} onChange={set("name")} error={fieldError("name")} disabled={busy} />

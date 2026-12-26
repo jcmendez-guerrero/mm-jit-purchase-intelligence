@@ -17,7 +17,7 @@ from parameters import ParameterConflict, ParameterError, listing, save_paramete
 from pydantic import BaseModel, model_validator
 from runs.accuracy import latest_accuracy
 from runs.runner import run_forecast
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.engine import Connection, Engine
 
 _engine: Engine | None = None
@@ -165,7 +165,8 @@ def build_router(app: FastAPI) -> APIRouter:
 
     @router.get("/runs")
     def runs(limit: int = 20, conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
-        rows = conn.execute(select(forecast_runs).order_by(forecast_runs.c.started_at.desc()).limit(max(1, min(limit, 100)))).all()
+        # shortcut: at most 5,000 runs (over ten years of daily ones), page the list before that
+        rows = conn.execute(select(forecast_runs).order_by(forecast_runs.c.started_at.desc()).limit(max(1, min(limit, 5000)))).all()
         return {"runs": [{"id": r.id, "started_at": r.started_at.isoformat(), "status": r.status, "through_day": r.through_day, "total": r.total_count, "eligible": r.eligible_count,
                           "dataset_version_id": r.dataset_version_id, "parameter_version_ids": r.parameter_version_ids,
                           "rule_version_ids": r.rule_version_ids} for r in rows]}
@@ -198,21 +199,23 @@ def build_router(app: FastAPI) -> APIRouter:
         return {"key": key, "revision": rev}
 
     @router.get("/policy-audit")
-    def policy_audit(limit: int = Query(default=100, ge=1, le=500), prefix: str = Query(default="", max_length=80, pattern="^[a-z_.,]*$"),
+    def policy_audit(limit: int = Query(default=100, ge=1, le=5000), prefix: str = Query(default="", max_length=80, pattern="^[a-z_.,]*$"),
                      outcome: str | None = Query(default=None, pattern="^(accepted|refused)$"), since: datetime | None = None, until: datetime | None = None,
                      conn: Connection = Depends(conn_dep), _p: Any = Depends(require("admin"))) -> dict[str, Any]:
         """Parameter changes for the admin audit view: who, from which value to which, when. Filters run before the row limit; only accepted changes are recorded here."""
         if outcome == "refused" or (prefix and "parameter." not in prefix.split(",")):
-            return {"items": []}
+            return {"items": [], "total": 0}
         q = select(audit_events).where(audit_events.c.action.like("parameter.%"))
         if since:
             q = q.where(audit_events.c.ts >= since)
         if until:
             q = q.where(audit_events.c.ts < until)
+        total = conn.execute(select(func.count()).select_from(q.subquery())).scalar_one()
         rows = conn.execute(q.order_by(audit_events.c.id.desc()).limit(limit)).all()
         keep = ("value", "revision", "valid_from")
         pick = lambda p: None if not isinstance(p, dict) else {k: p[k] for k in keep if k in p}          # noqa: E731
-        return {"items": [{"at": r.ts.isoformat(), "actor": r.actor, "action": r.action, "entity": r.entity, "entity_id": r.entity_id,
+        return {"total": total,
+                "items": [{"at": r.ts.isoformat(), "actor": r.actor, "action": r.action, "entity": r.entity, "entity_id": r.entity_id,
                            "before": pick(r.before), "after": pick(r.after), "outcome": "accepted"} for r in rows]}
 
     @router.post("/runs", status_code=202)

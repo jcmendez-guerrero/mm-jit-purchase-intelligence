@@ -9,8 +9,10 @@ The BFF checks roles and forwards the signed-in user with the revision the edito
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -19,6 +21,7 @@ from clients.forecast import ForecastClient
 from clients.inventory import InventoryClient
 from clients.procurement import ProcurementClient
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request
+from mmi_common.paging import PAGE_SIZES
 from routes.api import SKU_PATTERN, get_inventory_client, get_procurement_client
 from routes.rbac import log_refusal, require_roles
 from scrub import without_variant_ids
@@ -29,8 +32,7 @@ ANY = ("viewer", "buyer", "approver", "admin")
 POLICY_PATHS = ("/api/policies", "/api/budget-caps", "/api/stocking", "/api/policy-overrides", "/api/demand-rules", "/api/parameters", "/api/products/")
 
 
-AUDIT_PAGE = 50
-AUDIT_SOURCE_LIMIT = 500
+AUDIT_SOURCE_LIMIT = 5000          # the most rows a service returns: older ones are reached with a narrower date range (research R10)
 MADRID = ZoneInfo("Europe/Madrid")
 AUDIT_SCOPES = {"policy": ("policy.",), "budget": ("budget_cap.",), "safety_stock": ("stocking.", "policy_override."),
                 "demand": ("demand_exclusion.", "censoring_rule.", "criticality."), "forecast": ("parameter.",), "access": ("access.",)}
@@ -44,6 +46,13 @@ def _madrid_day(at: str) -> date:
 
 def _day_start_utc(day: date) -> str:
     return datetime.combine(day, time.min, MADRID).astimezone(UTC).isoformat()
+
+
+async def _audit_source(client: Any, session: SessionData, params: dict[str, Any], limit: int) -> tuple[list[dict[str, Any]], int]:
+    """The newest ``limit`` rows of one service and how many it holds."""
+    got = await client.forward("GET", "/policy-audit", params={"limit": limit, **params}, user_id=session.user_id, roles=session.roles)
+    items = got.get("items", [])
+    return items, got.get("total", len(items))
 
 
 def _need_fresh_mfa(request: Request, session: SessionData) -> None:
@@ -69,20 +78,24 @@ async def _section(call: Any) -> dict[str, Any]:
 
 @router.get("/policy-console")
 async def policy_console(
+    section: Literal["purchasing", "demand", "forecast"] | None = Query(None, description="only this section, asking only its service"),
     session: SessionData = Depends(require_roles("viewer")),
     proc: ProcurementClient = Depends(get_procurement_client),
     inv: InventoryClient = Depends(get_inventory_client),
     fc: ForecastClient = Depends(get_forecast_client),
 ) -> dict[str, Any]:
     r, u = session.roles, session.user_id
-    purchasing = await _section(proc.forward("GET", "/policies", user_id=u, roles=r))
-    if purchasing.get("ok") and isinstance(purchasing["data"], dict):
-        purchasing["data"]["policies"] = without_variant_ids(purchasing["data"].get("policies", []))
-    return {
-        "purchasing": purchasing,
-        "demand": await _section(inv.forward("GET", "/demand-rules", user_id=u, roles=r)),
-        "forecast": await _section(fc.forward("GET", "/parameters", user_id=u, roles=r)),
-    }
+    out: dict[str, Any] = {}
+    if section in (None, "purchasing"):
+        purchasing = await _section(proc.forward("GET", "/policies", user_id=u, roles=r))
+        if purchasing.get("ok") and isinstance(purchasing["data"], dict):
+            purchasing["data"]["policies"] = without_variant_ids(purchasing["data"].get("policies", []))
+        out["purchasing"] = purchasing
+    if section in (None, "demand"):
+        out["demand"] = await _section(inv.forward("GET", "/demand-rules", user_id=u, roles=r))
+    if section in (None, "forecast"):
+        out["forecast"] = await _section(fc.forward("GET", "/parameters", user_id=u, roles=r))
+    return out
 
 
 # ---- purchasing -----------------------------------------------------------------------------------------------------------------
@@ -140,39 +153,65 @@ async def policy_audit(
     scope: str | None = Query(default=None, pattern="^(policy|budget|safety_stock|demand|forecast|access)$"),
     outcome: str | None = Query(default=None, pattern="^(accepted|refused)$"),
     from_day: date | None = Query(default=None, alias="from"), to_day: date | None = Query(default=None, alias="to"), page: int = Query(default=1, ge=1, le=1000),
+    page_size: int = 50, version: str | None = Query(default=None, max_length=40),
 ) -> dict[str, Any]:
     """Who changed which rule, and who was refused: accepted changes from the services that own the rules, refusals from the gateway's own audit.
 
-    Filtered by what was changed (scope), the outcome and a date range, newest first, 50 rows a page.
+    Filtered by what was changed (scope), the outcome and a date range, newest first. Each source gives its newest rows up to the page asked for, so the merged
+    page is exact; ``reachable`` is the last page that can be opened, because a source returns at most ``AUDIT_SOURCE_LIMIT`` rows (feature 023, research R10).
     """
     from routes.admin_roles import get_store
 
+    if page_size not in PAGE_SIZES:
+        raise HTTPException(422, "request_invalid")
     prefixes = AUDIT_SCOPES.get(scope or "", ())
+    since, until = _day_start_utc(from_day) if from_day else None, _day_start_utc(to_day + timedelta(days=1)) if to_day else None
     # The services apply the filters before their row limit, so an old match is never cut by newer rows of another kind.
-    params: dict[str, Any] = {"limit": AUDIT_SOURCE_LIMIT, **({"prefix": ",".join(prefixes)} if prefixes else {}), **({"outcome": outcome} if outcome else {}),
-                              **({"since": _day_start_utc(from_day)} if from_day else {}), **({"until": _day_start_utc(to_day + timedelta(days=1))} if to_day else {})}
+    params: dict[str, Any] = {**({"prefix": ",".join(prefixes)} if prefixes else {}), **({"outcome": outcome} if outcome else {}),
+                              **({"since": since} if since else {}), **({"until": until} if until else {})}
+    need = min(page * page_size, AUDIT_SOURCE_LIMIT)
+    sources = {"procurement": proc, "inventory": inv, "forecast": fc}
+
+    def keep(i: dict[str, Any]) -> bool:
+        return ((not prefixes or i["action"].startswith(prefixes)) and (outcome is None or i.get("outcome") == outcome)
+                and (from_day is None or _madrid_day(i["at"]) >= from_day) and (to_day is None or _madrid_day(i["at"]) <= to_day))
+
+    async def read(filters: dict[str, Any], limit: int) -> list[Any]:
+        return await asyncio.gather(*(_audit_source(c, session, filters, limit) for c in sources.values()), return_exceptions=True)
+
     items: list[dict[str, Any]] = []
     unavailable: list[str] = []
     truncated: list[str] = []
-    for name, client in (("procurement", proc), ("inventory", inv), ("forecast", fc)):
-        try:
-            got = (await client.forward("GET", "/policy-audit", params=params, user_id=session.user_id, roles=session.roles)).get("items", [])
-        except (httpx.HTTPError, RuntimeError):
+    total = 0
+    for name, got in zip(sources, await read(params, need), strict=True):
+        if isinstance(got, httpx.HTTPError | RuntimeError):
             unavailable.append(name)
             continue
-        items += got
-        if len(got) >= AUDIT_SOURCE_LIMIT:
+        if isinstance(got, BaseException):
+            raise got
+        rows, held = got
+        kept = [i for i in rows if keep(i)]
+        items += kept
+        total += held - (len(rows) - len(kept))
+        if held > AUDIT_SOURCE_LIMIT:
             truncated.append(name)
-    for e in get_store().audit_view():
-        if e["action"] == "access.refused" and any(f" {p}" in f" {e['target_user']}" for p in POLICY_PATHS):
-            items.append({"at": e["timestamp"], "actor": e["actor"], "action": "access.refused", "entity": "access", "entity_id": e["target_user"], "outcome": "refused",
-                          "reason_code": e["refusal_reason"]})
-    items = [i for i in items
-             if (not prefixes or i["action"].startswith(prefixes)) and (outcome is None or i.get("outcome") == outcome)
-             and (from_day is None or _madrid_day(i["at"]) >= from_day) and (to_day is None or _madrid_day(i["at"]) <= to_day)]
+    refused, refusals = ([], 0) if outcome == "accepted" or (prefixes and "access." not in prefixes) else get_store().refusals(
+        POLICY_PATHS, need, since and datetime.fromisoformat(since), until and datetime.fromisoformat(until))
+    items += [{"at": e["ts"], "actor": e["actor"], "action": e["action"], "entity": "access", "entity_id": e["entity_id"], "outcome": "refused",
+               **({"reason_code": e["reason_code"]} if e["reason_code"] else {})} for e in refused]
+    total += refusals
+    total_all = total
+    if params:                                                  # "x of y": the same sources without the filters, only for their count
+        total_all = get_store().refusals(POLICY_PATHS, 1)[1] + sum(got[1] for got in await read({}, 1) if not isinstance(got, BaseException))
     items.sort(key=lambda i: i["at"], reverse=True)
-    start = (page - 1) * AUDIT_PAGE
-    return {"items": items[start:start + AUDIT_PAGE], "total": len(items), "page": page, "page_size": AUDIT_PAGE, "unavailable": unavailable, "truncated": truncated}
+    last = max(1, -(-total // page_size))
+    reachable = min(last, AUDIT_SOURCE_LIMIT // page_size) if truncated or refusals > AUDIT_SOURCE_LIMIT else last
+    page = min(page, reachable)
+    start = (page - 1) * page_size
+    now = hashlib.sha256(f"{total}|{items[0]['at'] if items else ''}|{unavailable}".encode()).hexdigest()[:16]     # an append-only history changes only by growing
+    return {"items": items[start:start + page_size], "total": total, "page": page, "page_size": page_size, "unavailable": unavailable, "truncated": truncated, "reachable": reachable,
+            "page_info": {"total": total, "total_all": total_all, "page": page, "page_size": page_size, "sort": "time", "order": "desc", "version": now,
+                          "changed": version is not None and version != now}}
 
 
 # Stocking, override and recommendation routes take the SKU (feature 011, FR-018): the ERP variant id is resolved inside procurement and never shown.

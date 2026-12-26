@@ -40,13 +40,13 @@ const ratio = (a: string, b: string) => {
 
 const TEXT: Array<[string, string]> = [
   ["text", "bg"], ["text", "surface"], ["title", "bg"], ["title", "surface"],
-  ["text-note", "bg"], ["text-note", "surface"], ["text-note", "surface-sunken"],
-  ["link", "surface"], ["on-primary", "primary"], ["on-primary", "primary-hover"],
+  ["text-note", "bg"], ["text-note", "surface"], ["text-note", "surface-sunken"], ["title", "surface-sunken"], ["text", "surface-sunken"], ["text-note", "selected"], ["title", "selected"],
+  ["link", "surface"], ["link", "bg"], ["link", "surface-sunken"], ["info", "surface"], ["success", "surface"], ["on-primary", "primary"], ["on-primary", "primary-hover"],
   ["danger", "danger-bg"], ["warning", "warning-bg"], ["success", "success-bg"], ["info", "info-bg"], ["neutral", "neutral-bg"],
   ["text", "selected"], ["text", "hover"], ["link", "selected"], ["link", "hover"],
 ];
 const LARGE_TEXT: Array<[string, string]> = [["subtitle", "bg"], ["subtitle", "surface"]];
-const GRAPHICS: Array<[string, string]> = [["primary", "surface"], ["border-control", "surface"], ["border-control", "bg"], ["focus", "surface"], ["focus", "bg"], ["danger", "surface"], ["warning", "surface"], ["info", "surface"]];
+const GRAPHICS: Array<[string, string]> = [["primary", "surface"], ["primary", "bg"], ["primary", "selected"], ["text-note", "surface"], ["border-control", "surface"], ["border-control", "surface-sunken"], ["border-control", "bg"], ["focus", "surface"], ["focus", "bg"], ["focus", "surface-sunken"], ["danger", "surface"], ["warning", "surface"], ["info", "surface"]];
 
 describe.each([["light", light], ["dark", dark]] as const)("%s theme", (name, theme) => {
   it.each(TEXT)("text %s on %s is at least 4.5:1", (fg, bg) => {

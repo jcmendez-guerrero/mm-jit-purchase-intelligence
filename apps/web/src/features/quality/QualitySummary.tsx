@@ -1,10 +1,12 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AnomalyFlag, QualitySummaryData, api, errorMessage } from "../../api/client";
-import { formatDate, formatDateTime, formatPercent } from "../../i18n/formatters";
+import { formatDate, formatDateTime, formatNumber, formatPercent, formatPlain } from "../../i18n/formatters";
 import { Button } from "../../ui/Button";
+import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
+import { FigureCard } from "../../ui/FigureCard";
 import { EmptyState } from "../../ui/EmptyState";
 import { FormField } from "../../ui/FormField";
 import { ScreenState } from "../../ui/ScreenState";
@@ -79,7 +81,7 @@ export const QualitySummary: React.FC<Props> = ({ userRoles }) => {
   const columns: Column<DayRow>[] = [
     { id: "day", header: t("quality.anomaly.day"), cell: (r) => formatDate(r.day), sortValue: (r) => r.day },
     { id: "rule", header: t("quality.anomaly.rule"), cell: (r) => r.rules.map((rule) => t(`quality.anomaly.rule.${rule}`)).join(", ") },
-    { id: "value", header: t("quality.anomaly.value"), cell: (r) => r.value, sortValue: (r) => Number(r.value), align: "end" },
+    { id: "value", header: t("quality.anomaly.value"), cell: (r) => (r.value === "" ? "—" : formatPlain(r.value)), sortValue: (r) => Number(r.value), align: "end" },
     { id: "decision", header: t("quality.anomaly.decision"), cell: (r) => t(`quality.anomaly.decision.${r.decision}`), sortValue: (r) => r.decision },
     ...(canDecide
       ? [
@@ -103,7 +105,7 @@ export const QualitySummary: React.FC<Props> = ({ userRoles }) => {
 
   const excluding = deciding?.decision === "excluded";
   return (
-    <section aria-labelledby="quality-product-title" className="mmi-section">
+    <Card aria-labelledby="quality-product-title">
       <ConfirmDialog
         open={deciding !== null}
         title={excluding ? t("quality.anomaly.confirm.exclude.title") : t("quality.anomaly.confirm.accept.title")}
@@ -120,14 +122,14 @@ export const QualitySummary: React.FC<Props> = ({ userRoles }) => {
       <h3 id="quality-product-title">{t("quality.product.title")}</h3>
       <p className="mmi-muted">{t("quality.product.hint")}</p>
       <form
-        className="mmi-actions"
+        className="mmi-cluster"
         onSubmit={(e) => {
           e.preventDefault();
           if (sku.trim()) void load(sku.trim());
         }}
       >
         <FormField id="quality-sku" label={t("quality.product.sku")} value={sku} onChange={setSku} maxLength={60} />
-        <Button type="submit" loading={loading} disabled={!sku.trim()}>
+        <Button type="submit" variant="secondary" loading={loading} disabled={!sku.trim()}>
           {t("quality.product.load")}
         </Button>
       </form>
@@ -137,31 +139,32 @@ export const QualitySummary: React.FC<Props> = ({ userRoles }) => {
 
       {summary && !loading && (
         <>
+          <div className="mmi-figures">
+            <FigureCard
+              label={t("quality.product.coverage")}
+              icon="quality"
+              value={formatPercent(summary.coverage_ratio, 1)}
+              progress={{ ratio: Number(summary.coverage_ratio), text: t("quality.product.coverage_days", { with: summary.days_with_data, total: summary.days_in_period }) }}
+            />
+            <FigureCard label={t("quality.product.quarantined")} icon="warning" value={formatNumber(summary.quarantined_count)} />
+            <FigureCard label={t("quality.product.anomalies")} icon="info" value={formatNumber(summary.anomaly_count)} />
+            <FigureCard label={t("quality.product.censored")} icon="error" value={formatNumber(summary.censored_days)} />
+          </div>
           <dl className="mmi-definition">
-            <dt>{t("quality.product.coverage")}</dt>
-            <dd>
-              {formatPercent(summary.coverage_ratio, 1)} · {t("quality.product.coverage_days", { with: summary.days_with_data, total: summary.days_in_period })}
-            </dd>
             <dt>{t("quality.product.gaps")}</dt>
             <dd>
               {summary.gap_days.length === 0
                 ? t("quality.product.no_gaps")
                 : summary.gap_days.map((g) => t("quality.product.gap_range", { from: formatDate(g.from), to: formatDate(g.to) })).join("; ")}
             </dd>
-            <dt>{t("quality.product.quarantined")}</dt>
-            <dd>{summary.quarantined_count}</dd>
             <dt>{t("quality.product.rejected")}</dt>
-            <dd>{summary.rejected_count}</dd>
+            <dd>{formatNumber(summary.rejected_count)}</dd>
             <dt>{t("quality.product.ambiguous")}</dt>
-            <dd>{summary.ambiguous_count}</dd>
+            <dd>{formatNumber(summary.ambiguous_count)}</dd>
             <dt>{t("quality.product.reasons")}</dt>
-            <dd>{summary.reason_counts.length === 0 ? t("quality.product.none") : summary.reason_counts.map((r) => `${t(`localLoad.code.${r.key}`, { defaultValue: r.key })}: ${r.count}`).join("; ")}</dd>
+            <dd>{summary.reason_counts.length === 0 ? t("quality.product.none") : summary.reason_counts.map((r) => `${t(`localLoad.code.${r.key}`, { defaultValue: r.key })}: ${formatNumber(r.count)}`).join("; ")}</dd>
             <dt>{t("quality.product.excluded_types")}</dt>
-            <dd>{summary.excluded_by_type.length === 0 ? t("quality.product.none") : summary.excluded_by_type.map((r) => `${r.key}: ${r.count}`).join("; ")}</dd>
-            <dt>{t("quality.product.anomalies")}</dt>
-            <dd>{summary.anomaly_count}</dd>
-            <dt>{t("quality.product.censored")}</dt>
-            <dd>{summary.censored_days}</dd>
+            <dd>{summary.excluded_by_type.length === 0 ? t("quality.product.none") : summary.excluded_by_type.map((r) => `${t(`quality.reason.${r.key}`, { defaultValue: r.key })}: ${formatNumber(r.count)}`).join("; ")}</dd>
           </dl>
           <p className="mmi-muted">
             {t(`quality.product.origin.${summary.origin}`)} · {t("quality.product.built", { when: formatDateTime(summary.built_at) })}
@@ -188,10 +191,10 @@ export const QualitySummary: React.FC<Props> = ({ userRoles }) => {
           {rows.length === 0 ? (
             <EmptyState title={t("quality.anomaly.empty")} hint="" />
           ) : (
-            <DataTable ariaLabel={t("quality.anomaly.title")} columns={columns} rows={rows} rowKey={(r) => r.day} />
+            <DataTable id="anomalias" ariaLabel={t("quality.anomaly.title")} columns={columns} rows={rows} rowKey={(r) => r.day} />
           )}
         </>
       )}
-    </section>
+    </Card>
   );
 };
