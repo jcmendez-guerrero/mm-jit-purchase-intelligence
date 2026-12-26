@@ -23,6 +23,7 @@ from dashboard.filters import FilterError, FilterSet
 from db.tables import ALL_WAREHOUSES, stock_history, variants
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
+from mmi_common.paging import PageQuery, optional_page_query
 from pydantic import BaseModel
 from quality.portfolio import BUCKETS, ORIGINS, bucket_products, portfolio, rebuild_portfolio
 from quality.snapshot import (
@@ -139,9 +140,9 @@ def build_quality_router(app: FastAPI, conn_dep: Callable[..., Connection]) -> A
     def portfolio_products(bucket: str = Query(max_length=12), key: str = Query(max_length=40), category: str | None = Query(default=None, max_length=12),
                            supplier_id: str | None = Query(default=None, max_length=36), family: str | None = Query(default=None, max_length=120),
                            limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0), origin: str = Query(default="erp", max_length=12),
-                           conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+                           query: PageQuery | None = Depends(optional_page_query), conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
         if bucket not in BUCKETS or origin not in ORIGINS:
             raise HTTPException(422, "request_invalid")
-        return bucket_products(conn, parse_filters(category, supplier_id, family), bucket, key, limit, offset, origin)
+        return bucket_products(conn, parse_filters(category, supplier_id, family), bucket, key, limit, offset, origin, query)
 
     return router

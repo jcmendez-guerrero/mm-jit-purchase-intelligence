@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { json } from "./dashboard-mock";
-import { expectNoHorizontalScroll, signInAs } from "./ui-helpers";
+import { expectNoHorizontalScroll, mockPage, mockProposal, signInAs } from "./ui-helpers";
 
 /**
  * Feature 012 edge case and FR-014: 500 or more rows and amounts of nine digits keep the layout (no horizontal page scroll)
@@ -25,7 +25,7 @@ test("a proposal with 520 lines and nine-digit amounts pages, formats in euros a
   const summary = { id: "prop-1", week: "2026-W45", status: "draft", version: 3, created_by: "buyer-1", updated_at: "2026-11-04T10:00:00Z" };
   const group = { supplier_id: "supp-1", supplier_name: "Proveedor Sintético A", subtotal: BIG, discount: "0.0000", delivery_charge: "0.0000", total_cost: BIG, expected_delivery_date: null, minimum_status: "ok", free_delivery: false };
   await page.route("**/api/proposals", (r) => r.fulfill(json([summary])));
-  await page.route("**/api/proposals/prop-1", (r) => r.fulfill(json({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [group], lines: Array.from({ length: 520 }, (_, i) => line(i + 1)) })));
+  await mockProposal(page, () => ({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [group], lines: Array.from({ length: 520 }, (_, i) => line(i + 1)) }));
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/propuestas");
@@ -41,8 +41,8 @@ test("a proposal with 520 lines and nine-digit amounts pages, formats in euros a
 test("a cost list of 500 rows with nine-digit costs formats in euros and does not scroll sideways", async ({ page }) => {
   await signInAs(page, "buyer");
   const cost = (n: number) => ({ id: `c-${n}`, product_id: n, supplier_id: "supp-1", sku: `SYN-${1000 + n}`, version: 1, cost_net: BIG, cost_with_recargo: BIG, recargo_rate: "0.0520", source: "manual", verified_at: "2026-11-08T10:00:00Z", status: "pending_review" });
-  await page.route("**/api/costs", (r) => r.fulfill(json(Array.from({ length: 500 }, (_, i) => cost(i + 1)))));
-  await page.route("**/api/cost-writes", (r) => r.fulfill(json([])));
+  await mockPage(page, "/costs/page", Array.from({ length: 500 }, (_, i) => cost(i + 1)));
+  await mockPage(page, "/cost-writes/page", []);
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/costes");

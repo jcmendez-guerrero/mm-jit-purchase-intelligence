@@ -79,6 +79,7 @@ export const ProductDetail: React.FC<Props> = ({ sku: skuKey, onClose }) => {
       {!d && !error && <ScreenState state="loading" skeletonLines={4} />}
       {d && (
         <>
+          {d.variant.origin === "local_export" && <p role="note">{t("shell.palette.local")}</p>}
           {d.variant.is_infinite_stock && <p>{t("dashboard.sku.stock_unlimited")}</p>}
           {d.stock && <p>{t("dashboard.detail.stock", { on_hand: d.stock.on_hand, available: d.stock.available, reserved: d.stock.reserved })}</p>}
           {!d.segment && (
@@ -101,13 +102,13 @@ export const ProductDetail: React.FC<Props> = ({ sku: skuKey, onClose }) => {
           ) : (
             <>
               <p className="mmi-muted">{t("dashboard.detail.forecast_note")}</p>
-              <DataTable
+              <DataTable id="prevision"
                 ariaLabel={t("dashboard.detail.forecast")}
                 rows={basis.horizons ?? []}
                 rowKey={(h) => h.days}
                 hideToolbar
                 columns={[
-                  { id: "horizon", header: t("dashboard.detail.forecast_col.horizon"), cell: (h) => h.days, sortValue: (h) => h.days, align: "end" },
+                  { id: "horizon", header: t("dashboard.detail.forecast_col.horizon"), cell: (h) => formatNumber(h.days), sortValue: (h) => h.days, align: "end" },
                   { id: "mean", header: t("dashboard.detail.forecast_col.mean"), cell: (h) => formatNumber(h.mean, 1), sortValue: (h) => h.mean, align: "end" },
                   { id: "upper", header: t("dashboard.detail.forecast_col.upper"), cell: (h) => formatNumber(h.upper, 1), sortValue: (h) => h.upper, align: "end" },
                 ]}
@@ -130,13 +131,13 @@ export const ProductDetail: React.FC<Props> = ({ sku: skuKey, onClose }) => {
           {d.demand.length === 0 ? (
             <p>{t("dashboard.detail.no_demand")}</p>
           ) : (
-            <DataTable
+            <DataTable id="demanda"
               ariaLabel={t("dashboard.detail.demand")}
-              rows={d.demand.slice(-30)}
+              rows={[...d.demand].reverse()}
               rowKey={(r) => `${r.day}-${r.warehouse_id}`}
               columns={[
                 { id: "day", header: t("dashboard.chart.col.day"), cell: (r) => formatDate(r.day), sortValue: (r) => r.day },
-                { id: "units", header: t("dashboard.chart.col.units"), cell: (r) => r.qty, sortValue: (r) => r.qty, align: "end" },
+                { id: "units", header: t("dashboard.chart.col.units"), cell: (r) => formatNumber(r.qty), sortValue: (r) => r.qty, align: "end" },
                 { id: "censored", header: "", cell: (r) => (r.censored ? t("dashboard.detail.censored") : "") },
               ]}
             />

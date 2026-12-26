@@ -82,6 +82,8 @@ async def downstream_status(_: Request, exc: httpx.HTTPStatusError) -> JSONRespo
             detail = exc.response.json().get("detail")
         except Exception:
             detail = None
+        if status == 422 and isinstance(detail, list):
+            detail = "request_invalid"                      # the service's own check of the query or body shape
         body: dict[str, object] = {"detail": detail if isinstance(detail, str) and CODE.fullmatch(detail) else "downstream_refused"}
         if body["detail"] != "downstream_refused":
             try:

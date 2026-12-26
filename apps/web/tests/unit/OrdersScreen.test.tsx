@@ -2,10 +2,10 @@
 import {
   cleanup,
   fireEvent,
-  render,
   screen,
   within,
 } from "@testing-library/react";
+import { useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   api,
@@ -15,6 +15,10 @@ import {
 } from "../../src/api/client";
 import { OrdersScreen } from "../../src/features/orders/OrdersScreen";
 import "../../src/i18n";
+import { mockPages, pageInfo, renderAt } from "./paged";
+
+const mockOrders = (orders: SpecialOrderSummary[], total = orders.length) =>
+  mockPages({ "/special-orders": (q) => ({ orders, page_info: pageInfo(q, total) }) });
 
 beforeEach(() => {
   vi.spyOn(api, "getCustomersStatus").mockResolvedValue({ enabled: true });
@@ -74,10 +78,8 @@ const ORDER: SpecialOrder = {
 
 describe("OrdersScreen", () => {
   it("lists orders, highlights overdue and waiting ones, and filters by state", async () => {
-    const list = vi
-      .spyOn(api, "getSpecialOrders")
-      .mockResolvedValue({ orders: [SUMMARY], total: 1, page: 1 });
-    render(<OrdersScreen userRoles={["shop"]} />);
+    const list = mockOrders([SUMMARY]);
+    renderAt(<OrdersScreen userRoles={["shop"]} />);
     const table = await screen.findByRole("table", {
       name: "Pedidos registrados",
     });
@@ -92,41 +94,43 @@ describe("OrdersScreen", () => {
     fireEvent.change(screen.getByLabelText("Estado"), {
       target: { value: "received" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Filtrar" }));
     await vi.waitFor(() =>
-      expect(list).toHaveBeenLastCalledWith({
-        state: "received",
-        q: "",
-        page: 1,
-      }),
+      expect(list).toHaveBeenLastCalledWith("/special-orders", expect.objectContaining({ state: "received", page: 1 })),
     );
   });
 
+  it("asks the service for the search text and keeps it out of the address and the browser storage (023, FR-028)", async () => {
+    const list = mockOrders([SUMMARY]);
+    let address = "";
+    const Address = () => {
+      address = useLocation().search;
+      return null;
+    };
+    renderAt(<><OrdersScreen userRoles={["shop"]} /><Address /></>);
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Buscar en Pedidos registrados" }), { target: { value: "Ana Sint" } });
+    await vi.waitFor(() => expect(list).toHaveBeenLastCalledWith("/special-orders", expect.objectContaining({ q: "Ana Sint" })));
+    fireEvent.change(screen.getByLabelText("Estado"), { target: { value: "received" } });
+    await vi.waitFor(() => expect(address).toBe("?estado=received"));
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("Ana");
+  });
+
   it("shows the empty state", async () => {
-    vi.spyOn(api, "getSpecialOrders").mockResolvedValue({
-      orders: [],
-      total: 0,
-      page: 1,
-    });
-    render(<OrdersScreen userRoles={["shop"]} />);
+    mockOrders([]);
+    renderAt(<OrdersScreen userRoles={["shop"]} />);
     expect(
       await screen.findByText("No hay pedidos con estos filtros."),
     ).toBeTruthy();
   });
 
   it("hands a line over after confirmation", async () => {
-    vi.spyOn(api, "getSpecialOrders").mockResolvedValue({
-      orders: [SUMMARY],
-      total: 1,
-      page: 1,
-    });
+    mockOrders([SUMMARY]);
     vi.spyOn(api, "getSpecialOrder").mockResolvedValue(ORDER);
     const action = vi.spyOn(api, "specialOrderAction").mockResolvedValue({
       ...ORDER,
       closed_at: "2026-11-09T10:00:00Z",
       lines: [{ ...ORDER.lines[0]!, state: "handed_over" }],
     });
-    render(<OrdersScreen userRoles={["shop"]} />);
+    renderAt(<OrdersScreen userRoles={["shop"]} />);
     fireEvent.click(await screen.findByRole("button", { name: "Ver pedido" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Entregar al cliente" }),
@@ -144,17 +148,13 @@ describe("OrdersScreen", () => {
   });
 
   it("asks again before cancelling lines already ordered", async () => {
-    vi.spyOn(api, "getSpecialOrders").mockResolvedValue({
-      orders: [SUMMARY],
-      total: 1,
-      page: 1,
-    });
+    mockOrders([SUMMARY]);
     vi.spyOn(api, "getSpecialOrder").mockResolvedValue(ORDER);
     const action = vi
       .spyOn(api, "specialOrderAction")
       .mockRejectedValueOnce(new ApiError(409, "special_order_already_ordered"))
       .mockResolvedValue(ORDER);
-    render(<OrdersScreen userRoles={["shop"]} />);
+    renderAt(<OrdersScreen userRoles={["shop"]} />);
     fireEvent.click(await screen.findByRole("button", { name: "Ver pedido" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Cancelar pedido" }),
@@ -179,13 +179,9 @@ describe("OrdersScreen", () => {
   });
 
   const open = async (order: SpecialOrder, roles = ["shop"]) => {
-    vi.spyOn(api, "getSpecialOrders").mockResolvedValue({
-      orders: [SUMMARY],
-      total: 1,
-      page: 1,
-    });
+    mockOrders([SUMMARY]);
     const get = vi.spyOn(api, "getSpecialOrder").mockResolvedValue(order);
-    render(<OrdersScreen userRoles={roles} openId="o1" />); // as when arriving from a proposal line (T086)
+    renderAt(<OrdersScreen userRoles={roles} openId="o1" />); // as when arriving from a proposal line (T086)
     await screen.findByText("Pedido del 02/11/2026");
     return get;
   };
@@ -205,22 +201,19 @@ describe("OrdersScreen", () => {
   };
 
   it("pages the list with its total (T075)", async () => {
-    const list = vi
-      .spyOn(api, "getSpecialOrders")
-      .mockResolvedValue({ orders: [SUMMARY], total: 51, page: 1 });
-    render(<OrdersScreen userRoles={["shop"]} />);
+    const list = mockOrders([SUMMARY], 51);
+    renderAt(<OrdersScreen userRoles={["shop"]} />);
     expect(
-      await screen.findByText(/Página 1 de 2 · 51 pedidos/),
+      await screen.findByText("Filas: 51"),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
     await vi.waitFor(() =>
-      expect(list).toHaveBeenLastCalledWith({ state: "", q: "", page: 2 }),
+      expect(list).toHaveBeenLastCalledWith("/special-orders", expect.objectContaining({ page: 2 })),
     );
   });
 
   it("says why an order shows no customer (T086)", async () => {
-    vi.spyOn(api, "getSpecialOrders").mockResolvedValue({
-      orders: [
+    mockOrders([
         { ...SUMMARY, customer_name: null, customer_state: "none" },
         {
           ...SUMMARY,
@@ -228,11 +221,8 @@ describe("OrdersScreen", () => {
           customer_name: null,
           customer_state: "blocked",
         },
-      ],
-      total: 2,
-      page: 1,
-    });
-    render(<OrdersScreen userRoles={["shop"]} />);
+      ]);
+    renderAt(<OrdersScreen userRoles={["shop"]} />);
     expect(
       await screen.findByRole("cell", { name: "Sin cliente" }),
     ).toBeTruthy();
@@ -468,26 +458,15 @@ describe("OrdersScreen", () => {
     );
   });
 
-  it("goes back to the last page when the current one is empty (T097)", async () => {
-    const list = vi
-      .spyOn(api, "getSpecialOrders")
-      .mockResolvedValueOnce({ orders: [SUMMARY], total: 51, page: 1 })
-      .mockResolvedValueOnce({ orders: [], total: 50, page: 2 })
-      .mockResolvedValue({ orders: [SUMMARY], total: 50, page: 1 });
-    render(<OrdersScreen userRoles={["shop"]} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Siguiente" }));
-    expect(
-      await screen.findByText(/Página 1 de 1 · 50 pedidos/),
-    ).toBeTruthy();
-    expect(list).toHaveBeenCalledTimes(3);
+  it("shows the last page left when the current one is gone (T097)", async () => {
+    mockPages({ "/special-orders": (q) => ({ orders: [SUMMARY], page_info: pageInfo(q, 50, { page: 1 }) }) }); // the service answers the last page it has
+    renderAt(<OrdersScreen userRoles={["shop"]} />, "/pedidos?pagina=2");
+    expect(await screen.findByText("SYN-1 · Pienso sintético × 2")).toBeTruthy();
+    expect(screen.queryByText("No hay pedidos con estos filtros.")).toBeNull();
   });
 
   it("tells the buyer about approved units nobody ordered (T091)", async () => {
-    vi.spyOn(api, "getSpecialOrders").mockResolvedValue({
-      orders: [SUMMARY],
-      total: 1,
-      page: 1,
-    });
+    mockOrders([SUMMARY]);
     vi.spyOn(api, "getOrderAttention").mockResolvedValue({
       lines: [
         {
@@ -499,7 +478,7 @@ describe("OrdersScreen", () => {
         },
       ],
     });
-    render(<OrdersScreen userRoles={["buyer"]} />);
+    renderAt(<OrdersScreen userRoles={["buyer"]} />);
     expect(
       await screen.findByText(/SYN-1 · 2 uds\. · Aprobado hace más de 7 días/),
     ).toBeTruthy();

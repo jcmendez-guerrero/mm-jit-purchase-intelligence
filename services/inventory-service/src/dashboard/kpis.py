@@ -17,6 +17,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from itertools import batched
 from typing import Any, Protocol
 
 from businessday import business_today
@@ -34,7 +35,7 @@ from db.tables import (
     warehouses,
 )
 from risk.daily import evaluate_risks
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import case, delete, func, insert, select
 from sqlalchemy.engine import Connection
 
 ACTUAL_DAYS = 90
@@ -96,12 +97,12 @@ def data_origin(conn: Connection) -> tuple[str, int]:
     return ("local_load", 0) if local and not erp else ("erp_sync", int(local))
 
 
-_scope_memo: ContextVar[dict[tuple[Any, ...], set[int]] | None] = ContextVar("scope_memo", default=None)
+_scope_memo: ContextVar[dict[tuple[Any, ...], Any] | None] = ContextVar("scope_memo", default=None)
 
 
 @contextmanager
 def shared_scope() -> Iterator[None]:
-    """Inside one request the scope for a filter set cannot change: charts that each ask for it share one calculation. Outside the block nothing is kept."""
+    """Inside one request the scope for a filter set and the lot costs cannot change: charts that each ask for them share one calculation. Outside the block nothing is kept."""
     token = _scope_memo.set({})
     try:
         yield
@@ -152,16 +153,18 @@ def _supplier_variants(conn: Connection, supplier_id: str) -> set[int]:
 
 
 def _costs(conn: Connection) -> tuple[dict[tuple[int, str], tuple[Decimal, str]], dict[int, tuple[Decimal, str]]]:
-    """(variant, lot) -> (latest cost, its supplier), and variant -> (latest cost of any lot, its supplier) (the labelled fallback)."""
-    by_lot: dict[tuple[int, str], tuple[datetime, Decimal, str]] = {}
-    by_variant: dict[int, tuple[datetime, Decimal, str]] = {}
-    for r in conn.execute(select(lot_cost_projection)).all():
-        at, cost = r.updated_at, Decimal(str(r.unit_cost))
-        if (r.variant_id, r.lot) not in by_lot or by_lot[(r.variant_id, r.lot)][0] <= at:
-            by_lot[(r.variant_id, r.lot)] = (at, cost, r.supplier_id)
-        if r.variant_id not in by_variant or by_variant[r.variant_id][0] <= at:
-            by_variant[r.variant_id] = (at, cost, r.supplier_id)
-    return {k: (v[1], v[2]) for k, v in by_lot.items()}, {k: (v[1], v[2]) for k, v in by_variant.items()}
+    """(variant, lot) -> (latest cost, its supplier), and variant -> (latest cost of any lot, its supplier) (the labelled fallback). Oldest first, so the latest one stays."""
+    memo = _scope_memo.get()
+    if memo is not None and ("costs", id(conn)) in memo:
+        return memo["costs", id(conn)]                                           # type: ignore[no-any-return]
+    c = lot_cost_projection.c
+    by_lot: dict[tuple[int, str], tuple[Decimal, str]] = {}
+    by_variant: dict[int, tuple[Decimal, str]] = {}
+    for variant_id, lot, cost, supplier_id in conn.execute(select(c.variant_id, c.lot, c.unit_cost, c.supplier_id).order_by(c.updated_at)).all():
+        by_lot[(variant_id, lot)] = by_variant[variant_id] = (Decimal(str(cost)), supplier_id)
+    if memo is not None:
+        memo["costs", id(conn)] = (by_lot, by_variant)
+    return by_lot, by_variant
 
 
 def valued_lots(conn: Connection, today: date, f: Filters, scope: set[int], summary: Summary | None = None) -> Iterator[tuple[int, Decimal, bool, bool]]:
@@ -175,16 +178,17 @@ def valued_lots_dated(conn: Connection, f: Filters, scope: set[int], summary: Su
     """(variant, value, estimated, expiry date) for each lot in scope that has a cost. A lot with no cost at all is counted on ``summary`` (when
     given) and skipped, never valued at zero. One calculation serves both the KPI and the drill-down, so the rows always add up to the figure."""
     by_lot, by_variant = _costs(conn)
-    q = select(stock_lots).where(stock_lots.c.quantity > 0)
+    lots = stock_lots.c
+    q = select(lots.variant_id, lots.batch_number, lots.quantity, lots.expiry_date).where(lots.quantity > 0)
     if f.warehouse_id is not None:
-        q = q.where(stock_lots.c.warehouse_id == f.warehouse_id)
-    for lot in conn.execute(q).all():
-        if lot.variant_id not in scope:
+        q = q.where(lots.warehouse_id == f.warehouse_id)
+    for variant_id, batch_number, quantity, expiry_date in conn.execute(q).all():
+        if variant_id not in scope:
             continue
-        found = by_lot.get((lot.variant_id, lot.batch_number or ""))
+        found = by_lot.get((variant_id, batch_number or ""))
         estimated = False
         if found is None:
-            found, estimated = by_variant.get(lot.variant_id), True
+            found, estimated = by_variant.get(variant_id), True
         if found is None:
             if summary is not None and f.supplier_id is None:    # a lot with no cost has no supplier: only the unfiltered view counts it
                 summary.unvalued_lots += 1
@@ -192,7 +196,7 @@ def valued_lots_dated(conn: Connection, f: Filters, scope: set[int], summary: Su
         cost, supplier = found
         if f.supplier_id is not None and supplier != f.supplier_id:
             continue
-        yield lot.variant_id, cost * lot.quantity, estimated, lot.expiry_date
+        yield variant_id, cost * quantity, estimated, expiry_date
 
 
 def compute_summary(conn: Connection, today: date, f: Filters | None = None, forecast: ForecastMeans | None = None) -> Summary:
@@ -299,26 +303,26 @@ def abc_xyz_distribution(conn: Connection, f: Filters | None = None) -> list[dic
     return [{"abc": a, "xyz": x, "variant_count": n, "value": v} for (a, x), (n, v) in sorted(out.items())]
 
 
-def demand_trend(conn: Connection, today: date, days: int, f: Filters) -> list[dict[str, Any]]:
-    scope = variant_scope(conn, f)
-    since = today - timedelta(days=days)
-    q = select(demand_observations.c.day, demand_observations.c.variant_id, demand_observations.c.demand_qty, demand_observations.c.censored).where(
-        demand_observations.c.day > since, demand_observations.c.day <= today)
+def demand_trend(conn: Connection, today: date, days: int, f: Filters, scope: set[int] | None = None) -> list[dict[str, Any]]:
+    """Units and censored rows per day; ``scope`` replaces the products of the filters (one product's page)."""
+    scope = variant_scope(conn, f) if scope is None else scope
+    t = demand_observations.c
+    q = select(t.day, func.sum(t.demand_qty).label("units"), func.sum(case((t.censored, 1), else_=0)).label("censored")).where(t.day > today - timedelta(days=days), t.day <= today).group_by(t.day)
     if f.warehouse_id is not None:
-        q = q.where(demand_observations.c.warehouse_id == f.warehouse_id)
+        q = q.where(t.warehouse_id == f.warehouse_id)
     by_day: dict[date, list[int]] = {}
-    for r in conn.execute(q).all():
-        if r.variant_id in scope:
+    for ids in batched(sorted(scope), 1000):                                 # the database adds up each block (the primary key starts with the variant), never one list with every id
+        for r in conn.execute(q.where(t.variant_id.in_(ids))).all():
             c = by_day.setdefault(r.day, [0, 0])
-            c[0] += r.demand_qty
-            c[1] += 1 if r.censored else 0
+            c[0] += int(r.units)
+            c[1] += int(r.censored)
     return [{"day": d.isoformat(), "actual": v[0], "censored_rows": v[1], "kind": "actual_erp"} for d, v in sorted(by_day.items())]
 
 
 FORECAST_DAYS = 28
 
 
-def forecast_series(conn: Connection, today: date, f: Filters, forecast: ForecastMeans | None, days: int = FORECAST_DAYS) -> dict[str, Any]:
+def forecast_series(conn: Connection, today: date, f: Filters, forecast: ForecastMeans | None, days: int = FORECAST_DAYS, scope: set[int] | None = None) -> dict[str, Any]:
     """The forecast for the coming days, kept apart from actual ERP demand (FR-005, FR-008). The mean is the sum of the forecast-eligible variants' daily
     means; ``upper`` is the sum of their upper bounds (a conservative figure: the bound of a sum is below the sum of the bounds). The forecast is
     company-wide, so with a warehouse filter it is left out rather than guessed."""
@@ -331,7 +335,7 @@ def forecast_series(conn: Connection, today: date, f: Filters, forecast: Forecas
         bands = forecast.daily_bands() if hasattr(forecast, "daily_bands") else {v: (m, None, False) for v, m in forecast.daily_means().items()}
     except Exception:
         return {**empty, "reason": "no_forecast"}
-    scope = variant_scope(conn, f)
+    scope = variant_scope(conn, f) if scope is None else scope
     use = {v: b for v, b in bands.items() if v in scope}
     if not use:
         return {**empty, "reason": "no_forecast"}
@@ -346,8 +350,8 @@ def demand_summary(conn: Connection, today: date, days: int, f: Filters) -> dict
     """Units sold in the last ``days`` days (today included): real ERP sales only. Censored rows (days when the product was out of stock, so demand was not
     observed) are left out and counted. Nothing to count gives ``no_data``, never zero."""
     scope = variant_scope(conn, f)
-    q = select(demand_observations.c.variant_id, demand_observations.c.demand_qty, demand_observations.c.censored).where(
-        demand_observations.c.day > today - timedelta(days=days), demand_observations.c.day <= today)
+    q = select(demand_observations.c.variant_id, demand_observations.c.censored, func.sum(demand_observations.c.demand_qty).label("units"), func.count().label("n")).where(
+        demand_observations.c.day > today - timedelta(days=days), demand_observations.c.day <= today).group_by(demand_observations.c.variant_id, demand_observations.c.censored)
     if f.warehouse_id is not None:
         q = q.where(demand_observations.c.warehouse_id == f.warehouse_id)
     units, censored, sellers = 0, 0, set()
@@ -355,9 +359,9 @@ def demand_summary(conn: Connection, today: date, days: int, f: Filters) -> dict
         if r.variant_id not in scope:
             continue
         if r.censored:
-            censored += 1
+            censored += r.n
             continue
-        units += r.demand_qty
+        units += int(r.units)
         sellers.add(r.variant_id)
     if not sellers:
         return {"state": "no_data", "units": None, "daily_average": None, "censored_rows": censored, "variants_with_demand": 0, "days": days}

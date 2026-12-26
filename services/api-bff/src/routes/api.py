@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from auth import entra
 from auth.session import (
@@ -19,9 +19,11 @@ from clients.inventory import InventoryClient
 from clients.procurement import ProcurementClient
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
 from fastapi.responses import RedirectResponse
+from mmi_common.paging import PageQuery, optional_page_query, page_query
 from pydantic import BaseModel, Field
 from routes.admin_roles import has_at_least_two_eligible_approvers
 from routes.rbac import require_fresh_mfa, require_roles, require_session
+from scrub import without_erp_ids
 
 logger = logging.getLogger("mmi.api_bff.routes")
 
@@ -40,6 +42,16 @@ def get_inventory_client() -> InventoryClient:
 
 def get_procurement_client() -> ProcurementClient:
     return _procurement_client
+
+
+CODE_FILTER = r"^[a-z0-9_]{1,40}$"                    # the shape of a filter that is a stable code; the owning service knows the allowed ones
+ID_FILTER = "^[A-Za-z0-9_-]{1,36}$"
+
+
+async def fetch_page(client: InventoryClient | ProcurementClient, session: SessionData, path: str, page: PageQuery, **filters: Any) -> Any:
+    """One page of a list, searched, filtered and sorted by the service that owns it (feature 023). Products are named by SKU: the ERP ids are taken out."""
+    params = {**page.params(), **{k: v for k, v in filters.items() if v is not None}}
+    return without_erp_ids(await client.forward("GET", path, params=params, user_id=session.user_id, roles=session.roles))
 
 
 class DevLoginBody(BaseModel):
@@ -75,7 +87,7 @@ def entra_login(renew: bool = False) -> Response:
     cfg = entra.entra_config()
     if cfg is None or dev_login_enabled():
         raise HTTPException(status_code=404, detail="not_found")
-    url, cookie = entra.begin(cfg, renew)
+    url, cookie = entra.begin(cfg, True) if renew else entra.begin(cfg)
     resp = RedirectResponse(url, status_code=303)
     secure = os.environ.get("MMI_ENV", "dev") == "prod" or os.environ.get("MMI_COOKIE_SECURE", "").lower() in ("1", "true")
     resp.set_cookie(entra.STATE_COOKIE, cookie, max_age=entra.STATE_TTL_SECONDS, httponly=True, samesite="lax", secure=secure, path="/api/auth")
@@ -163,6 +175,34 @@ async def get_dashboard_risks(
     return await client.get_risks(warehouse_id=warehouse_id, roles=session.roles)
 
 
+@router.get("/dashboard/risk/page")
+async def get_dashboard_risk_page(
+    page: PageQuery = Depends(page_query),
+    type: str | None = Query(None, pattern=CODE_FILTER),
+    severity: str | None = Query(None, pattern=CODE_FILTER),
+    warehouse_id: int | None = Query(None, ge=0),
+    category: str | None = Query(None, pattern="^(A|B|C|critical)$"),
+    family: str | None = Query(None, min_length=1, max_length=120),
+    supplier_id: str | None = Query(None, pattern=ID_FILTER),
+    session: SessionData = Depends(require_roles("viewer", "buyer", "approver", "admin")),
+    client: InventoryClient = Depends(get_inventory_client),
+) -> Any:
+    return await fetch_page(client, session, "/risk/page", page, type=type, severity=severity, warehouse_id=warehouse_id, category=category, family=family, supplier_id=supplier_id)
+
+
+@router.get("/products/search")
+async def search_products(
+    q: str = Query(max_length=80),
+    session: SessionData = Depends(require_roles("viewer", "buyer", "approver", "admin")),
+    client: InventoryClient = Depends(get_inventory_client),
+) -> Any:
+    """At most 20 products by SKU or part of the name, for the command palette (research R11). Same roles as the product page."""
+    q = q.strip()
+    if not (3 <= len(q) <= 60 and q.isprintable()):
+        raise HTTPException(status_code=422, detail="request_invalid")
+    return without_erp_ids(await client.forward("GET", "/products/search", params={"q": q}, user_id=session.user_id, roles=session.roles))
+
+
 @router.get("/inventory/skus/{sku}")
 async def get_sku_detail(
     sku: str = Path(pattern=SKU_PATTERN),
@@ -174,9 +214,13 @@ async def get_sku_detail(
 
 @router.get("/data-quality/import-errors")
 async def get_import_errors(
+    page: PageQuery | None = Depends(optional_page_query),
+    reason: str | None = Query(None, pattern=CODE_FILTER),
     session: SessionData = Depends(require_roles("viewer", "buyer", "approver", "admin")),
     client: InventoryClient = Depends(get_inventory_client),
 ) -> dict[str, Any]:
+    if page is not None:
+        return await fetch_page(client, session, "/review", page, reason=reason)
     return await client.get_review_items(roles=session.roles)
 
 
@@ -184,10 +228,14 @@ async def get_import_errors(
 async def get_sync_issues(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    page: PageQuery | None = Depends(optional_page_query),
+    kind: str | None = Query(None, pattern=CODE_FILTER),
     session: SessionData = Depends(require_roles("viewer", "buyer", "approver", "admin")),
     client: InventoryClient = Depends(get_inventory_client),
 ) -> dict[str, Any]:
-    """Feature 022: catalogue and stock problems found while collecting from the ERP, by SKU."""
+    """Feature 022: catalogue and stock problems found while collecting from the ERP, by SKU. With ``page``, one page (feature 023)."""
+    if page is not None:
+        return await fetch_page(client, session, "/sync-issues", page, kind=kind)
     return await client.get_sync_issues(limit=limit, offset=offset, roles=session.roles)
 
 
@@ -277,6 +325,17 @@ async def list_costs(
     return await client.get_costs(roles=session.roles)
 
 
+@router.get("/costs/page")
+async def list_costs_page(
+    page: PageQuery = Depends(page_query),
+    supplier_id: str | None = Query(None, pattern=ID_FILTER),
+    status: str | None = Query(None, pattern=CODE_FILTER),
+    session: SessionData = Depends(require_roles("viewer", "buyer", "approver", "admin")),
+    client: ProcurementClient = Depends(get_procurement_client),
+) -> Any:
+    return await fetch_page(client, session, "/costs/page", page, supplier_id=supplier_id, status=status)
+
+
 @router.post("/costs/import")
 async def import_costs(
     payload: dict[str, Any],
@@ -294,6 +353,16 @@ async def list_cost_writes(
     return await client.get_cost_writes(roles=session.roles)
 
 
+@router.get("/cost-writes/page")
+async def list_cost_writes_page(
+    page: PageQuery = Depends(page_query),
+    status: str | None = Query(None, pattern=CODE_FILTER),
+    session: SessionData = Depends(require_roles("viewer", "buyer", "approver", "admin")),
+    client: ProcurementClient = Depends(get_procurement_client),
+) -> Any:
+    return await fetch_page(client, session, "/cost-writes/page", page, status=status)
+
+
 # --- Proposals & Orders ---
 
 @router.get("/proposals")
@@ -307,10 +376,25 @@ async def list_proposals(
 @router.get("/proposals/{proposal_id}")
 async def get_proposal(
     proposal_id: str,
+    lines: Literal["none"] | None = Query(None, description="none leaves out the lines; totals and supplier groups stay"),
     session: SessionData = Depends(require_roles("viewer", "buyer", "approver", "admin")),
     client: ProcurementClient = Depends(get_procurement_client),
 ) -> dict[str, Any]:
-    return await client.get_proposal(proposal_id=proposal_id, roles=session.roles)
+    return await client.get_proposal(proposal_id=proposal_id, roles=session.roles, lines=lines)
+
+
+@router.get("/proposals/{proposal_id}/lines")
+async def list_proposal_lines(
+    proposal_id: str = Path(pattern=ID_FILTER),
+    page: PageQuery = Depends(page_query),
+    supplier_id: str | None = Query(None, pattern=ID_FILTER),
+    risk: str | None = Query(None, pattern=CODE_FILTER),
+    modified: bool | None = Query(None),
+    sku: str | None = Query(None, min_length=1, max_length=60),
+    session: SessionData = Depends(require_roles("viewer", "buyer", "approver", "admin")),
+    client: ProcurementClient = Depends(get_procurement_client),
+) -> Any:
+    return await fetch_page(client, session, f"/proposals/{proposal_id}/lines", page, supplier_id=supplier_id, risk=risk, modified=modified, sku=sku)
 
 
 @router.put("/proposals/{proposal_id}/lines/{line_id}")
@@ -318,11 +402,12 @@ async def edit_proposal_line(
     proposal_id: str,
     line_id: str,
     payload: dict[str, Any],
+    lines: Literal["none"] | None = Query(None),
     if_match: str | None = Header(default=None),
     session: SessionData = Depends(require_roles("buyer")),
     client: ProcurementClient = Depends(get_procurement_client),
 ) -> dict[str, Any]:
-    return await client.edit_proposal_line(proposal_id=proposal_id, line_id=line_id, payload=payload, user_id=session.user_id, roles=session.roles, if_match=if_match)
+    return await client.edit_proposal_line(proposal_id=proposal_id, line_id=line_id, payload=payload, user_id=session.user_id, roles=session.roles, if_match=if_match, lines=lines)
 
 
 @router.post("/proposals/{proposal_id}/submit")

@@ -2,6 +2,12 @@ import type { LocalLoadKind, LocalLoadResult } from "../../api/client";
 
 /** Rules of the local-load screen, kept apart from the component so they can be tested without a browser. */
 export const KINDS: LocalLoadKind[] = ["suppliers", "inventory", "movements"];
+/** Why a row of a file could not be loaded; the Spanish text of each is `localLoad.code.<code>`. */
+export const REVIEW_CODES = [
+  "missing_sku", "unknown_type", "currency_not_eur", "invalid_number", "negative_amount", "unknown_tax_flag", "reserved_above_total", "negative_stock", "zero_cost", "cost_above_price",
+  "conflicting_price", "conflicting_cost", "invalid_date", "unknown_sku", "unmapped_reason", "non_integer_quantity", "zero_quantity", "sign_mismatch",
+] as const;
+export const DIFFERENCE_FIELDS = ["reorder_point", "cost"] as const;
 export const MAX_BYTES = 5 * 1024 * 1024;
 const EXTENSIONS = [".csv", ".xlsx"];
 

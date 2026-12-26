@@ -10,7 +10,7 @@ from decimal import Decimal
 
 import pytest
 from dashboard.drilldown import drilldown
-from dashboard.kpis import Filters, compute_summary, demand_summary, forecast_summary
+from dashboard.kpis import Filters, compute_summary, demand_summary, demand_trend, forecast_summary
 from db.tables import (
     ALL_WAREHOUSES,
     demand_observations,
@@ -109,3 +109,32 @@ def test_the_charts_indicators_sku_page_and_exports_added_in_feature_014_stay_un
     assert states["abc_xyz"] == "no_data"                                          # this dataset has no segments: said, not drawn as zero
     with big.connect() as c, pytest.raises(ExportTooLarge):                      # the whole stock of 20,000 products is refused, never cut off
         build_export(c, "drilldown", TODAY, fs, means, drill_kind="inventory_value", now=NOW)
+
+
+def test_three_years_of_days_stay_under_two_seconds(big):
+    """Feature 023 (T080, SC-005): 10,000 products that each sell about once in twenty days over 1,096 days (548,000 rows), plus the 60 days above."""
+    from dashboard.filters import MAX_SPAN_DAYS, FilterSet
+    from dashboard.indicators import build_indicators
+    from dashboard.series import build_charts
+
+    rows = [{"variant_id": i, "warehouse_id": 2, "day": TODAY - timedelta(days=d), "demand_qty": 1, "censored": False, "lineage": "m"} for i in range(1, 10_001) for d in range(i % 20, MAX_SPAN_DAYS, 20)]
+    with big.begin() as c:
+        for at in range(0, len(rows), 100_000):
+            c.execute(insert(demand_observations), rows[at:at + 100_000])
+    if big.dialect.name == "postgresql":
+        with big.begin() as c:
+            c.exec_driver_sql("ANALYZE")
+    fs, supplier = FilterSet.parse(TODAY, TODAY - timedelta(days=MAX_SPAN_DAYS - 1)), FilterSet.parse(TODAY, TODAY - timedelta(days=MAX_SPAN_DAYS - 1), supplier_id="sup-a")
+    results = {
+        "trend": timed(big, lambda c: demand_trend(c, TODAY, MAX_SPAN_DAYS, Filters())),
+        "trend_one": timed(big, lambda c: demand_trend(c, TODAY, MAX_SPAN_DAYS, Filters(), {1})),
+        "chart_supplier": timed(big, lambda c: build_charts(c, ["demand_forecast"], TODAY, supplier, None, True)),
+        "indicators": timed(big, lambda c: build_indicators(c, TODAY, fs, None, ["buyer"], None, NOW)),
+        "drill": timed(big, lambda c: drilldown(c, "demand", TODAY, Filters(), days=MAX_SPAN_DAYS)),
+    }
+    print("scale timings, 1,096 days (s):", {k: round(t, 2) for k, (_out, t) in results.items()})
+    slow = {k: round(t, 2) for k, (_out, t) in results.items() if t >= BUDGET_SECONDS}
+    assert slow == {}, f"over {BUDGET_SECONDS}s: {slow}"
+    trend = results["trend"][0]
+    assert len(trend) == MAX_SPAN_DAYS and sum(p["actual"] for p in trend) == len(rows) + SELLERS * 60 == int(results["drill"][0]["sum"])
+    assert next(i["value"] for i in results["indicators"][0]["indicators"] if i["key"] == "demand") == str(len(rows) + SELLERS * 60)

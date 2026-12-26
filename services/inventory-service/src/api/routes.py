@@ -10,6 +10,7 @@ from businessday import business_today
 from classification.criticality import CriticalityError, set_critical
 from classification.run import load_series
 from classification.service_levels import effective_target, history
+from dashboard.filters import FilterError, FilterSet
 from db.tables import (
     ALL_WAREHOUSES,
     demand_observations,
@@ -24,20 +25,23 @@ from db.tables import (
     sync_issues,
     variants,
 )
-from demand.provenance import provenance
+from demand.provenance import SURROGATE_BASE, provenance
 from demand.rebuild import rebuild
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from mmi_common.errors import error_code
+from mmi_common.paging import PageQuery, optional_page_query, page_query, paginate
 from mmi_common.pgconnect import db_engine
 from projections.rules import rule_versions
 from pydantic import BaseModel, Field
 from quality.overlay import excluded_days
 from quality.review import ReviewError, decide, list_open
 from risk.daily import evaluate_risks
-from skus import SkuError, resolve_sku, skus_of
+from risk.page import GRAVITY, TYPES, risk_page
+from skus import SkuError, resolve_sku, search_products, skus_of
 from sqlalchemy import func, select
 from sqlalchemy.engine import Connection, Engine
 
+SYNC_KINDS = ("warehouses", "products", "variants", "movements", "lots", "supplier_costs")      # the kinds of sync_issues_page.v1
 _engine: Engine | None = None
 
 
@@ -68,6 +72,27 @@ def build_router(app: FastAPI, history_days: int = 90) -> APIRouter:
     @router.get("/risk")
     def list_risks(warehouse_id: int | None = None, conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> list[dict[str, Any]]:
         return evaluate_risks(conn, warehouse_id=warehouse_id)
+
+    @router.get("/risk/page")
+    def list_risks_page(warehouse_id: int | None = None, category: str | None = None, family: str | None = None, supplier_id: str | None = None,
+                        risk_type: str | None = Query(None, alias="type"), severity: str | None = None, query: PageQuery = Depends(page_query),
+                        conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+        """Feature 023: the alerts under every Panel filter, paged, with the stockout counts by severity."""
+        today = business_today()
+        try:
+            f = FilterSet.parse(today, warehouse_id=warehouse_id, supplier_id=supplier_id, category=category, family=family).to_filters()
+        except FilterError as exc:
+            raise HTTPException(422, "request_invalid") from exc
+        if risk_type not in (None, *TYPES) or severity not in (None, *GRAVITY):
+            raise HTTPException(422, "request_invalid")
+        return risk_page(conn, today, f, query, risk_type, severity)
+
+    @router.get("/products/search")
+    def product_search(q: str = "", conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+        q = q.strip()
+        if not 3 <= len(q) <= 60 or not q.isprintable():
+            raise HTTPException(422, "request_invalid")
+        return search_products(conn, q)
 
     def _sku_variant(conn: Connection, sku: str) -> int:
         try:
@@ -110,6 +135,7 @@ def build_router(app: FastAPI, history_days: int = 90) -> APIRouter:
             "segment": {"abc": seg.abc, "xyz": seg.xyz, "pattern": seg.pattern, "forecast_eligible": seg.forecast_eligible,
                         "reasons": [r for r in seg.reason.split(",") if r], "metrics": seg.metrics, "computed_at": seg.computed_at.isoformat()} if seg else None,
             "variant": {"id": v.external_id, "sku": v.sku, "name": v.name, "pack_size": v.pack_size, "uom": v.uom, "is_infinite_stock": bool(v.is_infinite_stock),
+                        "origin": "local_export" if v.external_id >= SURROGATE_BASE else "erp",
                         "product": {"id": v.product_id, "status": prod.status if prod else None}},
             "stock": {"on_hand": snap.on_hand, "available": snap.available, "reserved": snap.reserved, "as_of": snap.snapshot_date.isoformat()}
             if snap and not v.is_infinite_stock else None,                     # feature 022: unlimited stock has no figure
@@ -122,10 +148,19 @@ def build_router(app: FastAPI, history_days: int = 90) -> APIRouter:
         }
 
     @router.get("/review")
-    def review_list(conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+    def review_list(reason: str | None = Query(None, max_length=40), query: PageQuery | None = Depends(optional_page_query), conn: Connection = Depends(conn_dep),
+                    _p: Any = Depends(require())) -> dict[str, Any]:
+        """Every open item, or, with ``page`` (feature 023), the ones that match, sorted and paged; ``count`` is then the number of matches."""
         items = list_open(conn)
         shown = skus_of(conn, [i.variant_id for i in items])
-        return {"count": len(items), "items": [
+        count, paged = len(items), {}
+        if query is not None:
+            names = {r.external_id: r.name for r in conn.execute(select(variants.c.external_id, variants.c.name)).all()}
+            items, info = paginate(items, query, key=lambda i: i.external_id, sku=lambda i: shown.get(i.variant_id), search=lambda i: (shown.get(i.variant_id), names.get(i.variant_id)),
+                                   keep=lambda i: reason in (None, i.reason),
+                                   sorts={"sku": lambda i: shown.get(i.variant_id), "reason": lambda i: i.reason, "quantity": lambda i: i.quantity, "created": lambda i: i.created_at})
+            count, paged = info["total"], {"page_info": info}
+        return {"count": count, **paged, "items": [
             {"id": i.external_id, "variant_id": i.variant_id, "sku": shown.get(i.variant_id), "reason": i.reason, "quantity": i.quantity,
              "created_at": i.created_at_raw, "codes": i.codes} for i in items]}
 
@@ -213,16 +248,25 @@ def build_router(app: FastAPI, history_days: int = 90) -> APIRouter:
         return {"snapshot_date": latest.isoformat() if latest else None, "count": len(out), "variants": out}
 
     @router.get("/sync-issues")
-    def list_sync_issues(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), conn: Connection = Depends(conn_dep),
-                         _p: Any = Depends(require())) -> dict[str, Any]:
-        """Feature 022: open, confirmed catalogue and stock problems, newest first; products named by SKU, never by id."""
+    def list_sync_issues(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), kind: str | None = Query(None, max_length=20),
+                         query: PageQuery | None = Depends(optional_page_query), conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+        """Feature 022: open, confirmed catalogue and stock problems, newest first; products named by SKU, never by id. With ``page`` (feature 023) searched, sorted and paged."""
         where = (sync_issues.c.resolved_at.is_(None), sync_issues.c.confirmed_at.is_not(None))
         total = conn.execute(select(func.count()).select_from(sync_issues).where(*where)).scalar_one()
-        rows = conn.execute(select(sync_issues, variants.c.sku).outerjoin(variants, variants.c.external_id == sync_issues.c.variant_id).where(*where)
-                            .order_by(sync_issues.c.last_seen_at.desc(), sync_issues.c.kind, sync_issues.c.entity, sync_issues.c.external_id, sync_issues.c.code)
-                            .limit(limit).offset(offset)).all()
+        listed = (select(sync_issues, variants.c.sku, variants.c.name).outerjoin(variants, variants.c.external_id == sync_issues.c.variant_id).where(*where)
+                  .order_by(sync_issues.c.last_seen_at.desc(), sync_issues.c.kind, sync_issues.c.entity, sync_issues.c.external_id, sync_issues.c.code))
+        paged: dict[str, Any] = {}
+        if query is None:
+            rows = conn.execute(listed.limit(limit).offset(offset)).all()
+        elif kind not in (None, *SYNC_KINDS):
+            raise HTTPException(422, "request_invalid")
+        else:
+            rows, info = paginate(conn.execute(listed).all(), query, key=lambda r: (r.kind, r.entity, r.external_id, r.code), sku=lambda r: r.sku, search=lambda r: (r.sku, r.name),
+                                  keep=lambda r: kind in (None, r.kind), sorts={"sku": lambda r: r.sku, "kind": lambda r: r.kind, "code": lambda r: r.code,
+                                                                               "first_seen": lambda r: r.first_seen_at, "last_seen": lambda r: r.last_seen_at})
+            total, paged = info["total"], {"page_info": info}
         iso = lambda dt: (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).isoformat()   # noqa: E731
-        return {"total": total, "items": [{"sku": r.sku, "kind": r.kind, "entity": r.entity, "code": r.code,
+        return {"total": total, **paged, "items": [{"sku": r.sku, "kind": r.kind, "entity": r.entity, "code": r.code,
                                            "first_seen_at": iso(r.first_seen_at), "last_seen_at": iso(r.last_seen_at)} for r in rows]}
 
     @router.get("/receipts")

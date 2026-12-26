@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { overview } from "./dashboard-mock";
+import { mockPage, mockSuppliers } from "./ui-helpers";
 
 /**
  * T017 / T024 (MMI-6): the supplier-terms journey on the supplier screen: values persist across a reload, a future-dated version leaves today's
@@ -45,13 +46,10 @@ async function backend(page: Page, roles: string[], extra = 0, endsInDays: numbe
   await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview())));
   await page.route("**/api/dashboard/risk*", (r) => r.fulfill(json([])));
   await page.route("**/api/local-load/**", (r) => r.fulfill(json({ detail: "not_found" }, 404)));
-  await page.route("**/api/suppliers/review-items", (r) => r.fulfill(json([])));
-  await page.route(/\/api\/suppliers(\?.*)?$/, (r) => {
-    const q = (new URL(r.request().url()).searchParams.get("q") ?? "").toLowerCase();
-    return r.fulfill(json(suppliers.filter((s) => s.name.toLowerCase().includes(q))));
-  });
-  await page.route("**/api/suppliers/*/links", (r) => r.fulfill(json([{ sku: "SYN-000001", name: "Pienso sintético", cost: "2.1040", currency: "EUR", cost_source: "inventory_export",
-    includes_recargo: false, pack_size: 6, min_qty: null, verified_at: "2026-11-08T10:00:00Z", erp_link: "no_link", variant_id: Number(ERP_VARIANT_ID) }])));
+  await mockPage(page, "/suppliers/review-items/page", []);
+  await mockSuppliers(page, suppliers);
+  await mockPage(page, "/suppliers/*/links/page", [{ sku: "SYN-000001", name: "Pienso sintético", cost: "2.1040", currency: "EUR", cost_source: "inventory_export",
+    includes_recargo: false, pack_size: 6, min_qty: null, verified_at: "2026-11-08T10:00:00Z", erp_link: "no_link", variant_id: Number(ERP_VARIANT_ID) }]);
   await page.route("**/api/product-suppliers/**", (r) => r.fulfill(json({ sku: "SYN-000001", supplier_id: "s1", version: 0, override: null, history: [], effective: {} })));
   await page.route("**/api/suppliers/*/terms", async (r) => {
     if (r.request().method() === "GET") return r.fulfill(json(view()));
@@ -134,6 +132,7 @@ test.describe("Supplier terms journey (MMI-6)", () => {
   test("a stale save names the newer version, stores nothing, and reloading shows the other person's values", async ({ page }) => {
     const b = await backend(page, ["viewer", "buyer"]);
     await open(page);
+    await expect(page.getByLabel("Plazo de entrega (días)")).toHaveValue("3");              // the terms are on screen
     b.otherPersonSaves();                                                                  // someone else saves while this page is open
     await page.getByLabel("Plazo de entrega (días)").fill("6");
     await page.getByRole("button", { name: "Guardar nueva versión" }).click();
@@ -197,7 +196,7 @@ test.describe("Supplier terms journey (MMI-6)", () => {
     await page.goto("/");
     await page.getByRole("navigation").getByRole("link", { name: "Proveedores", exact: true }).click();
     await expect(page.locator("button:has-text('Proveedor Sintético 007')")).toBeVisible();
-    await page.getByLabel("Buscar proveedor").fill("Sintético 042");
+    await page.getByRole("searchbox", { name: "Buscar en Tabla de proveedores" }).fill("Sintético 042");
     await expect(page.locator("button:has-text('Proveedor Sintético 042')")).toBeVisible();
     await expect(page.locator("button:has-text('Proveedor Sintético 007')")).toHaveCount(0);
   });

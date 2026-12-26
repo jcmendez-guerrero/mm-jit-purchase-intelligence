@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Response, UploadFile
 from fastapi.responses import JSONResponse
 from mmi_common.auth import AuthError
+from mmi_common.paging import PageQuery, optional_page_query, paginate
 
 from . import guards
 from .auth import LoaderAuth, validator_from_env
@@ -65,6 +66,15 @@ def create_app(service: LoaderService | None = None, gate: LoaderAuth | None = N
             raise HTTPException(400, detail="tipo de exportación no admitido")
         return kind
 
+    def paged(rows: list[dict[str, Any]], page: PageQuery | None, reason: str | None, *, reason_of: Callable[[dict[str, Any]], str], key: Callable[[dict[str, Any]], Any],
+              search: Callable[[dict[str, Any]], Any]) -> Any:
+        """The whole list as before, or one page of it when ``page`` is present (feature 023)."""
+        if page is None:
+            return rows
+        shown, info = paginate(rows, page, key=key, sku=lambda r: r.get("sku"), sorts={"sku": lambda r: r.get("sku"), "reason": reason_of}, search=search,
+                               keep=(lambda r: reason_of(r) == reason) if reason else None)
+        return {"items": shown, "page_info": info}
+
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
@@ -88,12 +98,15 @@ def create_app(service: LoaderService | None = None, gate: LoaderAuth | None = N
         return service.runs()
 
     @app.get("/review", dependencies=[Depends(principal)])
-    def review() -> list[dict[str, Any]]:
-        return service.review_items()
+    def review(page: PageQuery | None = Depends(optional_page_query), reason: str | None = Query(None, max_length=40)) -> Any:
+        """A row that could not be loaded may have no SKU to show: the search reads the message too, and the sort by SKU leaves the order of the file."""
+        return paged(service.review_items(), page, reason, reason_of=lambda r: r["code"], key=lambda r: (r["kind"], r["row"], r["code"]), search=lambda r: (r["code"], r["detail"], str(r["row"])))
 
     @app.get("/differences", dependencies=[Depends(principal)])
-    def differences() -> list[dict[str, Any]]:
-        return service.differences()
+    def differences(page: PageQuery | None = Depends(optional_page_query), reason: str | None = Query(None, max_length=40)) -> Any:
+        """The reason of a difference is the field whose value in the file is not the one in the application. The pages hold those still open; the whole list also keeps the decided ones."""
+        rows = service.differences()
+        return paged(rows if page is None else [d for d in rows if d["status"] == "open"], page, reason, reason_of=lambda d: d["field"], key=lambda d: d["id"], search=lambda d: (d["sku"], d["field"]))
 
     @app.post("/differences/{diff_id}/accept", status_code=204, dependencies=[Depends(principal)])
     def accept(diff_id: str) -> Response:

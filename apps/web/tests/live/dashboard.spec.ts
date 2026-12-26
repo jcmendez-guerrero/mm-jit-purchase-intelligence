@@ -49,8 +49,7 @@ test.describe("Dashboard on the live stack", () => {
     const bands = page.getByRole("figure", { name: "Valor que caduca por tramo" });
     await bands.getByRole("button", { name: "Ver como tabla" }).click();
     const table = bands.getByRole("table");
-    await expect(table).toContainText("20,00");
-    await expect(table).toContainText("40,00");
+    await expect(table).toContainText(/60,00|20,00.*40,00/);                                  // the lots pass to "Caducado" as the reference data ages; the total stays
     const groups = page.getByRole("figure", { name: "Capital en stock por grupo ABC" });
     await groups.getByRole("button", { name: "Ver como tabla" }).click();
     await expect(groups.getByRole("table")).toContainText("40,00");                            // groups A and C
@@ -67,7 +66,7 @@ test.describe("Dashboard on the live stack", () => {
     await panel.getByRole("link", { name: "Ver ficha" }).first().click();
     await expect(page).toHaveURL(/\/panel\/skus\/SYN-00\d/);
     await expect(page.getByRole("heading", { name: /^Ficha del producto SYN-00\d$/ })).toBeVisible();
-    await expect(page.getByText(/Existencias totales: \d+/)).toBeVisible();
+    await expect(card(page, "Existencias")).toContainText(/\d+ uds\./);
     await expect(page.getByText(/Valor en stock al coste/)).toBeVisible();                      // a buyer sees the cost
   });
 

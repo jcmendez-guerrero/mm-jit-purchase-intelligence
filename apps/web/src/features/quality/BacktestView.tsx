@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { BacktestJob, ProductBacktest, api, errorMessage } from "../../api/client";
 import { formatPercent } from "../../i18n/formatters";
 import { Button } from "../../ui/Button";
+import { Card } from "../../ui/Card";
 import { FormField } from "../../ui/FormField";
 import { ScreenState } from "../../ui/ScreenState";
 
@@ -52,18 +53,18 @@ export const BacktestView: React.FC<{ userRoles: string[] }> = ({ userRoles }) =
   const pct = (v: string | null) => (v === null ? t("quality.product.none") : formatPercent(v, 1));
 
   return (
-    <section aria-labelledby="quality-backtest-title" className="mmi-section">
+    <Card aria-labelledby="quality-backtest-title">
       <h3 id="quality-backtest-title">{t("quality.backtest.title")}</h3>
       <p className="mmi-muted">{t("quality.backtest.hint")}</p>
       <form
-        className="mmi-actions"
+        className="mmi-cluster"
         onSubmit={(e) => {
           e.preventDefault();
           if (code) void load();
         }}
       >
         <FormField id="backtest-sku" label={t("quality.product.sku")} value={sku} onChange={setSku} maxLength={60} />
-        <Button type="submit" loading={loading} disabled={!code}>
+        <Button type="submit" variant="secondary" loading={loading} disabled={!code}>
           {t("quality.backtest.load")}
         </Button>
         {canStart && (
@@ -106,6 +107,6 @@ export const BacktestView: React.FC<{ userRoles: string[] }> = ({ userRoles }) =
           </p>
         </>
       )}
-    </section>
+    </Card>
   );
 };

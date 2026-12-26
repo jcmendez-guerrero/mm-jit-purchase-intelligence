@@ -1,37 +1,28 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertRow, AlertsListing, api, errorMessage, OpsThresholds } from "../../api/client";
+import { AlertRow, api, errorMessage, type OpsThresholds } from "../../api/client";
 import { formatDateTime } from "../../i18n/formatters";
 import { useActionNotice } from "../../ui/NoticeProvider";
 import { Button } from "../../ui/Button";
 import { Card as Panel } from "../../ui/Card";
 import { DataTable } from "../../ui/DataTable";
+import { renderScreenState } from "../../ui/ScreenState";
+import { UnsavedChangesPrompt } from "../../ui/UnsavedChangesPrompt";
+import { useScreenLoad } from "../../ui/useScreenLoad";
 import { canAcknowledge, SETTING_KEYS, sortAlerts, validateThresholds } from "./opsModel";
+
+const loadAlerts = () => Promise.all([api.getAlerts(), api.getOpsSettings()]);
 
 /** De-duplicated alerts (one per condition and subject) with acknowledgement, and the thresholds that decide them. */
 export const AlertsPanel: React.FC = () => {
   const { t } = useTranslation();
-  const [listing, setListing] = useState<AlertsListing | null>(null);
-  const [settings, setSettings] = useState<OpsThresholds | null>(null);
-  const [draft, setDraft] = useState<Record<string, number>>({});
+  const screen = useScreenLoad(loadAlerts);
+  const [listing, settings] = screen.data ?? [null, null];
+  const [typed, setTyped] = useState<Partial<OpsThresholds>>({});              // only what is being changed: reloading the alerts keeps it
+  const draft = { ...settings, ...typed };
+  const dirty = settings !== null && SETTING_KEYS.some((k) => draft[k] !== settings[k]);
   const [error, setError] = useState<string | null>(null);
   const [, setNotice] = useActionNotice();
-  const tRef = useRef(t);
-  tRef.current = t;                                         // the loader must not depend on `t`: a new `t` would reload and reset the thresholds being edited
-
-  const load = useCallback(async () => {
-    try {
-      const [l, s] = await Promise.all([api.getAlerts(), api.getOpsSettings()]);
-      setListing(l);
-      setSettings(s);
-      setDraft({ ...s });
-    } catch (err) {
-      setError(errorMessage(err, tRef.current("common.error")));
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const act = async (call: () => Promise<unknown>, done?: string) => {
     setError(null);
@@ -41,22 +32,27 @@ export const AlertsPanel: React.FC = () => {
     } catch (err) {
       setError(errorMessage(err, t("common.error")));
     }
-    await load();
+    await screen.retry();
   };
 
   const save = () => {
     const bad = validateThresholds(draft);
     if (bad) return setError(t(bad));
-    void act(() => api.saveOpsSettings(draft), t("admin.alerts.settings_saved"));
+    void act(async () => {
+      await api.saveOpsSettings(draft);
+      setTyped({});
+    }, t("admin.alerts.settings_saved"));
   };
 
   return (
     <Panel className="mmi-mb-4" aria-label={t("admin.alerts.title")}>
       <h4>{t("admin.alerts.title")}</h4>
+      <UnsavedChangesPrompt dirty={dirty} />
       {error && <p className="mmi-error" role="alert">{error}</p>}
+      {renderScreenState(screen, { skeletonShape: "table", skeletonLines: 3 })}
       {listing && !listing.delivery_configured && <p role="status">{t("admin.alerts.no_channel")}</p>}
       {listing && (listing.items.length === 0 ? <p>{t("admin.alerts.empty")}</p> : (
-        <DataTable
+        <DataTable id="admin-alertas"
           ariaLabel={t("admin.alerts.title")}
           rows={sortAlerts(listing.items)}
           rowKey={(a: AlertRow) => a.id}
@@ -76,7 +72,7 @@ export const AlertsPanel: React.FC = () => {
             <div key={k} className="mmi-mb-2">
               <label>
                 {t(`admin.alerts.setting.${k}`)}{" "}
-                <input type="number" min={1} step={1} value={draft[k] ?? ""} onChange={(e) => setDraft({ ...draft, [k]: Number(e.target.value) })} />
+                <input type="number" min={1} step={1} value={draft[k] ?? ""} onChange={(e) => setTyped({ ...typed, [k]: Number(e.target.value) })} />
               </label>
             </div>
           ))}

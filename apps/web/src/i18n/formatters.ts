@@ -33,6 +33,9 @@ export function formatNumber(value: number | string, decimals: number = 0): stri
   }).format(num);
 }
 
+/** A number as it is, with the decimals it has (up to four). */
+export const formatPlain = (value: number | string): string => new Intl.NumberFormat(LOCALE, { useGrouping: true, maximumFractionDigits: 4 }).format(Number(value));
+
 export function formatDate(dateInput: string | Date): string {
   const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
   if (isNaN(d.getTime())) return "";

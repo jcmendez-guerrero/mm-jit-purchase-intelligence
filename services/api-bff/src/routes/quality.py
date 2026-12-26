@@ -14,8 +14,9 @@ from auth.session import SessionData
 from clients.forecast import ForecastClient
 from clients.inventory import InventoryClient
 from fastapi import APIRouter, Depends, Query
+from mmi_common.paging import PageQuery, optional_page_query
 from pydantic import BaseModel, Field
-from routes.api import get_inventory_client
+from routes.api import fetch_page, get_inventory_client
 from routes.policies import get_forecast_client
 from routes.rbac import require_roles
 
@@ -79,7 +80,10 @@ async def portfolio(category: str | None = Query(default=None, max_length=12), s
 async def portfolio_products(bucket: str = Query(max_length=12), key: str = Query(max_length=40), category: str | None = Query(default=None, max_length=12),
                              supplier_id: str | None = Query(default=None, max_length=36), family: str | None = Query(default=None, max_length=120),
                              limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0), origin: str | None = Query(default=None, pattern=ORIGIN),
+                             page: PageQuery | None = Depends(optional_page_query),
                              session: SessionData = Depends(require_roles(*READ)), inv: InventoryClient = Depends(get_inventory_client)) -> Any:
+    if page is not None:
+        return await fetch_page(inv, session, "/quality/portfolio/products", page, bucket=bucket, key=key, category=category, supplier_id=supplier_id, family=family, origin=origin)
     params = _only_set(bucket=bucket, key=key, category=category, supplier_id=supplier_id, family=family, limit=limit, offset=offset, origin=origin)
     return await inv.forward("GET", "/quality/portfolio/products", params=params, user_id=session.user_id, roles=session.roles)
 

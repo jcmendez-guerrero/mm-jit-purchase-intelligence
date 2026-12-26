@@ -80,3 +80,24 @@ test("a filter change updates the cards and the charts within 2 seconds", async 
   console.log(`dashboard filter change, cards and charts: ${elapsed} ms`);
   expect(elapsed).toBeLessThan(BUDGET_MS);
 });
+
+/** Feature 023, T080 (SC-005): three years of days are readable within 2 seconds and follow a period within 1 second. */
+test("a chart of three years is readable within 2 seconds and follows a new period within 1 second", async ({ page }) => {
+  const DAY = 86_400_000;
+  const series = Array.from({ length: 1095 }, (_, i) => ({ day: new Date(Date.now() - (1094 - i) * DAY).toISOString().slice(0, 10), actual: (i * 7) % 23, censored_rows: i % 97 === 0 ? 1 : 0, kind: "actual_erp" }));
+  await signIn(page);
+  await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview(1, { trend: { ok: true, data: { from: series[0]!.day, to: series.at(-1)!.day, series, estimated: [] } } }))));
+  const t0 = Date.now();
+  await page.goto("/panel");
+  const chart = page.getByRole("figure", { name: "Demanda diaria real y previsión" });
+  await expect(chart.locator(".recharts-line path").first()).toBeVisible();
+  const shown = Date.now() - t0;
+  const slider = chart.getByRole("slider", { name: "Inicio del periodo" });
+  const t1 = Date.now();
+  await slider.fill("1050");
+  await expect(chart).toContainText("Valores por día.");
+  const followed = Date.now() - t1;
+  console.log(`three years: chart ${shown} ms, period ${followed} ms`);
+  expect(shown).toBeLessThan(BUDGET_MS);
+  expect(followed).toBeLessThan(1000);
+});

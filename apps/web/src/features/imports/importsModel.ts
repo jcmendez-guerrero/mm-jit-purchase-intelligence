@@ -51,3 +51,9 @@ export const statusTone = (status: string): "ok" | "warn" | "off" => (status ===
 
 export const isQueued = (r: object): r is { queued: true; rows: number; background_over_rows: number } => "queued" in r;
 export const hasLiveJob = (jobs: Array<{ state: string }>): boolean => jobs.some((j) => j.state === "queued" || j.state === "running");
+
+/** Why a row goes to quarantine; the Spanish text of each is `errors.<code>`. */
+export const QUARANTINE_REASONS = [
+  "import_unknown_sku", "import_ambiguous_sku", "import_sku_required", "import_unknown_variant", "import_invalid_quantity", "import_negative_quantity", "import_invalid_date",
+  "import_date_out_of_range", "import_ambiguous_time", "import_duplicate_row", "import_unknown_kind", "import_missing_provenance", "import_missing_column", "import_mixed_origin",
+] as const;

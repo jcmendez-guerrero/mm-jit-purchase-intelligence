@@ -24,7 +24,6 @@ export function overview(risks = 1, over: Record<string, unknown> = {}) {
       coverage_days_avg: "5.75", variants_without_demand: 4, coverage_basis: { forecast: 6, actual_90d: 9 }, variant_count: risks, forecast_available: true } },
     trend: { ok: true, data: { from: "2026-09-10", to: today, estimated: [], series: Array.from({ length: 60 }, (_, i) => ({ day: `2026-10-${String((i % 28) + 1).padStart(2, "0")}`, actual: (i * 7) % 11, censored_rows: 0, kind: "actual_erp" })) } },
     abc_xyz: { ok: true, data: { cells: [{ abc: "A", xyz: "X", variant_count: 4, value: "100.00" }, { abc: "B", xyz: "Y", variant_count: 6, value: "50.00" }] } },
-    risks: { ok: true, data: Array.from({ length: risks }, (_, i) => ({ sku: `SYN-${100 + i}`, risk_type: "stockout", explanation_key: "risk.stockout.imminent", params: { sku: `SYN-${100 + i}`, available: 2 } })) },
     options: { ok: true, data: { warehouses: [{ id: 1, name: "Almacén sintético A" }, { id: 2, name: "Almacén sintético B" }], categories: [{ id: "A", kind: "demand_group" }], family_available: false } },
     accuracy: { ok: true, data: { run_id: null, window_days: 7, metrics: {} } },
     spend: { ok: true, data: { proposal_id: null, week: null, status: null, total: "0.00", by_supplier: [], budget: null, over_budget: false } },
@@ -32,6 +31,20 @@ export function overview(risks = 1, over: Record<string, unknown> = {}) {
     ...over,
   };
 }
+
+export const pageInfo = (total: number, page = 1, over: Record<string, unknown> = {}) => ({ total, total_all: total, page, page_size: 25, sort: null, order: null, version: "v1", changed: false, ...over });
+
+/** One page of the alerts (risk_page.v1), of `total` products about to run out. */
+export function riskPage(total = 1, page = 1) {
+  const items = Array.from({ length: Math.min(25, total - (page - 1) * 25) }, (_, i) => {
+    const sku = `SYN-${100 + (page - 1) * 25 + i}`;
+    return { sku, name: "Variante sintética", risk_type: "stockout", explanation_key: "risk.stockout.imminent", severity: "imminent", available: 2, expiry_date: null, params: { sku, available: 2 } };
+  });
+  return { page_info: pageInfo(total, page), items, severities: { out_of_stock: 0, imminent: total, below_reorder_point: 0 } };
+}
+
+/** One page of the products behind a figure (dashboard_drilldown.v2, paged). */
+export const drillPage = (kind: string | null, rows: unknown[], { total = rows.length, page = 1, sum = null as string | null } = {}) => ({ kind, truncated: false, total, sum, rows, page_info: pageInfo(total, page) });
 
 /** The chart tables as the BFF sends them (feature 014): a viewer gets no money column. */
 export function charts(hideMoney = false) {
@@ -63,5 +76,6 @@ export function freshness(over: Record<string, unknown> = {}, refreshedAt = `${t
 export async function signIn(page: Page, roles = ["viewer", "buyer"]) {
   await page.route("**/api/me", (r) => r.fulfill(json({ user_id: "buyer-1", roles, mfa_auth_time: new Date().toISOString(), csrf_token: "csrf" })));
   await page.route("**/api/dashboard/freshness*", (r) => r.fulfill(json(freshness())));
+  await page.route("**/api/dashboard/risk/page*", (r) => r.fulfill(json(riskPage())));
   await page.route("**/api/dashboard/charts*", (r) => r.fulfill(json(charts(!roles.some((x) => ["buyer", "approver", "admin"].includes(x))))));
 }

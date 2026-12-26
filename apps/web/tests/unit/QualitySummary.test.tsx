@@ -63,6 +63,7 @@ describe("QualitySummary", () => {
     expect(screen.getByText(/115 de 120 días con datos/)).toBeTruthy();
     expect(screen.getByText(/Del 11\/01\/2026 al 15\/01\/2026/)).toBeTruthy();
     expect(screen.getByText("Datos del ERP", { exact: false })).toBeTruthy();
+    expect(screen.getByText("Traslado de salida: 3")).toBeTruthy();
     expect(api.getQualitySummary).toHaveBeenCalledWith("EJ-9104");
   });
 

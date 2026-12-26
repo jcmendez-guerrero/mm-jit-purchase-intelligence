@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, SeedDataset, SeedJob, SeedUpload } from "../../src/api/client";
 import { ImportScreen } from "../../src/features/imports/ImportScreen";
 import "../../src/i18n";
 import { confirmAction } from "./confirm";
+import { mockPages, pageInfo, renderAt } from "./paged";
 
 const upload = (over: Partial<SeedUpload> = {}): SeedUpload => ({
   id: "d1", version: 1, format: "csv", headers: ["SKU", "Fecha", "Cantidad", "Tipo de dato", "Origen", "Sintético/Real", "Notas"], row_count: 5,
@@ -28,7 +29,7 @@ afterEach(() => {
 describe("ImportScreen", () => {
   it("is read-only for a viewer: the list, no upload", async () => {
     vi.spyOn(api, "getSeedDatasets").mockResolvedValue({ datasets: [dataset()] });
-    render(<ImportScreen userRoles={["viewer"]} />);
+    renderAt(<ImportScreen userRoles={["viewer"]} />);
     expect(await screen.findByText(/Solo lectura/)).toBeTruthy();
     expect(screen.queryByLabelText("Archivo (CSV o XLSX)")).toBeNull();
     expect(screen.queryByRole("button", { name: "Volver a la versión anterior" })).toBeNull();
@@ -36,7 +37,7 @@ describe("ImportScreen", () => {
 
   it("refuses a wrong type or an oversized file locally without calling the server", async () => {
     const up = vi.spyOn(api, "uploadSeed");
-    render(<ImportScreen userRoles={["buyer"]} />);
+    renderAt(<ImportScreen userRoles={["buyer"]} />);
     await pick(file("datos.xlsm"));
     fireEvent.click(screen.getByRole("button", { name: "Subir archivo" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Solo se admiten archivos .csv y .xlsx");
@@ -49,18 +50,25 @@ describe("ImportScreen", () => {
   it("walks the wizard: upload, mapping with unmapped notes, validate, quarantine in Spanish, dry-run, activate", async () => {
     vi.spyOn(api, "uploadSeed").mockResolvedValue(upload());
     const validate = vi.spyOn(api, "validateSeed").mockResolvedValue({ id: "d1", origin: "synthetic", accepted: 4, quarantined: 1, kinds: { estimated: 4 } });
-    vi.spyOn(api, "getSeedQuarantine").mockResolvedValue({ rows: [{ row_no: 3, reason_key: "import_unknown_variant", params: {} }] });
+    const quarantine = mockPages({ "/imports/d1/quarantine": (q) => ({ rows: [{ row_no: 1050 + q.page, reason_key: "import_unknown_variant", params: {} }], page_info: pageInfo(q, 51) }) });
     vi.spyOn(api, "dryRunSeed").mockResolvedValue({ dataset_id: "d1", compared_with: null, rows: { added: 4, removed: 0, changed: 0, unchanged: 0 }, variants_gaining_history: [9001], variants_losing_history: [], skipped_sparse: [], overlap: { variants: 2, days: 14 }, backtest: { status: "ok", basis: "actual_demand_only", before: { variants: 3, windows: 90, cost: "120.00" }, after: { variants: 4, windows: 120, cost: "110.50" }, delta_cost: "-9.50" } });
     const activate = vi.spyOn(api, "activateSeed").mockResolvedValue({});
-    render(<ImportScreen userRoles={["buyer"]} />);
+    renderAt(<ImportScreen userRoles={["buyer"]} />);
     await pick(file());
     fireEvent.click(screen.getByRole("button", { name: "Subir archivo" }));
     expect(await screen.findByText(/Archivo recibido: 5 filas/)).toBeTruthy();
+    expect(screen.getByText("Columnas del archivo: 7. Con campo asignado: 6.")).toBeTruthy();
+    expect(screen.getByText("Muestra de 1 de las 5 filas del archivo.")).toBeTruthy();
     expect((screen.getByLabelText("Campo: Notas") as HTMLSelectElement).value).toBe("");           // notes are not mapped
     fireEvent.click(screen.getByRole("button", { name: "Validar" }));
     await waitFor(() => expect(validate).toHaveBeenCalledWith("d1", upload().suggested_mapping));
     expect(await screen.findByText(/Aceptadas: 4 · En cuarentena: 1 · Datos sintéticos/)).toBeTruthy();
-    expect(screen.getByText(/Fila 3: La variante no existe en el catálogo/)).toBeTruthy();
+    const held = await screen.findByRole("table", { name: "Filas en cuarentena" });
+    expect(await within(held).findByText("1.051")).toBeTruthy();
+    expect(within(held).getByText(/La variante no existe en el catálogo/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));                          // every held row can be reached, not only the first 50
+    expect(await screen.findByText("1.052")).toBeTruthy();
+    expect(quarantine).toHaveBeenLastCalledWith("/imports/d1/quarantine", { page: 2, page_size: 50, version: "v1" });
     expect(screen.getByRole("link", { name: "Descargar cuarentena (CSV)" }).getAttribute("href")).toBe("/api/imports/d1/quarantine?format=csv");
     fireEvent.click(screen.getByRole("button", { name: "Comparar con el conjunto activo" }));
     expect(await screen.findByText(/Filas nuevas 4/)).toBeTruthy();
@@ -76,7 +84,7 @@ describe("ImportScreen", () => {
 
   it("blocks validation while a required field is unmapped and names it", async () => {
     vi.spyOn(api, "uploadSeed").mockResolvedValue(upload());
-    render(<ImportScreen userRoles={["admin"]} />);
+    renderAt(<ImportScreen userRoles={["admin"]} />);
     await pick(file());
     fireEvent.click(screen.getByRole("button", { name: "Subir archivo" }));
     fireEvent.change(await screen.findByLabelText("Campo: Cantidad"), { target: { value: "" } });
@@ -87,9 +95,8 @@ describe("ImportScreen", () => {
   it("shows the self-activation reason only to admins and sends it with the activation", async () => {
     vi.spyOn(api, "uploadSeed").mockResolvedValue(upload());
     vi.spyOn(api, "validateSeed").mockResolvedValue({ id: "d1", origin: "synthetic", accepted: 4, quarantined: 0, kinds: {} });
-    vi.spyOn(api, "getSeedQuarantine").mockResolvedValue({ rows: [] });
     const activate = vi.spyOn(api, "activateSeed").mockResolvedValue({});
-    render(<ImportScreen userRoles={["admin"]} />);
+    renderAt(<ImportScreen userRoles={["admin"]} />);
     await pick(file());
     fireEvent.click(screen.getByRole("button", { name: "Subir archivo" }));
     await screen.findByText(/Archivo recibido: 5 filas/);
@@ -102,9 +109,8 @@ describe("ImportScreen", () => {
   it("asks for an explicit decision on a repeated file and passes it on", async () => {
     vi.spyOn(api, "uploadSeed").mockResolvedValue(upload({ duplicate_of: "d0" }));
     vi.spyOn(api, "validateSeed").mockResolvedValue({ id: "d1", origin: "synthetic", accepted: 4, quarantined: 0, kinds: {} });
-    vi.spyOn(api, "getSeedQuarantine").mockResolvedValue({ rows: [] });
     const activate = vi.spyOn(api, "activateSeed").mockRejectedValueOnce(new ApiError(409, "import_duplicate_file")).mockResolvedValueOnce({});
-    render(<ImportScreen userRoles={["buyer"]} />);
+    renderAt(<ImportScreen userRoles={["buyer"]} />);
     await pick(file());
     fireEvent.click(screen.getByRole("button", { name: "Subir archivo" }));
     expect(await screen.findByText(/Este archivo ya se subió antes/)).toBeTruthy();
@@ -120,7 +126,7 @@ describe("ImportScreen", () => {
 
   it("lists each required field that has no column, one line each, and marks the mapped required columns", async () => {
     vi.spyOn(api, "uploadSeed").mockResolvedValue(upload());
-    render(<ImportScreen userRoles={["admin"]} />);
+    renderAt(<ImportScreen userRoles={["admin"]} />);
     await pick(file());
     fireEvent.click(screen.getByRole("button", { name: "Subir archivo" }));
     await screen.findByLabelText("Campo: Cantidad");
@@ -134,7 +140,7 @@ describe("ImportScreen", () => {
   it("asks before discarding an uploaded file and sends nothing on cancel", async () => {
     vi.spyOn(api, "uploadSeed").mockResolvedValue(upload());
     const reject = vi.spyOn(api, "rejectSeed").mockResolvedValue();
-    render(<ImportScreen userRoles={["buyer"]} />);
+    renderAt(<ImportScreen userRoles={["buyer"]} />);
     await pick(file());
     fireEvent.click(screen.getByRole("button", { name: "Subir archivo" }));
     await screen.findByText(/Archivo recibido: 5 filas/);
@@ -151,7 +157,7 @@ describe("ImportScreen", () => {
   it("rolls back the active version", async () => {
     vi.spyOn(api, "getSeedDatasets").mockResolvedValue({ datasets: [dataset({ version: 2 }), dataset({ id: "d9", version: 1, status: "superseded" })] });
     const rb = vi.spyOn(api, "rollbackSeed").mockResolvedValue({});
-    render(<ImportScreen userRoles={["buyer"]} />);
+    renderAt(<ImportScreen userRoles={["buyer"]} />);
     const button = await screen.findByRole("button", { name: "Volver a la versión anterior" });
     expect((button as HTMLButtonElement).disabled).toBe(true);                                    // no reason chosen yet
     fireEvent.change(screen.getByLabelText("Motivo de la reversión"), { target: { value: "wrong_figures" } });
@@ -176,7 +182,7 @@ describe("background validation", () => {
     vi.spyOn(api, "uploadSeed").mockResolvedValue(upload({ row_count: 20000 }));
     const validate = vi.spyOn(api, "validateSeed").mockResolvedValue({ id: "d1", queued: true, job_id: "j1", rows: 20000, background_over_rows: 10000 });
     const jobs = vi.spyOn(api, "getSeedJobs").mockResolvedValue({ jobs: [], background_over_rows: 10000 });
-    render(<ImportScreen userRoles={["buyer"]} />);
+    renderAt(<ImportScreen userRoles={["buyer"]} />);
     await pick(file());
     fireEvent.click(screen.getByRole("button", { name: "Subir archivo" }));
     await screen.findByText(/Archivo recibido/);
@@ -192,7 +198,7 @@ describe("background validation", () => {
 
   it("shows a failed job with its Spanish reason and lets the buyer refresh the status", async () => {
     const jobs = vi.spyOn(api, "getSeedJobs").mockResolvedValue({ jobs: [job({ state: "failed", error_key: "import_mixed_origin", finished_at: "2026-11-09T08:05:00Z" })], background_over_rows: 10000 });
-    render(<ImportScreen userRoles={["viewer"]} />);
+    renderAt(<ImportScreen userRoles={["viewer"]} />);
     const table = await screen.findByRole("table", { name: "Estado de las importaciones" });
     expect(table.textContent).toContain("Con error");
     expect(table.textContent).toContain("mezcla datos sintéticos y reales");
@@ -211,7 +217,7 @@ describe("dataset governance columns (MMI-7 T038)", () => {
         dataset({ id: "d1", version: 1, status: "superseded", validated_by: "buyer-2", activated_by: "approver-1", self_activated: false, kinds: { observed_external: 3 } }),
       ],
     });
-    render(<ImportScreen userRoles={["viewer"]} />);
+    renderAt(<ImportScreen userRoles={["viewer"]} />);
     const table = await screen.findByRole("table", { name: "Conjuntos de datos" });
     const text = table.textContent ?? "";
     for (const expected of ["Validado por", "admin-1 (autoactivación)", "approver-1", "buyer-2", "estimado 4 · previsión manual 1", "observado externo 3", "Cifras erróneas · con 3 filas repetidas"]) {
@@ -226,9 +232,8 @@ describe("refused self-activation (MMI-7 T028)", () => {
     vi.spyOn(api, "getSeedDatasets").mockResolvedValue({ datasets: [] });
     vi.spyOn(api, "uploadSeed").mockResolvedValue(upload());
     vi.spyOn(api, "validateSeed").mockResolvedValue({ id: "d1", origin: "synthetic", accepted: 4, quarantined: 0, kinds: {} });
-    vi.spyOn(api, "getSeedQuarantine").mockResolvedValue({ rows: [] });
     vi.spyOn(api, "activateSeed").mockRejectedValue(new ApiError(403, "import_self_approval"));
-    render(<ImportScreen userRoles={roles} />);
+    renderAt(<ImportScreen userRoles={roles} />);
     await pick(file());
     fireEvent.click(screen.getByRole("button", { name: "Subir archivo" }));
     await screen.findByText(/Archivo recibido: 5 filas/);
@@ -253,8 +258,7 @@ describe("reasons are a pick-list plus a short detail (MMI-7 T078, FR-033)", () 
     vi.spyOn(api, "getSeedDatasets").mockResolvedValue({ datasets: [] });
     vi.spyOn(api, "uploadSeed").mockResolvedValue(upload());
     vi.spyOn(api, "validateSeed").mockResolvedValue({ id: "d1", origin: "synthetic", accepted: 4, quarantined: 0, kinds: {} });
-    vi.spyOn(api, "getSeedQuarantine").mockResolvedValue({ rows: [] });
-    render(<ImportScreen userRoles={roles} />);
+    renderAt(<ImportScreen userRoles={roles} />);
     await pick(file());
     fireEvent.click(screen.getByRole("button", { name: "Subir archivo" }));
     await screen.findByText(/Archivo recibido: 5 filas/);
@@ -281,8 +285,31 @@ describe("reasons are a pick-list plus a short detail (MMI-7 T078, FR-033)", () 
 
   it("offers the five rollback reasons in Spanish", async () => {
     vi.spyOn(api, "getSeedDatasets").mockResolvedValue({ datasets: [dataset({ version: 2 })] });
-    render(<ImportScreen userRoles={["buyer"]} />);
+    renderAt(<ImportScreen userRoles={["buyer"]} />);
     const select = (await screen.findByLabelText("Motivo de la reversión")) as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual(["Elige un motivo", "Cifras erróneas", "Archivo equivocado", "Prueba", "Sustituido por un archivo más reciente", "Otro motivo"]);
   });
+});
+
+it("shows the set-aside rows of the dataset of the address (T109)", async () => {
+  vi.spyOn(api, "getSeedDatasets").mockResolvedValue({ datasets: [dataset({ id: "d1" })] });
+  mockPages({ "/imports/d1/quarantine": (q) => ({ rows: [{ row_no: 12, reason_key: "import_unknown_variant", params: {} }], page_info: pageInfo(q, 1) }) });
+  renderAt(<ImportScreen userRoles={["buyer"]} />, "/importaciones?conjunto=d1");
+  expect(await screen.findByText("12")).toBeTruthy();
+});
+
+it("opens the set-aside rows of any dataset of the list, and closes them (T117)", async () => {
+  vi.spyOn(api, "getSeedDatasets").mockResolvedValue({ datasets: [dataset({ id: "d1", quarantined: 0 }), dataset({ id: "d2", version: 2, quarantined: 1200 })] });
+  mockPages({ "/imports/d2/quarantine": (q) => ({ rows: [{ row_no: 12, reason_key: "import_unknown_variant", params: {} }], page_info: pageInfo(q, 1) }) });
+  renderAt(<ImportScreen userRoles={["buyer"]} />, "/importaciones");
+  fireEvent.click(await screen.findByRole("button", { name: "Ver las 1.200 filas en cuarentena de la versión 2" }));
+  expect(await screen.findByRole("cell", { name: "12" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar filas en cuarentena" }));
+  expect(screen.queryByRole("cell", { name: "12" })).toBeNull();
+});
+
+it("names a dataset of the address that does not exist (T118)", async () => {
+  vi.spyOn(api, "getSeedDatasets").mockResolvedValue({ datasets: [dataset({ id: "d1" })] });
+  renderAt(<ImportScreen userRoles={["buyer"]} />, "/importaciones?conjunto=otro&raro=1");
+  expect((await screen.findByRole("note")).textContent).toContain("raro, conjunto");
 });

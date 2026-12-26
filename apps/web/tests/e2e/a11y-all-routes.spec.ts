@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { json, overview } from "./dashboard-mock";
-import { ROUTES, signInAs } from "./ui-helpers";
+import { mockProposal, mockSuppliers, ROUTES, signInAs } from "./ui-helpers";
 
 /**
  * T082 — WCAG 2.2 A/AA on every route (light appearance; the dark run is added with the dark theme, T070), and a
@@ -41,6 +41,7 @@ const SIZES = [
   { name: "desktop 1280", width: 1280, height: 800 },
   { name: "tablet 768", width: 768, height: 1024 },
   { name: "narrow 375", width: 375, height: 812 },
+  { name: "1280 at 200% zoom", width: 640, height: 400 },                        // zoom halves the page in CSS pixels
 ] as const;
 
 for (const size of SIZES) {
@@ -54,6 +55,31 @@ for (const size of SIZES) {
       await expectNoSeriousViolations(page, `${path} @${size.width}`);
     });
   }
+}
+
+/** FR-047: the focused control is never under a fixed header, footer or bar. */
+for (const size of SIZES) {
+  test(`the focused control is never hidden by a fixed bar, at ${size.name}`, async ({ page }) => {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await signInAs(page, "buyer");
+    await page.goto("/panel");
+    await expect(page.getByRole("table", { name: "Tabla de riesgos detectados" })).toBeVisible();
+    const hidden: string[] = [];
+    for (let i = 0; i < 90; i++) {
+      await page.keyboard.press("Tab");
+      const found = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el || el === document.body) return null;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) return null;
+        const points = [[r.left + 2, r.top + 2], [r.right - 2, r.bottom - 2], [r.left + r.width / 2, r.top + r.height / 2]] as const;
+        const seen = points.some(([x, y]) => { const top = document.elementFromPoint(x, y); return top !== null && (el.contains(top) || top.contains(el)); });
+        return seen ? null : (el.getAttribute("aria-label") ?? el.textContent ?? el.tagName).slice(0, 60);
+      });
+      if (found) hidden.push(found);
+    }
+    expect(hidden).toEqual([]);
+  });
 }
 
 test("reference task 1 by keyboard: find a product at risk and open its detail", async ({ page }) => {
@@ -75,7 +101,7 @@ test("reference task 2 by keyboard: review a draft proposal and submit it for ap
   const summary = { id: "prop-1", week: "2026-W45", status: "draft", version: 3, created_by: "buyer-1", updated_at: "2026-11-04T10:00:00Z" };
   let submitted = 0;
   await page.route("**/api/proposals", (r) => r.fulfill(json([summary])));
-  await page.route("**/api/proposals/prop-1", (r) => r.fulfill(json({ ...summary, status: submitted ? "submitted" : "draft", last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [] })));
+  await mockProposal(page, () => ({ ...summary, status: submitted ? "submitted" : "draft", last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [] }));
   await page.route("**/api/proposals/prop-1/submit", (r) => {
     submitted += 1;
     return r.fulfill(json({ version: 4 }));
@@ -99,7 +125,7 @@ async function openSupplierTerms(page: Page, opts: { holdTerms?: boolean } = {})
   const terms = { min_order_value: "150.0000", min_qty_for_delivery: null, free_delivery_threshold: null, delivery_charge: "9.5000", order_days: [1], delivery_schedule: null, lead_time_days: 3, order_cutoff_time: null, delivery_weekdays: [], discounts: [], payment_terms_days: null, preferred: false, reliability: null, disabled: false, valid_to: null };
   const out = { saved: null as Record<string, unknown> | null, release: () => {} };
   const held = new Promise<void>((resolve) => (out.release = resolve));
-  await page.route("**/api/suppliers", (r) => r.fulfill(json([{ id: "s1", name: "Proveedor Sintético A", terms, version: 1 }])));
+  await mockSuppliers(page, () => [{ id: "s1", name: "Proveedor Sintético A", terms, version: 1 }]);
   await page.route("**/api/suppliers/s1/terms", async (r) => {
     if (r.request().method() === "GET") {
       if (opts.holdTerms) await held;

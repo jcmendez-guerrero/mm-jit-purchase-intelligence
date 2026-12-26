@@ -73,6 +73,10 @@ export interface ProposalDetail {
      */
     special_order_qty?: number;
   }[];
+  /**
+   * The cost of the whole proposal: the total_cost of its supplier groups added up by the service (feature 023)
+   */
+  total_cost?: string;
   supplier_groups?: {
     supplier_id?: string;
     supplier_name?: string | null;

@@ -121,7 +121,7 @@ def validate_dataset(conn: Connection, store: BlobStore, dataset_id: str, column
 
 def quarantine_list(conn: Connection, dataset_id: str) -> list[dict[str, Any]]:
     return [{"row_no": q.row_no, "reason_key": q.reason_key, "params": q.reason_params or {}}
-            for q in conn.execute(select(seed_quarantine).where(seed_quarantine.c.dataset_id == dataset_id).order_by(seed_quarantine.c.row_no)).all()]
+            for q in conn.execute(select(seed_quarantine).where(seed_quarantine.c.dataset_id == dataset_id).order_by(seed_quarantine.c.row_no, seed_quarantine.c.id)).all()]
 
 
 def reject(conn: Connection, dataset_id: str, actor: str, now: datetime | None = None) -> None:

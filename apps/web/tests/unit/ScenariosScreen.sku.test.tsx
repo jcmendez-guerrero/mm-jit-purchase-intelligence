@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ScenarioDetail } from "../../src/api/client";
 import { ScenariosScreen } from "../../src/features/scenarios/ScenariosScreen";
 import "../../src/i18n";
+import { mockPages, pageInfo, renderAt } from "./paged";
 
 const detail = {
   id: "11111111-1111-4111-8111-111111111111", name: "Sin proveedor A", status: "ready", parameters: {}, input_versions: {}, result_hash: "h", created_by: "buyer",
@@ -29,7 +31,9 @@ const detail = {
 beforeEach(() => {
   vi.spyOn(api, "getScenarios").mockResolvedValue({ scenarios: [{ id: detail.id, name: detail.name, status: "ready", created_by: "buyer", created_at: detail.created_at, result_hash: "h", delta_total: "2.50" }] } as never);
   vi.spyOn(api, "getSuppliers").mockResolvedValue([{ id: "s1", name: "Proveedor A" }, { id: "s2", name: "Proveedor B" }] as never);
-  vi.spyOn(api, "getScenario").mockResolvedValue(detail);
+  vi.spyOn(api, "getScenario").mockResolvedValue({ ...detail, results: detail.results.map((r) => ({ ...r, lines: [] })) });
+  const items = detail.results.flatMap((r) => r.lines.map((l) => ({ ...l, supplier_id: r.supplier_id, supplier_name: r.supplier_name })));
+  mockPages({ [`/scenarios/${detail.id}/lines`]: (q) => ({ items, page_info: pageInfo(q, 2), supplier_counts: [{ supplier_id: "s2", supplier_name: "Proveedor B", count: 2 }] }) });
 });
 afterEach(() => {
   cleanup();
@@ -37,7 +41,7 @@ afterEach(() => {
 });
 
 async function open() {
-  render(<ScenariosScreen userRoles={["viewer", "buyer"]} />);
+  renderAt(<ScenariosScreen userRoles={["viewer", "buyer"]} />);
   const btn = await screen.findByRole("button", { name: "Abrir Sin proveedor A" });
   btn.click();
   await screen.findByText(/SYN-9001: Proveedor A/);
@@ -47,25 +51,49 @@ describe("ScenariosScreen shows the SKU, never the Siweb variant id", () => {
   it("shows the SKU in the change rows and the line table", async () => {
     await open();
     expect(screen.getByText(/SYN-9001: Proveedor A \(12\) → Proveedor B \(12\)/)).toBeTruthy();
-    const table = screen.getByRole("table", { name: /Proveedor B/ });
+    const table = await screen.findByRole("table", { name: "Líneas del escenario" });
     expect(within(table).getByText("SYN-9001")).toBeTruthy();
     expect(within(table).getByRole("columnheader", { name: "SKU" })).toBeTruthy();
   });
 
   it("never renders the variant id", async () => {
     await open();
+    await screen.findByRole("table", { name: "Líneas del escenario" });
     expect(document.body.textContent).not.toMatch(/(?<!SYN-)\b900[12]\b|#900|Variante/);      // the SKU "SYN-9001" is fine; the bare id is not
   });
 
   it("keeps rows with no SKU, with the Spanish marker", async () => {
     await open();
     expect(screen.getByText(/Sin SKU · Producto sin código: Proveedor A \(6\) → Proveedor B \(6\)/)).toBeTruthy();
-    expect(within(screen.getByRole("table", { name: /Proveedor B/ })).getByText("Sin SKU · Producto sin código")).toBeTruthy();
-    expect(within(screen.getByRole("table", { name: /Proveedor B/ })).getAllByRole("row")).toHaveLength(3);   // header + both lines
+    const table = within(await screen.findByRole("table", { name: "Líneas del escenario" }));
+    expect(table.getByRole("row", { name: /^Sin SKU Producto sin código/ })).toBeTruthy();
+    expect(table.getAllByRole("row")).toHaveLength(3);   // header + both lines
   });
 
   it("lists the critical products of an infeasible scenario by SKU, not by id", async () => {
     await open();
     expect(screen.getByText("Productos clínicamente críticos en el pedido: SYN-9001, Sin SKU")).toBeTruthy();
   });
+
+  it("opens the scenario of the address (T109)", async () => {
+    renderAt(<ScenariosScreen userRoles={["viewer", "buyer"]} />, `/escenarios?escenario=${detail.id}`);
+    expect(await screen.findByText(/SYN-9001: Proveedor A/)).toBeTruthy();
+    expect(api.getScenario).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("follows the address: opens the scenario it names and closes it when it names none (T120)", async () => {
+  const router = createMemoryRouter([{ path: "/escenarios", element: <ScenariosScreen userRoles={["buyer"]} /> }], { initialEntries: ["/escenarios"] });
+  render(<RouterProvider router={router} />);
+  await screen.findByRole("table", { name: /.*/ });
+  await act(() => router.navigate(`/escenarios?escenario=${detail.id}`));
+  expect(await screen.findByRole("article", { name: detail.name })).toBeTruthy();
+  await act(() => router.navigate("/escenarios"));
+  expect(screen.queryByRole("article", { name: detail.name })).toBeNull();
+});
+
+it("never shows a supplier id in place of its name (T126)", async () => {
+  vi.spyOn(api, "getSuppliers").mockResolvedValue([{ id: "s1", name: "Proveedor A" }] as never);
+  renderAt(<ScenariosScreen userRoles={["buyer"]} />, `/escenarios?escenario=${detail.id}`);
+  expect((await screen.findAllByText(/Proveedor A.*→ Proveedor sin nombre/)).length).toBeGreaterThan(0);
 });

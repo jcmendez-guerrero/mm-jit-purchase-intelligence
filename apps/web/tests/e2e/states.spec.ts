@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { json, overview } from "./dashboard-mock";
+import { json, overview, pageInfo, riskPage } from "./dashboard-mock";
 import { signInAs } from "./ui-helpers";
 
 /**
@@ -35,7 +35,8 @@ const SCREENS: Screen[] = [
     name: "dashboard",
     path: "/panel",
     mock: async (page, mode) => {
-      await answer(page, "**/api/dashboard/overview**", mode, overview(2), overview(0, { risks: { ok: true, data: [] } }));
+      await answer(page, "**/api/dashboard/overview**", mode, overview(2), overview(0));
+      await answer(page, "**/api/dashboard/risk/page*", mode, riskPage(2), riskPage(0));
     },
     empty: /No se detectaron riesgos de inventario hoy/,
     ready: (page) => page.getByText("Valor del stock").first(),
@@ -45,7 +46,7 @@ const SCREENS: Screen[] = [
     path: "/calidad",
     mock: async (page, mode) => {
       const longName = "Z".repeat(240);
-      await answer(page, "**/api/data-quality/import-errors", mode, { count: 1, items: [{ id: 1, sku: "SYN-5", reason: longName, quantity: -1, codes: ["negative_quantity"], created_at: "2026-11-01T10:00:00Z" }] }, { count: 0, items: [] });
+      await answer(page, "**/api/data-quality/import-errors?*", mode, { count: 1, items: [{ id: 1, sku: "SYN-5", reason: longName, quantity: -1, codes: ["negative_quantity"], created_at: "2026-11-01T10:00:00Z" }], page_info: pageInfo(1) }, { count: 0, items: [], page_info: pageInfo(0) });
     },
     empty: /No hay movimientos pendientes de revisión/,
     ready: (page) => page.getByText("negative_quantity"),
@@ -63,7 +64,10 @@ const SCREENS: Screen[] = [
     name: "suppliers",
     path: "/proveedores",
     mock: async (page, mode) => {
-      await answer(page, "**/api/suppliers", mode, [{ id: "s1", name: "Proveedor Sintético A", terms: null, version: 1 }], []);
+      const s1 = { id: "s1", name: "Proveedor Sintético A", terms: null, version: 1 };
+      await answer(page, "**/api/suppliers", mode, [s1], []);
+      await answer(page, "**/api/suppliers/page?*", mode, { items: [s1], page_info: pageInfo(1) }, { items: [], page_info: pageInfo(0) });
+      await answer(page, "**/api/suppliers/review-items/page?*", "ok", { items: [], page_info: pageInfo(0) }, { items: [], page_info: pageInfo(0) });
     },
     empty: /No hay proveedores todavía/,
     ready: (page) => page.getByRole("button", { name: "Proveedor Sintético A" }),
@@ -72,8 +76,8 @@ const SCREENS: Screen[] = [
     name: "costs",
     path: "/costes",
     mock: async (page, mode) => {
-      await answer(page, "**/api/costs", mode, [], []);
-      await answer(page, "**/api/cost-writes", mode, [], []);
+      await answer(page, "**/api/costs/page?*", mode, { items: [], page_info: pageInfo(0) }, { items: [], page_info: pageInfo(0) });
+      await answer(page, "**/api/cost-writes/page?*", mode, { items: [], page_info: pageInfo(0) }, { items: [], page_info: pageInfo(0) });
     },
     empty: /No hay costes de proveedor registrados/,
     ready: (page) => page.getByText(/No hay costes de proveedor registrados/),
@@ -107,7 +111,7 @@ const SCREENS: Screen[] = [
         demand: { ok: true, data: { exclusions: [], rules: [] } },
         forecast: { ok: true, data: { as_of: "2026-11-09", parameters: [] } },
       };
-      await answer(page, "**/api/policy-console", mode, console_, console_);
+      await answer(page, "**/api/policy-console*", mode, console_, console_);
     },
     ready: (page) => page.getByRole("tabpanel"),
   },
@@ -177,7 +181,7 @@ for (const screen of SCREENS) {
       const retry = page.getByRole("button", { name: "Reintentar" });
       await expect(retry.first()).toBeVisible();
       await screen.mock(page, "ok");
-      await retry.first().click();
+      for (const button of (await retry.all()).reverse()) await button.click();      // a tab has one per panel that failed
       await expect(screen.ready(page)).toBeVisible({ timeout: 8000 });
     });
   });
@@ -185,7 +189,7 @@ for (const screen of SCREENS) {
 
 test("very long names truncate or wrap without breaking the layout", async ({ page }) => {
   await signInAs(page, "buyer");
-  await answer(page, "**/api/data-quality/import-errors", "ok", { count: 1, items: [{ id: 1, sku: "SYN-5", reason: "Z".repeat(400), quantity: -1, codes: ["negative_quantity"], created_at: "2026-11-01T10:00:00Z" }] }, {});
+  await answer(page, "**/api/data-quality/import-errors?*", "ok", { count: 1, items: [{ id: 1, sku: "SYN-5", reason: "Z".repeat(400), quantity: -1, codes: ["negative_quantity"], created_at: "2026-11-01T10:00:00Z" }], page_info: pageInfo(1) }, {});
   await page.goto("/calidad");
   await expect(page.getByText("negative_quantity")).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -215,6 +219,6 @@ for (const [state, as_of, text] of [
       expect((await new AxeBuilder({ page }).include(".mmi-banner").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations).toEqual([]);
     }
     await banner.getByRole("link", { name: "Ver estado de la recogida" }).click();
-    await expect(page).toHaveURL(/\/administracion$/);
+    await expect(page).toHaveURL(/\/administracion\/estado$/);
   });
 }

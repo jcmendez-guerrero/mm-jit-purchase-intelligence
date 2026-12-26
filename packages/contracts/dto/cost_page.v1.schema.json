@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/cost_page.v1",
+  "title": "CostPage",
+  "description": "GET /costs/page: the rows of cost_list.v1 with names, one page at a time (feature 023).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["page_info", "items"],
+  "properties": {
+    "page_info": {
+      "$ref": "page_info.v1.schema.json"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "supplier_id",
+          "version",
+          "cost_net",
+          "cost_with_recargo",
+          "recargo_rate",
+          "source",
+          "verified_at",
+          "status",
+          "lead_time_days",
+          "min_order_qty",
+          "pack_size",
+          "supplier_reference",
+          "is_preferred",
+          "link_removed_at"
+        ],
+        "properties": {
+          "id": {
+            "type": ["string", "null"]
+          },
+          "product_id": {
+            "type": "integer",
+            "description": "Service-to-service only; the gateway removes it"
+          },
+          "supplier_id": {
+            "type": "string"
+          },
+          "variant_id": {
+            "type": ["integer", "null"],
+            "description": "Service-to-service only; the gateway removes it"
+          },
+          "version": {
+            "type": ["integer", "null"],
+            "minimum": 1
+          },
+          "cost_net": {
+            "type": ["string", "null"],
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "cost_with_recargo": {
+            "type": ["string", "null"],
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "recargo_rate": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9]+(\\.[0-9]+)?$"
+          },
+          "source": {
+            "type": "string"
+          },
+          "verified_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "lead_time_days": {
+            "type": ["integer", "null"]
+          },
+          "min_order_qty": {
+            "type": ["integer", "null"]
+          },
+          "pack_size": {
+            "type": ["integer", "null"]
+          },
+          "supplier_reference": {
+            "type": ["string", "null"],
+            "maxLength": 80,
+            "description": "The supplier's own code for the product, as the ERP holds it"
+          },
+          "is_preferred": {
+            "type": "boolean",
+            "description": "Preferred mark from the ERP; informative only"
+          },
+          "link_removed_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the ERP stopped listing this supplier for the product; costs are kept"
+          },
+          "sku": {
+            "type": ["string", "null"]
+          },
+          "sku_missing": {
+            "type": "boolean"
+          },
+          "product_name": {
+            "type": ["string", "null"]
+          },
+          "supplier_name": {
+            "type": ["string", "null"]
+          }
+        }
+      }
+    }
+  }
+}

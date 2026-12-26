@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { overview } from "./dashboard-mock";
+import { mockPage } from "./ui-helpers";
 
 /**
  * T045 (MMI 004): create and configure a supplier from the screen, see the duplicate warning, the deactivation dialog with the affected lines and
@@ -18,7 +19,8 @@ async function backend(page: Page, roles: string[]) {
   await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview())));
   await page.route("**/api/dashboard/risk*", (r) => r.fulfill(json([])));
   await page.route("**/api/local-load/**", (r) => r.fulfill(json({ detail: "not_found" }, 404)));
-  await page.route("**/api/suppliers/review-items", (r) => r.fulfill(json([])));
+  await mockPage(page, "/suppliers/review-items/page", []);
+  await mockPage(page, "/suppliers/page", () => suppliers);
   await page.route(/\/api\/suppliers(\?.*)?$/, async (r) => {
     if (r.request().method() === "POST") {
       const body = r.request().postDataJSON() as { name: string };
@@ -32,7 +34,7 @@ async function backend(page: Page, roles: string[]) {
   });
   await page.route("**/api/suppliers/*/terms", (r) => r.fulfill(json({ supplier_id: "s1", version: 0, current: null, history: [] })));
   await page.route("**/api/product-suppliers/**", (r) => r.fulfill(json({ sku: "SYN-000001", supplier_id: "s1", version: 0, override: null, history: [], effective: {} })));
-  await page.route("**/api/suppliers/*/links", (r) => r.fulfill(json([{ sku: "SYN-000001", name: "Pienso sintético", cost: "2.1040", currency: "EUR", cost_source: "inventory_export", includes_recargo: false, pack_size: 6, min_qty: null, verified_at: "2026-11-08T10:00:00Z", erp_link: "no_link" }])));
+  await mockPage(page, "/suppliers/*/links/page", [{ sku: "SYN-000001", name: "Pienso sintético", cost: "2.1040", currency: "EUR", cost_source: "inventory_export", includes_recargo: false, pack_size: 6, min_qty: null, verified_at: "2026-11-08T10:00:00Z", erp_link: "no_link" }]);
   await page.route("**/api/suppliers/*/deactivate", async (r) => {
     const confirm = (r.request().postDataJSON() as { confirm: boolean }).confirm;
     calls.push(`deactivate ${confirm}`);
@@ -64,6 +66,19 @@ test.describe("Supplier management (MMI 004)", () => {
     expect(b.calls).toEqual(["POST plain", "POST plain", "POST confirmed"]);
   });
 
+  test("a new form begun just after saving stays open when the saved supplier opens", async ({ page }) => {
+    await backend(page, ["viewer", "buyer"]);
+    await open(page);
+    const create = page.getByRole("button", { name: "Nuevo proveedor" });
+    await create.click();
+    await page.getByLabel("Nombre comercial").fill("Proveedor Sintético Beta");
+    // the fastest click possible: as soon as the button is available again, before the address changes
+    await create.evaluate((b: HTMLButtonElement) => new MutationObserver((_, o) => { if (!b.disabled) { o.disconnect(); b.click(); } }).observe(b, { attributes: true }));
+    await page.getByRole("button", { name: "Guardar proveedor" }).click();
+    await expect(page).toHaveURL(/proveedor=s2/);
+    await expect(page.getByLabel("Nombre comercial")).toHaveValue("");
+  });
+
   test("deactivation asks first and names the proposal lines that will need another supplier", async ({ page }) => {
     const b = await backend(page, ["viewer", "admin"]);
     await open(page);
@@ -81,8 +96,8 @@ test.describe("Supplier management (MMI 004)", () => {
     await page.click("button:has-text('Proveedor Sintético Alfa')");
     await page.getByLabel("Lista de SKU (uno por línea)").fill("SYN-000001\nSYN-000002");
     await page.getByRole("button", { name: "Vista previa" }).click();
-    await expect(page.getByText("Coinciden")).toBeVisible();
-    await expect(page.getByText(/SKU desconocidos: SYN-404/)).toBeVisible();
+    await expect(page.getByText("Coinciden", { exact: true })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "SYN-404" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Aplicar asignación" })).toBeEnabled();
   });
 

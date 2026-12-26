@@ -43,7 +43,7 @@ test("quick-jump palette", async ({ page }) => {
   await page.goto("/panel");
   await page.getByRole("heading", { level: 1 }).waitFor();
   await page.keyboard.press("Control+k");
-  await page.getByPlaceholder("Escribe el nombre de una pantalla").fill("prov");
+  await page.getByPlaceholder("Escribe una pantalla, un SKU o el nombre de un producto").fill("prov");
   await shot(page, "quick-jump");
 });
 

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { charts, json, overview, signIn } from "./dashboard-mock";
+import { charts, drillPage, json, overview, signIn } from "./dashboard-mock";
 
 /** T035 (US4): the analytical charts are reachable and usable by keyboard: toggle to the table, read the same rows, open the products of an expiry band. The services are simulated. */
 
@@ -19,7 +19,7 @@ test.describe("Dashboard charts", () => {
     });
     await page.route("**/api/dashboard/drilldown*", (r) => {
       drills.push(new URL(r.request().url()));
-      return r.fulfill(json({ kind: "expiry_band", truncated: false, total: 0, offset: 0, sum: "20.00", rows: [] }));
+      return r.fulfill(json(drillPage("expiry_band", [], { sum: "20.00" })));
     });
   });
 
@@ -30,6 +30,15 @@ test.describe("Dashboard charts", () => {
     }
     await expect(page.getByRole("heading", { name: "Demanda diaria real y previsión" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Variantes por grupo ABC/XYZ" })).toBeVisible();
+  });
+
+  test("the bars are read with the keyboard, in euros in the Spanish format (T094, T095)", async ({ page }) => {
+    await page.goto("/panel");
+    const figure = page.getByRole("figure", { name: "Valor que caduca por tramo" });
+    await expect(figure.locator(".recharts-yAxis")).toContainText("€");
+    await figure.getByRole("application").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(figure.locator(".recharts-tooltip-wrapper")).toContainText(/\d,\d{2}\s€/);
   });
 
   test("the table toggle is reached with the keyboard and shows the same rows as the chart data", async ({ page }) => {

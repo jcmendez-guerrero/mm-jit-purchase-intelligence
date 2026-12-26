@@ -2261,18 +2261,6 @@
       "status": "draft"
     },
     {
-      "name": "data_status",
-      "kind": "dto",
-      "version": 1,
-      "schema_path": "dto/data_status.v1.schema.json",
-      "owner": "inventory-service",
-      "consumers": [
-        "api-bff",
-        "web"
-      ],
-      "status": "draft"
-    },
-    {
       "name": "receipts_export",
       "kind": "dto",
       "version": 1,
@@ -2327,17 +2315,6 @@
       "status": "draft"
     },
     {
-      "name": "GET /status/data",
-      "kind": "service_endpoint",
-      "version": 1,
-      "response": "data_status.v1",
-      "owner": "inventory-service",
-      "consumers": [
-        "api-bff"
-      ],
-      "status": "draft"
-    },
-    {
       "name": "GET /costs",
       "kind": "service_endpoint",
       "version": 1,
@@ -2355,6 +2332,371 @@
       "owner": "agent-00",
       "consumers": [
         "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "page_info",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/page_info.v1.schema.json",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "risk_page",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/risk_page.v1.schema.json",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/dashboard/risk/page",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /risk/page",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "risk_page.v1",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "cost_page",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/cost_page.v1.schema.json",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/costs/page",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /costs/page",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "cost_page.v1",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "cost_write_page",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/cost_write_page.v1.schema.json",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/cost-writes/page",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /cost-writes/page",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "cost_write_page.v1",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "supplier_page",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/supplier_page.v1.schema.json",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/suppliers/page",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /suppliers/page",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "supplier_page.v1",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "supplier_link_page",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/supplier_link_page.v1.schema.json",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/suppliers/{supplier_id}/links/page",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /suppliers/{supplier_id}/links/page",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "supplier_link_page.v1",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "supplier_review_page",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/supplier_review_page.v1.schema.json",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/suppliers/review-items/page",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /suppliers/review-items/page",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "supplier_review_page.v1",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "proposal_line_page",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/proposal_line_page.v1.schema.json",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/proposals/{proposal_id}/lines",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /proposals/{proposal_id}/lines",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "proposal_line_page.v1",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "scenario_line_page",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/scenario_line_page.v1.schema.json",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/scenarios/{sid}/lines",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /scenarios/{sid}/lines",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "scenario_line_page.v1",
+      "owner": "procurement-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "sku_demand",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/sku_demand.v1.schema.json",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/dashboard/skus/{sku}/demand",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /dashboard/skus/{sku}/demand",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "sku_demand.v1",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "product_search",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/product_search.v1.schema.json",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /api/products/search",
+      "kind": "endpoint",
+      "version": 1,
+      "owner": "api-bff",
+      "consumers": [
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /products/search",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "product_search.v1",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "data_status",
+      "kind": "dto",
+      "version": 1,
+      "schema_path": "dto/data_status.v1.schema.json",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff",
+        "web"
+      ],
+      "status": "draft"
+    },
+    {
+      "name": "GET /status/data",
+      "kind": "service_endpoint",
+      "version": 1,
+      "response": "data_status.v1",
+      "owner": "inventory-service",
+      "consumers": [
+        "api-bff"
       ],
       "status": "draft"
     },

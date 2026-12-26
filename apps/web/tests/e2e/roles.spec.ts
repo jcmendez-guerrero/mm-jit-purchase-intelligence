@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { signInAs } from "./ui-helpers";
+import { mockProposal, signInAs } from "./ui-helpers";
 
 const line = {
   id: "line-1", sku: "AMX-500", product_name: "Amoxicilina", supplier_id: "supp-1", supplier_name: "Farmax", qty: 10,
@@ -11,11 +11,11 @@ const line = {
   },
 };
 
-async function mockProposal(page: import("@playwright/test").Page, status: string) {
+async function mockList(page: import("@playwright/test").Page, status: string) {
   const summary = { id: "prop-12345678", week: "2026-W45", status, version: 3, created_by: "buyer-1", updated_at: "2026-11-04T10:00:00Z" };
   const detail = { ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: status === "draft" ? [line] : [] };
   await page.route("**/api/proposals", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([summary]) }));
-  await page.route("**/api/proposals/prop-12345678", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(detail) }));
+  await mockProposal(page, detail);
 }
 
 test.describe("Role matrix UI permissions (T106)", () => {
@@ -42,7 +42,7 @@ test.describe("Role matrix UI permissions (T106)", () => {
       });
     });
 
-    await mockProposal(page, "draft");
+    await mockList(page, "draft");
   });
 
   test("viewer has read-only access and cannot edit or approve proposals", async ({ page }) => {
@@ -97,7 +97,7 @@ test.describe("Role matrix UI permissions (T106)", () => {
       });
     });
 
-    await mockProposal(page, "submitted");
+    await mockList(page, "submitted");
 
     await page.goto("/");
     await page.getByRole("navigation").getByRole("link", { name: "Propuestas de compra", exact: true }).click();
@@ -148,7 +148,8 @@ test.describe("Role matrix UI permissions (T106)", () => {
     await page.goto("/");
     await page.getByRole("navigation").getByRole("link", { name: "Administración", exact: true }).click();
 
-    await expect(page.locator("text=Usuarios y roles")).toBeVisible();
+    await page.getByRole("tab", { name: "Usuarios y roles" }).click();
+    await expect(page.getByRole("heading", { name: "Usuarios y roles" })).toBeVisible();
     await expect(page.locator("text=buyer-1")).toBeVisible();
   });
 });
@@ -161,8 +162,8 @@ test("a role removed while a screen is open disappears from the menu after the s
   await expect(nav.getByRole("link", { name: "Administración", exact: true })).toBeVisible();
   // from now on the person is only a viewer, and the costs screen refuses
   await page.route("**/api/me", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ user_id: "admin-1", roles: ["viewer"], mfa_auth_time: new Date().toISOString(), csrf_token: "csrf" }) }));
-  await page.route("**/api/costs", (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ detail: "auth_forbidden_role" }) }));
-  await page.route("**/api/cost-writes", (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ detail: "auth_forbidden_role" }) }));
+  await page.route("**/api/costs/page?*", (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ detail: "auth_forbidden_role" }) }));
+  await page.route("**/api/cost-writes/page?*", (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ detail: "auth_forbidden_role" }) }));
   await nav.getByRole("link", { name: "Costes y proveedores", exact: true }).click();
   await expect(page.getByText("Tu rol no permite ver esta sección.").first()).toBeVisible();
   await expect(nav.getByRole("link", { name: "Administración", exact: true })).toHaveCount(0);

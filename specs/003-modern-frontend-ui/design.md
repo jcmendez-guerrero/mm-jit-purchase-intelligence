@@ -4,6 +4,8 @@ Companion to [spec.md](spec.md) (what and why) and [plan.md](plan.md) (how it is
 
 **Binding input**: the client's brand identity manual ("Manual de identidad visual — Logotipos, colores y tipografías de Mundo Mascotix"). Where this document and the manual differ, the manual wins, except for the documented accessibility adaptations in section 3.
 
+**Later changes**: feature 023 follows the Stitch reference. Where its decisions differ from this document (navigation that collapses, dark appearance, the ABC/XYZ matrix, wide and narrow columns), [R14 of its research](../023-stitch-ui-upgrade/research.md#r14-reconciling-earlier-visual-decisions) applies.
+
 ## 1. Subject, audience, job
 
 - **Subject**: the purchasing console of Mundo Mascotix, a veterinary pharmacy and pet shop. Siweb360 is the ERP; MMI turns its stock and movement data into a weekly purchase proposal that a human approves.

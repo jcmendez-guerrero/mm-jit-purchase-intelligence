@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -13,6 +13,7 @@ from clients.forecast import ForecastClient
 from clients.inventory import InventoryClient
 from clients.procurement import ProcurementClient
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from mmi_common.paging import PageQuery, optional_page_query
 from mmi_common.time import ASSUMED_LOCAL_TZ
 from routes.admin_roles import get_store
 from routes.api import EXPORT_ROLES, SKU_PATTERN, get_inventory_client, get_procurement_client
@@ -109,6 +110,7 @@ async def overview(
     proc: ProcurementClient = Depends(get_procurement_client),
     fc: ForecastClient = Depends(get_forecast_client),
     supplier_id: str | None = Query(default=None, pattern="^[A-Za-z0-9_-]{1,36}$"),
+    risks: Literal["none"] | None = Query(default=None, description="none leaves out the full alert list, which has its own paged read"),
 ) -> dict[str, Any]:
     who = {"user_id": session.user_id, "roles": session.roles}
     f = {k: v for k, v in (("warehouse_id", warehouse_id), ("category", category), ("family", family), ("supplier_id", supplier_id)) if v is not None}
@@ -116,16 +118,16 @@ async def overview(
     end = date_to or today                                              # the range rules (order, span) are the domain's; only the missing end is filled here
     window = {"date_from": (date_from or end - timedelta(days=days - 1)).isoformat(), "date_to": end.isoformat()}
     trend_range = window if (date_from or date_to) else {"days": days}
-    summary, trend, abc, risks, options, accuracy, (spend, indicators), suppliers = await asyncio.gather(
+    summary, trend, abc, alerts, options, accuracy, (spend, indicators), suppliers = await asyncio.gather(
         _card(inv.forward("GET", "/dashboard/summary", params=f, **who)),
         _card(inv.forward("GET", "/dashboard/demand-trend", params={**f, **trend_range}, **who)),
         _card(inv.forward("GET", "/dashboard/abc-xyz", params={**f, **(window if (date_from or date_to) else {})}, **who)),
-        _card(inv.forward("GET", "/risk", params={"warehouse_id": warehouse_id} if warehouse_id is not None else None, **who)),
+        _card(inv.forward("GET", "/risk", params={"warehouse_id": warehouse_id} if warehouse_id is not None else None, **who)) if risks is None else asyncio.sleep(0),
         _card(inv.forward("GET", "/dashboard/filters/options", **who)),
         _card(fc.forward("GET", "/accuracy", **who)),
         _spend_then_indicators(inv, proc, who, f, window, supplier_id, bool(MONEY_ROLES.intersection(session.roles))),
         _card(_supplier_options(proc, who)))
-    return {"summary": summary, "trend": trend, "abc_xyz": abc, "risks": risks, "options": options, "accuracy": accuracy, "spend": spend, "suppliers": suppliers,
+    return {"summary": summary, "trend": trend, "abc_xyz": abc, **({"risks": alerts} if risks is None else {}), "options": options, "accuracy": accuracy, "spend": spend, "suppliers": suppliers,
             "indicators": _overview_indicators(indicators, spend, accuracy, session.roles, f)}
 
 
@@ -146,11 +148,14 @@ async def drilldown(
     band: str | None = Query(default=None, pattern="^(expired|d0_30|d31_60)$"),
     date_from: date | None = None,
     date_to: date | None = None,
+    page: PageQuery | None = Depends(optional_page_query),
     session: SessionData = Depends(require_roles(*READ)),
     inv: InventoryClient = Depends(get_inventory_client),
 ) -> Any:
     """The products behind one dashboard figure. The rules live in inventory; this only checks the request shape and forwards the signed-in user."""
     params = {k: v for k, v in (("kind", kind), ("abc", abc), ("xyz", xyz), ("day", day), ("warehouse_id", warehouse_id), ("category", category), ("family", family), ("supplier_id", supplier_id), ("limit", limit), ("offset", offset), ("sort", sort), ("order", order), ("band", band), ("date_from", date_from and date_from.isoformat()), ("date_to", date_to and date_to.isoformat())) if v is not None}
+    if page is not None:
+        params = {**{k: v for k, v in params.items() if k not in ("limit", "offset")}, **page.params()}
     return await inv.forward("GET", "/dashboard/drilldown", params=params, user_id=session.user_id, roles=session.roles)
 
 
@@ -240,9 +245,23 @@ async def export_dashboard(
 
 
 @router.get("/skus/{sku}")
-async def sku_page(sku: str = Path(pattern=SKU_PATTERN), session: SessionData = Depends(require_roles(*READ)), inv: InventoryClient = Depends(get_inventory_client)) -> Any:
-    """One product by SKU. Inventory builds the page and leaves the cost out for roles that may not see it; this only checks the SKU shape and forwards the signed-in user."""
-    return await inv.forward("GET", f"/dashboard/skus/{sku}", user_id=session.user_id, roles=session.roles)
+async def sku_page(sku: str = Path(pattern=SKU_PATTERN), session: SessionData = Depends(require_roles(*READ)), inv: InventoryClient = Depends(get_inventory_client),
+                   proc: ProcurementClient = Depends(get_procurement_client)) -> Any:
+    """One product by SKU. Inventory builds the page and leaves the cost out for roles that may not see it; the supplier's name comes from its owner, and without it the page still opens."""
+    who = {"user_id": session.user_id, "roles": session.roles}
+    page = await inv.forward("GET", f"/dashboard/skus/{sku}", **who)
+    if page.get("supplier"):
+        names = await _card(_supplier_options(proc, who))
+        page["supplier"]["name"] = next((s["name"] for s in names.get("data", []) if s["id"] == page["supplier"]["id"]), None)
+    return page
+
+
+@router.get("/skus/{sku}/demand")
+async def sku_demand(sku: str = Path(pattern=SKU_PATTERN), days: int | None = Query(default=None, ge=7, le=365), date_from: date | None = None, date_to: date | None = None,
+                     session: SessionData = Depends(require_roles(*READ)), inv: InventoryClient = Depends(get_inventory_client)) -> Any:
+    """The demand trend and forecast of one product (feature 023); the range rules are inventory's."""
+    raw = (("days", days), ("date_from", date_from and date_from.isoformat()), ("date_to", date_to and date_to.isoformat()))
+    return await inv.forward("GET", f"/dashboard/skus/{sku}/demand", params={k: v for k, v in raw if v is not None}, user_id=session.user_id, roles=session.roles)
 
 
 @router.get("/skus/{sku}/forecast-basis")

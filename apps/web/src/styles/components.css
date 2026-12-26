@@ -135,6 +135,16 @@
   margin-bottom: var(--mmi-space-5);
 }
 
+.mmi-page-header__text {
+  min-width: 0;
+}
+
+.mmi-page-header__trail {
+  margin: 0 0 var(--mmi-space-1);
+  font-size: var(--mmi-text-sm);
+  color: var(--mmi-text-note);
+}
+
 .mmi-page-header__title {
   margin: 0;
   font-size: var(--mmi-text-xl);
@@ -274,7 +284,14 @@
 
 .mmi-table__cell--end {
   text-align: right;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+/* A code and a button are read whole, never broken over two lines */
+.mmi-table__cell--code,
+.mmi-table .mmi-button--small {
+  white-space: nowrap;
 }
 
 /* Identifying column stays visible while the region scrolls sideways */
@@ -308,6 +325,7 @@
 .mmi-table-region {
   max-height: 70vh;
   overflow: auto;
+  scroll-padding: 3.5rem 1rem 1rem 12rem; /* a focused control is never left under the fixed header or first column */
   border: 1px solid var(--mmi-border);
   border-radius: var(--mmi-radius-control);
   background: var(--mmi-surface);
@@ -324,8 +342,52 @@
   color: var(--mmi-text-note);
 }
 
+.mmi-table-toolbar .mmi-table-toolbar__count {
+  margin-inline-start: auto;
+}
+
+/* The column list opens over the table, so nothing moves under the pointer */
+.mmi-table-columns {
+  position: relative;
+}
+
+.mmi-table-columns__list {
+  position: absolute;
+  z-index: 6;
+  right: 0;
+  display: grid;
+  gap: var(--mmi-space-1);
+  min-width: 14rem;
+  max-height: 22rem;
+  overflow: auto;
+  padding: var(--mmi-space-3);
+  background: var(--mmi-surface);
+  border: 1px solid var(--mmi-border);
+  border-radius: var(--mmi-radius-control);
+}
+
+.mmi-table-columns__list label {
+  display: flex;
+  align-items: center;
+  gap: var(--mmi-space-2);
+  min-height: 2.75rem;
+}
+
+/* The rows of the previous answer, while the next one is on its way */
+.mmi-table-region[aria-busy="true"] {
+  opacity: 0.7;
+}
+
+.mmi-pagination__pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mmi-space-1);
+}
+
 .mmi-pagination {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--mmi-space-3);
@@ -549,21 +611,52 @@
   }
 }
 
-/* Quieter figures row (replaces the stat cards) */
+/* Row of figure cards */
 .mmi-figures {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: var(--mmi-space-5);
-  margin: 0 0 var(--mmi-space-6);
-  padding: var(--mmi-space-4) 0;
-  border-top: 1px solid var(--mmi-border);
-  border-bottom: 1px solid var(--mmi-border);
+  gap: var(--mmi-space-4);
+  margin: 0 0 var(--mmi-space-5);
 }
 
 .mmi-figure {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  padding: var(--mmi-space-4);
+  background: var(--mmi-surface);
+  border: 1px solid var(--mmi-border);
+  border-radius: var(--mmi-radius-panel);
+}
+
+.mmi-figure__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--mmi-target-small);
+  height: var(--mmi-target-small);
+  margin-inline-start: auto;
+  border-radius: var(--mmi-radius-control);
+  background: var(--mmi-info-bg);
+  color: var(--mmi-info);
+}
+
+/* A wide panel beside a narrow one (feature 023); below 1024 px they stack in reading order */
+.mmi-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--mmi-space-5);
+  align-items: start;
+}
+
+.mmi-cols > * {
+  min-width: 0;
+}
+
+@media (min-width: 64rem) {
+  .mmi-cols {
+    grid-template-columns: minmax(0, 2fr) minmax(17rem, 1fr);
+  }
 }
 
 /* The label row has one height whether or not it carries a help button, so the values of a row line up. */
@@ -719,6 +812,11 @@ summary:focus-visible {
   max-width: 100%;
 }
 
+/* A button label in a table wraps between words, never inside one. */
+.mmi-table__cell .mmi-button {
+  overflow-wrap: break-word;
+}
+
 /* A select sized by its longest option (for example a long supplier name) must never push the page wider than the window. */
 .mmi-actions select {
   max-width: 100%;
@@ -763,6 +861,7 @@ summary:focus-visible {
   background: var(--mmi-surface);
   color: var(--mmi-text);
   box-shadow: var(--mmi-shadow-overlay);
+  scroll-padding-bottom: 5rem;
 }
 
 .mmi-confirm::backdrop {
@@ -790,6 +889,13 @@ summary:focus-visible {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--mmi-space-3);
+  position: sticky; /* the actions stay in sight while a long dialog scrolls */
+  bottom: calc(-1 * var(--mmi-space-5));
+  margin-inline: calc(-1 * var(--mmi-space-5));
+  margin-bottom: calc(-1 * var(--mmi-space-5));
+  padding: var(--mmi-space-4) var(--mmi-space-5);
+  border-top: 1px solid var(--mmi-border);
+  background: var(--mmi-surface-sunken);
 }
 
 /* Notices */
@@ -923,10 +1029,6 @@ summary:focus-visible {
   margin-right: var(--mmi-space-3);
 }
 
-.mmi-mr-5 {
-  margin-right: var(--mmi-space-5);
-}
-
 .mmi-m-0 {
   margin: 0;
 }
@@ -980,6 +1082,11 @@ summary:focus-visible {
 .mmi-chart-box {
   width: 100%;
   height: 260px;
+}
+
+/* The drawing fills its box, so a ring outside it would be cut. */
+.mmi-chart-box svg:focus-visible {
+  outline-offset: -2px;
 }
 
 .mmi-fieldset-plain {
@@ -1048,18 +1155,6 @@ summary:focus-visible {
   display: contents;
 }
 
-/* Tables that stay in the plain scroll-region wrapper (inline expansion or editing) keep their identifying column visible too */
-.mmi-table-wrapper .mmi-table tbody tr > :first-child {
-  position: sticky;
-  left: 0;
-  background: var(--mmi-surface);
-}
-
-.mmi-table-wrapper .mmi-table thead th:first-child {
-  left: 0;
-  z-index: 3;
-}
-
 /* Two-column work area: a narrow column for inputs and lists, the rest for results (design.md §8). Stacks below 1024 px. */
 .mmi-split {
   display: grid;
@@ -1094,60 +1189,24 @@ summary:focus-visible {
   }
 }
 
-/* In-page section navigation: tabs in a column beside the form on wide screens */
-.mmi-tablist {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-  grid-auto-rows: 1fr; /* every tab as tall as the tallest */
-  gap: var(--mmi-space-2);
+/* The total of a proposal stays in sight while its lines scroll; what takes the focus stops above it (FR-047) */
+.mmi-total-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--mmi-space-4);
+  margin: 0;
+  padding: var(--mmi-space-3) var(--mmi-space-5);
+  border: 1px solid var(--mmi-border);
+  border-radius: var(--mmi-radius-panel);
+  background: var(--mmi-surface);
+  font-variant-numeric: tabular-nums;
 }
 
-.mmi-tablist .mmi-button {
-  min-height: calc(2 * 1.25em + 2 * var(--mmi-space-2)); /* 2-line labels */
-  padding-block: var(--mmi-space-2);
-  text-align: center;
-}
-
-@media (min-width: 64rem) {
-  .mmi-split--nav {
-    grid-template-columns: 16rem minmax(0, 1fr);
-  }
-
-  .mmi-tablist {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .mmi-tablist .mmi-button {
-    justify-content: flex-start;
-    text-align: left;
-  }
-}
-
-/* Supplier group rows inside the proposal lines table */
-.mmi-table-wrapper .mmi-table .mmi-group-row th {
-  position: static;
-  background: var(--mmi-selected);
-  color: var(--mmi-title);
-  text-align: left;
-}
-
-.mmi-table-wrapper .mmi-table .mmi-group-foot th,
-.mmi-table-wrapper .mmi-table .mmi-group-foot td {
-  background: var(--mmi-surface-sunken);
-  font-weight: 700;
-  border-top: 1px solid var(--mmi-border);
-}
-
-.mmi-table-wrapper .mmi-table .mmi-group-foot th {
-  text-align: right;
-}
-
-.mmi-table-wrapper .mmi-table tbody tr.mmi-group-foot > :first-child {
-  background: var(--mmi-surface-sunken);
-}
-
-.mmi-table-wrapper .mmi-table tbody tr.mmi-group-row > :first-child {
-  background: var(--mmi-selected);
+.mmi-with-total :is(a, button, input, select, [tabindex]) {
+  scroll-margin-bottom: 5rem;
 }
 
 /* One line per required field that has no column yet */
@@ -1240,6 +1299,243 @@ summary:focus-visible {
   background: var(--mmi-warning-bg);
   color: var(--mmi-warning);
   border-left: 4px solid var(--mmi-warning);
+}
+
+/* Tabs (feature 023): one row that scrolls inside itself when it does not fit */
+.mmi-tabs {
+  margin-bottom: var(--mmi-space-5);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--mmi-border);
+}
+
+/* Every tab as wide as the widest one */
+.mmi-tabs__row {
+  display: inline-grid;
+  width: max-content;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+.mmi-tabs__tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--mmi-space-2);
+  min-height: var(--mmi-target-touch);
+  padding: 0 var(--mmi-space-4);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: var(--mmi-radius-control) var(--mmi-radius-control) 0 0;
+  background: transparent;
+  color: var(--mmi-text-note);
+  font-family: var(--mmi-font-text);
+  font-size: var(--mmi-text-base);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mmi-tabs__tab:hover {
+  background: var(--mmi-selected);
+}
+
+.mmi-tabs__tab[aria-selected="true"] {
+  border-bottom-color: var(--mmi-primary);
+  color: var(--mmi-title);
+}
+
+.mmi-tabs__tab:focus-visible {
+  outline-offset: -3px; /* the row clips what goes past its edge */
+}
+
+.mmi-tabs__count {
+  padding: 0 var(--mmi-space-2);
+  border-radius: var(--mmi-radius-pill);
+  background: var(--mmi-neutral-bg);
+  color: var(--mmi-neutral);
+  font-size: var(--mmi-text-xs);
+}
+
+/* Bar of a figure card that has a real limit */
+.mmi-progress {
+  width: 100%;
+  height: 0.5rem;
+  border: 0;
+  border-radius: var(--mmi-radius-pill);
+  overflow: hidden;
+  background: var(--mmi-neutral-bg);
+  appearance: none;
+}
+
+.mmi-progress::-webkit-progress-bar {
+  background: var(--mmi-neutral-bg);
+}
+
+.mmi-progress::-webkit-progress-value {
+  background: var(--mmi-primary);
+}
+
+.mmi-progress::-moz-progress-bar {
+  background: var(--mmi-primary);
+}
+
+/* Time charts: period, grouping and legend (contracts/ui-patterns.md §6) */
+.mmi-period,
+.mmi-chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--mmi-space-3) var(--mmi-space-4);
+  margin-block: var(--mmi-space-3);
+}
+
+.mmi-period__end {
+  display: grid;
+  flex: 1 1 12rem;
+  gap: var(--mmi-space-1);
+  font-size: var(--mmi-text-sm);
+}
+
+.mmi-period__end input {
+  width: 100%;
+  min-height: 1.5rem;
+  padding: 0;
+  accent-color: var(--mmi-primary);
+}
+
+.mmi-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mmi-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--mmi-text-sm);
+}
+
+.mmi-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mmi-space-2);
+  min-height: 2rem;
+  padding: 0 var(--mmi-space-2);
+  border: 1px solid var(--mmi-border);
+  border-radius: var(--mmi-radius-control);
+  background: var(--mmi-surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mmi-legend__item::before {
+  content: "";
+  width: 1.25rem;
+  border-top: 3px solid var(--mmi-primary);
+}
+
+.mmi-legend__item--forecast::before {
+  border-top: 3px dashed var(--mmi-text-note);
+}
+
+.mmi-legend__item--spread::before,
+.mmi-legend__item--band::before {
+  height: 0.75rem;
+  border: 0;
+  background: var(--mmi-primary);
+  opacity: 0.3;
+}
+
+.mmi-legend__item--band::before {
+  background: var(--mmi-text-note);
+}
+
+.mmi-legend__item[aria-pressed="false"] {
+  text-decoration: line-through;
+}
+
+.mmi-legend__item[aria-pressed="false"]::before {
+  visibility: hidden;
+}
+
+.mmi-legend__note {
+  align-self: center;
+}
+
+[aria-busy="true"] > .mmi-chart-box {
+  opacity: 0.7;
+}
+
+.mmi-chart-point {
+  min-height: 1.5rem;
+  margin: var(--mmi-space-1) 0 0;
+  font-size: var(--mmi-text-sm);
+}
+
+.mmi-chart-tip {
+  max-width: 18rem;
+  padding: var(--mmi-space-2) var(--mmi-space-3);
+  background: var(--mmi-surface);
+  border: 1px solid var(--mmi-border);
+  border-radius: var(--mmi-radius-control);
+  font-size: var(--mmi-text-sm);
+}
+
+/* ABC by XYZ */
+.mmi-matrix {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: var(--mmi-space-1);
+  font-size: var(--mmi-text-sm);
+}
+
+.mmi-matrix th {
+  padding: var(--mmi-space-1) 0;
+}
+
+.mmi-matrix td {
+  padding: 0;
+}
+
+.mmi-matrix__hint {
+  display: block;
+  color: var(--mmi-text-note);
+  font-size: var(--mmi-text-xs, 0.75rem);
+  font-weight: 400;
+}
+
+.mmi-matrix__cell {
+  display: grid;
+  gap: var(--mmi-space-1);
+  place-content: center;
+  width: 100%;
+  min-height: 4rem;
+  padding: var(--mmi-space-1);
+  border: 1px solid var(--mmi-border);
+  border-radius: var(--mmi-radius-control);
+  background: var(--mmi-surface-sunken);
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.mmi-matrix__cell:hover {
+  background: var(--mmi-hover);
+}
+
+/* The other charts, two in a row where they fit */
+.mmi-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: var(--mmi-space-4) var(--mmi-space-5);
+}
+
+.mmi-chart-grid > * {
+  min-width: 0;
 }
 
 .mmi-banner--info {

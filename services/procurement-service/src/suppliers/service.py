@@ -81,6 +81,10 @@ def get_supplier(conn: Connection, supplier_id: str) -> Row[Any]:
     return row
 
 
+REVIEW_KINDS = ("possible_duplicate", "proposal_reallocation", "payment_terms_unparsed", "link_no_match", "link_ambiguous", "link_inactive_supplier", "link_removed",
+                "currency_mismatch", "vat_conflict", "vat_differs", "fx_rate_missing", "fx_rate_stale")
+
+
 def add_review_item(conn: Connection, kind: str, supplier_id: str | None, detail: str, now: datetime) -> str:
     rid = str(uuid.uuid4())
     conn.execute(insert(supplier_review_items).values(id=rid, kind=kind, supplier_id=supplier_id, detail=detail[:200], status="open", created_at=now))
@@ -189,7 +193,7 @@ def reactivate_supplier(conn: Connection, supplier_id: str, actor: str, *, now: 
 
 
 def list_suppliers(conn: Connection, *, status: str | None = None, classification: str | None = None, q: str | None = None) -> list[Row[Any]]:
-    stmt = select(suppliers).where(suppliers.c.merged_into.is_(None)).order_by(func.lower(suppliers.c.name))
+    stmt = select(suppliers).where(suppliers.c.merged_into.is_(None)).order_by(func.lower(suppliers.c.name), suppliers.c.id)
     if status:
         stmt = stmt.where(suppliers.c.status == status)
     if classification:

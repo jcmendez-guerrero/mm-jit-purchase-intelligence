@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
+from mmi_common.paging import checked
 from pydantic import BaseModel, Field
 from special_orders import SpecialOrderError, customers, reserved_received
 from special_orders.orders import NewLine, create_order, edit_order, get_order, order_json, resolve_sku
@@ -20,6 +22,7 @@ from special_orders.states import (
     link_line,
     list_orders,
     mark_received,
+    page_orders,
 )
 from sqlalchemy import func, select
 from sqlalchemy.engine import Connection, Engine
@@ -149,9 +152,14 @@ def build_router(app: FastAPI) -> APIRouter:
 
     @router.get("/special-orders")
     def listing(state: str | None = Query(default=None, pattern="^(pending_link|pending|in_proposal|ordered|received|handed_over|cancelled)$"),
-                q: str | None = Query(default=None, max_length=60), page: int = Query(default=1, ge=1, le=10_000),
+                q: str | None = Query(default=None, max_length=60), page: int | None = Query(default=None, ge=1, le=1_000_000), page_size: int = 50,
+                sort: str | None = Query(default=None, max_length=20), order: str | None = Query(default=None, max_length=4), version: str | None = Query(default=None, max_length=40),
                 conn: Connection = Depends(conn_dep), _p: Any = Depends(order_role)) -> dict[str, Any]:
-        return list_orders(conn, datetime.now(UTC).date(), state, q, page)
+        today = datetime.now(UTC).date()
+        if page is None:
+            return list_orders(conn, today, state, q)
+        query = checked(None, sort, order, page, page_size, version)
+        return page_orders(conn, today, state, replace(query, q=(q or "").strip() or None))      # one character is enough here, as before the common rules
 
     def run(fn: Callable[[], Any], conn: Connection, order_id: str) -> dict[str, Any]:
         try:

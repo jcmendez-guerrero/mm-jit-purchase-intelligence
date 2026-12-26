@@ -38,6 +38,7 @@ def test_the_product_detail_by_sku_equals_the_one_by_internal_id(client, seeded)
     by_id = client.get(f"/variants/{vid}", headers=auth("viewer"))
     assert by_sku.status_code == 200
     page, machine = by_sku.json(), by_id.json()
+    assert page["variant"]["origin"] == "erp"                    # feature 023: a product of a local file says so
     assert machine["variant"]["id"] == vid                              # the machine route stays as it was
     assert "id" not in page["variant"] and "id" not in page["variant"]["product"]       # the browser's page has no internal id
     assert {**page, "variant": None} == {**machine, "variant": None} and page["variant"]["sku"] == "SYN-001"

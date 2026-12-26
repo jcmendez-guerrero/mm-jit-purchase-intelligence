@@ -72,10 +72,11 @@ def test_policy_history_carries_the_sku_and_never_the_variant_id(role_store):
     assert body["policy_history"]["data"] == [{"id": "o1", "status": "approved", "sku": "SYN-9001"}, {"id": "o2", "status": "pending", "sku": None}]
 
 
-def test_policy_history_asks_procurement_for_the_20_rows_the_screen_shows(role_store):
+def test_no_list_of_the_screen_is_cut(role_store):
     i, f, p = clients()
     get(admin_headers(), i, f, p)
-    assert p.forward.call_args.kwargs["params"] == {"status": "all", "limit": 20}
+    assert p.forward.call_args.kwargs["params"] == {"status": "all"}
+    assert next(c for c in f.forward.call_args_list if c.args[1] == "/runs").kwargs["params"] == {"limit": 5000}
 
 
 def test_the_siweb_collection_section_is_passed_through_unchanged(role_store):

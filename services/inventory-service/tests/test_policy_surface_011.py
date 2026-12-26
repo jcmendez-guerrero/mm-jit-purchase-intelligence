@@ -139,3 +139,16 @@ def test_the_audit_filters_run_before_the_row_limit(client, engine):
     assert [i["action"] for i in client.get("/policy-audit?limit=1&prefix=demand_exclusion.", headers=auth("admin")).json()["items"]] == ["demand_exclusion.added"]
     assert client.get("/policy-audit?outcome=refused", headers=auth("admin")).json()["items"] == []
     assert client.get("/policy-audit?since=2999-01-01T00:00:00%2B00:00", headers=auth("admin")).json()["items"] == []
+
+
+def test_the_audit_says_how_many_changes_there_are_and_takes_up_to_5000(client, engine):
+    """Feature 023: ``total`` ignores the row limit but follows the filters; the prefix of another service matches nothing here."""
+    seed(engine)
+    client.post("/demand-rules/exclusions", json={**BODY, "detail": "x"}, headers=auth("buyer"))
+    client.put("/demand-rules/rules/min_zero_stock_days", json={"value": 3}, headers=auth("buyer"))
+    get = lambda qs: client.get(f"/policy-audit?{qs}", headers=auth("admin"))                         # noqa: E731
+    assert get("limit=1").json()["total"] == 2 and len(get("limit=1").json()["items"]) == 1
+    assert get("prefix=demand_exclusion.").json()["total"] == 1
+    assert get("limit=5000").status_code == 200 and get("limit=5001").status_code == 422
+    for none in ("outcome=refused", "prefix=budget_cap.", "since=2999-01-01T00:00:00%2B00:00"):
+        assert get(none).json() == {"items": [], "total": 0}

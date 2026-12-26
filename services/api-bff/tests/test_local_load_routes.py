@@ -191,3 +191,17 @@ def test_the_bff_calls_the_loader_with_its_own_service_identity(monkeypatch):
     headers = client_module.LoaderClient("http://local-loader:8091")._headers()
     assert headers["Authorization"] == "Bearer tok"
     assert seen == {"audience": "api://mmi-local-loader", "roles": ["bff"], "subject": "svc-api-bff"}
+
+
+def test_the_review_and_the_differences_are_paged_when_asked():
+    for path in ("/review", "/differences"):
+        loader = FakeLoader(body=[])
+        c = TestClient(app_with(loader))
+        assert c.get(f"/api/local-load{path}", headers=buyer()).status_code == 200
+        c.get(f"/api/local-load{path}?page=2&page_size=25&reason=zero_cost&sort=reason", headers=buyer())
+        assert loader.calls == [("GET", path, {"params": None, "files": None}), ("GET", path, {"params": {"page": 2, "page_size": 25, "sort": "reason", "order": "asc", "reason": "zero_cost"}, "files": None})]
+        assert c.get(f"/api/local-load{path}?page=1&page_size=7", headers=buyer()).status_code == 422
+        assert c.get(f"/api/local-load{path}?page=1", headers=viewer()).status_code == 403
+        assert len(loader.calls) == 2
+    refused = TestClient(app_with(FakeLoader(status=422, body={"detail": "request_invalid"}))).get("/api/local-load/review?page=1&sort=other", headers=buyer())
+    assert refused.status_code == 422 and refused.json() == {"detail": "request_invalid"}

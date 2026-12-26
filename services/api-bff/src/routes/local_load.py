@@ -19,7 +19,9 @@ from auth.session import SessionData
 from clients.loader import LoaderClient
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Response, UploadFile
 from fastapi.responses import JSONResponse
+from mmi_common.paging import PageQuery, optional_page_query
 from routes.admin_roles import get_store
+from routes.api import CODE_FILTER
 from routes.rbac import require_roles
 from upload_settings import load_limits
 
@@ -59,15 +61,16 @@ async def _read(file: UploadFile) -> tuple[str, bytes, str]:
 def _answer(status: int, body: Any) -> Any:
     if status < 400:
         return body
-    out: dict[str, Any] = {"detail": body.get("code", "downstream_refused") if isinstance(body, dict) else "downstream_refused"}
+    code = body.get("code") or ("request_invalid" if status == 422 else None) if isinstance(body, dict) else None       # only the shared paging rules refuse with 422 and no code
+    out: dict[str, Any] = {"detail": code or "downstream_refused"}
     if isinstance(body, dict) and body.get("missing"):
         out["missing"], out["unexpected"] = body["missing"], body.get("unexpected", [])
     return JSONResponse(out, status_code=status)
 
 
-async def _call(loader: LoaderClient, method: str, path: str, **kw: Any) -> Any:
+async def _call(loader: LoaderClient, method: str, path: str, *, params: dict[str, Any] | None = None, files: Any = None) -> Any:
     try:
-        status, body = await loader.request(method, path, **kw)
+        status, body = await loader.request(method, path, params=params, files=files)
     except httpx.HTTPError as exc:
         raise HTTPException(502, "local_load_unreachable") from exc
     return _answer(status, body)
@@ -116,14 +119,19 @@ async def runs(_s: SessionData = Depends(require_roles("buyer", "admin")), loade
     return await _call(loader, "GET", "/runs")
 
 
+def _paged(page: PageQuery | None = Depends(optional_page_query), reason: str | None = Query(None, pattern=CODE_FILTER)) -> dict[str, Any] | None:
+    """The query to pass on: nothing without ``page``, when the loader answers with the whole list as before."""
+    return None if page is None else {**page.params(), **({"reason": reason} if reason else {})}
+
+
 @router.get("/review")
-async def review(_s: SessionData = Depends(require_roles("buyer", "admin")), loader: LoaderClient = Depends(get_loader_client)) -> Any:
-    return await _call(loader, "GET", "/review")
+async def review(paged: dict[str, Any] | None = Depends(_paged), _s: SessionData = Depends(require_roles("buyer", "admin")), loader: LoaderClient = Depends(get_loader_client)) -> Any:
+    return await _call(loader, "GET", "/review", params=paged)
 
 
 @router.get("/differences")
-async def differences(_s: SessionData = Depends(require_roles("buyer", "admin")), loader: LoaderClient = Depends(get_loader_client)) -> Any:
-    return await _call(loader, "GET", "/differences")
+async def differences(paged: dict[str, Any] | None = Depends(_paged), _s: SessionData = Depends(require_roles("buyer", "admin")), loader: LoaderClient = Depends(get_loader_client)) -> Any:
+    return await _call(loader, "GET", "/differences", params=paged)
 
 
 @router.post("/differences/{diff_id}/{decision}", status_code=204)

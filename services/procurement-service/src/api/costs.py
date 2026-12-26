@@ -18,20 +18,19 @@ from costs.recargo import UnknownVatError, gross_from_net, load_table, net_from_
 from costs.rules import CostRules, load_rules
 from costs.store import CostError, NewCost, add_version, confirm_jump, cost_status, verify
 from db.tables import erp_supplier_links, product_refs, supplier_costs, suppliers
-from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from mmi_common.errors import error_code
+from mmi_common.paging import PageQuery, page_query, paginate
 from mmi_common.pgconnect import db_engine
 from mmi_common.service import reject_nul
 from pydantic import BaseModel, Field
-from sku_labels import with_skus
+from sku_labels import refs_by_product, shown, with_skus
 from sqlalchemy import select
 from sqlalchemy.engine import Connection, Engine
 from suppliers.links import links_without_cost
-from terms.service import current_terms, current_version
 
 from api.refusals import AuditedRoute
 from api.terms import register as register_terms_routes
-from api.terms import terms_json
 
 _engine: Engine | None = None
 DISPLAY = Decimal("0.01")
@@ -158,19 +157,13 @@ def build_router(app: FastAPI) -> APIRouter:
                        conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> list[dict[str, Any]]:
         from suppliers.service import list_suppliers as find_suppliers
 
-        from api.suppliers import supplier_json
+        from api.suppliers import suppliers_with_terms
 
-        out = []
-        for s in find_suppliers(conn, status=status, classification=classification, q=q):
-            t = current_terms(conn, s.id)
-            out.append({**supplier_json(s), "supplier_version": int(s.version), "terms": None if t is None else terms_json(t), "version": current_version(conn, s.id)})
-        return out
+        return suppliers_with_terms(conn, find_suppliers(conn, status=status, classification=classification, q=q))
 
-    @router.get("/costs")
-    def list_costs(product_id: int | None = None, supplier_id: str | None = None, only_issues: bool = False,
-                   conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> list[dict[str, Any]]:
+    def cost_rows(conn: Connection, product_id: int | None = None, supplier_id: str | None = None) -> list[dict[str, Any]]:
         rules, now = load_rules(conn), datetime.now(UTC)
-        q = select(supplier_costs).where(supplier_costs.c.superseded_by.is_(None)).order_by(supplier_costs.c.product_id, supplier_costs.c.supplier_id)
+        q = select(supplier_costs).where(supplier_costs.c.superseded_by.is_(None)).order_by(supplier_costs.c.product_id, supplier_costs.c.supplier_id, supplier_costs.c.id)
         if product_id is not None:
             q = q.where(supplier_costs.c.product_id == product_id)
         if supplier_id is not None:
@@ -180,7 +173,34 @@ def build_router(app: FastAPI) -> APIRouter:
         rows = [cost_json(r, rules, now, links.get((r.product_id, r.supplier_id))) for r in conn.execute(q).all()]
         rows += [missing_cost_json(x) for x in links_without_cost(conn, supplier_id=supplier_id, product_id=product_id)]
         rows.sort(key=lambda r: (r["product_id"], r["supplier_id"]))
+        return rows
+
+    @router.get("/costs")
+    def list_costs(product_id: int | None = None, supplier_id: str | None = None, only_issues: bool = False,
+                   conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> list[dict[str, Any]]:
+        rows = cost_rows(conn, product_id, supplier_id)
         return with_skus(conn, [r for r in rows if r["status"] != "ok"] if only_issues else rows)
+
+    @router.get("/costs/page")
+    def costs_page(supplier_id: str | None = Query(default=None, max_length=36), status: str | None = Query(default=None, pattern="^(ok|stale|blocked_jump|missing_cost)$"),
+                   query: PageQuery = Depends(page_query), conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+        """The rows of ``/costs`` with SKU and names (feature 023). A cost kept per variant shows that variant; any other, the first one of the product."""
+        rows = cost_rows(conn)
+        refs = refs_by_product(conn, (r["product_id"] for r in rows))
+        names = {s.id: s.name for s in conn.execute(select(suppliers.c.id, suppliers.c.name)).all()}
+        for r in rows:
+            variants = refs.get(r["product_id"], [])
+            ref = next((v for v in variants if v.variant_id == r["variant_id"]), None) if r["variant_id"] is not None else next(iter(variants), None)
+            r["sku"], r["product_name"], r["supplier_name"] = shown(ref and ref.sku), shown(ref and ref.name), names.get(r["supplier_id"])
+            if r["sku"] is None:
+                r["sku_missing"] = True
+        items, info = paginate(
+            rows, query, key=lambda r: r["id"] or f"link:{r['product_id']}:{r['supplier_id']}", sku=lambda r: r["sku"], search=lambda r: (r["sku"], r["product_name"]),
+            sorts={"sku": lambda r: r["sku"], "name": lambda r: r["product_name"], "supplier": lambda r: r["supplier_name"], "status": lambda r: r["status"],
+                   "cost": lambda r: None if r["cost_with_recargo"] is None else Decimal(r["cost_with_recargo"]),
+                   "verified": lambda r: None if r["verified_at"] is None else datetime.fromisoformat(r["verified_at"])},
+            keep=lambda r: (supplier_id is None or r["supplier_id"] == supplier_id) and (status is None or r["status"] == status))
+        return {"page_info": info, "items": items}
 
     @router.post("/costs", status_code=201)
     def enter_cost(body: CostEntry, conn: Connection = Depends(conn_dep), principal: Any = Depends(require("buyer"))) -> dict[str, Any]:

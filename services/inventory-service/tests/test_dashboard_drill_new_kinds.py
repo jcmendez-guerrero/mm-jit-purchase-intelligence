@@ -40,7 +40,7 @@ def test_demand_rows_add_up_to_the_demand_card_and_leave_censored_days_out(engin
 def test_demand_follows_the_window_and_refuses_a_missing_or_absurd_one(engine):
     seed_reference(engine)
     assert int(drill(engine, "demand", days=7)["sum"]) == 7 * 3 + 7 * 1 - 1          # today's SYN-002 row is censored
-    for bad in (None, 0, 731):
+    for bad in (None, 0, 1097):
         with pytest.raises(DrillError):
             drill(engine, "demand", days=bad)
 

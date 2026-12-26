@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { indicators, json, overview, signIn } from "./dashboard-mock";
+import { drillPage, indicators, json, overview, riskPage, signIn } from "./dashboard-mock";
 
 /** FR-017: a viewer sees counts and a role message on the dashboard, never an amount. Responses are simulated as the services send them to a viewer. */
 
@@ -23,8 +23,9 @@ test.describe("Dashboard for a viewer", () => {
         abc_xyz: { ok: true, data: { cells: [{ abc: "A", xyz: "X", variant_count: 4 }, { abc: "B", xyz: "Y", variant_count: 6 }] } },
         spend: { ok: false, error: "hidden_by_role" },
       })));
+    await page.route("**/api/dashboard/risk/page*", (r) => r.fulfill(json(riskPage(3))));
     await page.route("**/api/dashboard/drilldown*", (r) =>
-      r.fulfill(json({ kind: "inventory_value", truncated: false, total: 1, offset: 0, sum: null, rows: [{ sku: "SYN-100", name: "Variante sintética", figure: null }] })));
+      r.fulfill(json(drillPage("inventory_value", [{ sku: "SYN-100", name: "Variante sintética", figure: null }]))));
   });
 
   test("shows the role message instead of amounts and keeps the counts", async ({ page }) => {
@@ -41,7 +42,7 @@ test.describe("Dashboard for a viewer", () => {
     await page.goto("/");
     await page.getByLabel("Valor del stock").getByRole("button", { name: "Ver productos" }).click();
     const panel = page.getByRole("complementary", { name: "Productos que forman el valor del inventario" });
-    await expect(panel).toContainText("SYN-100 · Variante sintética");
+    await expect(panel).toContainText("Variante sintética");
     await expect(panel).not.toContainText("#100");
     expect(await panel.innerText()).not.toMatch(AMOUNT);
   });

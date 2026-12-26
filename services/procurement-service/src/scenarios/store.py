@@ -138,9 +138,10 @@ def _with_skus(conn: Connection, summary: dict[str, Any] | None, results: list[d
     return {**summary, **({"changes": changes} if "changes" in summary else {}), **({"infeasible": infeasible} if infeasible is not None else {})}
 
 
-def listing(conn: Connection, limit: int = 50) -> list[dict[str, Any]]:
+def listing(conn: Connection) -> list[dict[str, Any]]:
+    """Every scenario, newest first: they are made by hand, so there are few."""
     return [{"id": r.id, "name": r.name, "status": r.status, "created_by": r.created_by, "created_at": r.created_at.isoformat(), "result_hash": r.result_hash,
-             "delta_total": (r.summary or {}).get("delta_total")} for r in conn.execute(select(scenarios).order_by(scenarios.c.created_at.desc()).limit(min(limit, 200))).all()]
+             "delta_total": (r.summary or {}).get("delta_total")} for r in conn.execute(select(scenarios).order_by(scenarios.c.created_at.desc())).all()]
 
 
 def promote(conn: Connection, sid: str, base: ProposalInputs, actor: str, week: str, now: datetime | None = None, time_limit_s: float = 20.0) -> dict[str, Any]:

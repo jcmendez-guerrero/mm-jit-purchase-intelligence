@@ -7,6 +7,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
+from . import page_info_v1_schema
+
 
 class Code(RootModel[str]):
     root: Annotated[str, Field(min_length=1)]
@@ -31,3 +33,4 @@ class DataQualityReview(BaseModel):
     )
     count: Annotated[int, Field(ge=0)]
     items: list[ReviewItem]
+    page_info: page_info_v1_schema.PageInfo | None = None

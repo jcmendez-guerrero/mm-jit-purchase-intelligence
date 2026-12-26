@@ -8,6 +8,8 @@ from typing import Annotated
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel
 
+from . import page_info_v1_schema
+
 
 class Sku(RootModel[str]):
     root: Annotated[str, Field(max_length=60, min_length=1)]
@@ -58,3 +60,4 @@ class SyncIssuesPage(BaseModel):
     )
     total: Annotated[int, Field(ge=0)]
     items: list[Item]
+    page_info: page_info_v1_schema.PageInfo | None = None

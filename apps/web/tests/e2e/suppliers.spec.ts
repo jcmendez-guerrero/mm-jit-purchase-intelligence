@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockSuppliers } from "./ui-helpers";
 
 /** T050: edit supplier terms, reload and see them persisted with history; a stale save shows the conflict message. The backend is a small in-test store. */
 
@@ -13,7 +14,7 @@ async function backend(page: Page, roles: string[]) {
   const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
   await page.route("**/api/me", (r) => r.fulfill(json({ user_id: "buyer-1", roles, mfa_auth_time: new Date().toISOString(), csrf_token: "csrf" })));
   await page.route("**/api/dashboard/risk*", (r) => r.fulfill(json([])));
-  await page.route("**/api/suppliers", (r) => r.fulfill(json([{ id: "s1", name: "Proveedor Sintético A", terms: store.current, version: store.version }])));
+  await mockSuppliers(page, () => [{ id: "s1", name: "Proveedor Sintético A", terms: store.current, version: store.version }]);
   await page.route("**/api/suppliers/s1/terms", async (r) => {
     if (r.request().method() === "GET") return r.fulfill(json({ supplier_id: "s1", version: store.version, current: store.current, history: store.history }));
     if (staleOnce) {

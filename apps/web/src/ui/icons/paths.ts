@@ -10,6 +10,7 @@ export const ICON_PATHS = {
   costs: '<path d="M16.5 7.5A5.5 5.5 0 0010 6c-3 0-5 2.5-5 6s2 6 5 6a5.5 5.5 0 006.5-1.5M3.5 10.5h9M3.5 13.5h9"/>',
   suppliers: '<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
   imports: '<path d="M12 16V4M7.5 8.5L12 4l4.5 4.5M4 15v4h16v-4"/>',
+  "local-load": '<path d="M4 5h16v10H4zM9 19h6M12 7.5v5M9.8 10.3L12 12.5l2.2-2.2"/>',
   config: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   orders: '<path d="M6 7h12l-1 13H7z"/><path d="M9 7a3 3 0 016 0"/>',
   admin: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>',

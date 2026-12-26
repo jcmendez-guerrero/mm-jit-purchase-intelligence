@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, EffectiveValue, errorMessage, OverrideRequest, SegmentHistoryRow, StockingSetting } from "../../api/client";
+import { api, ApiError, EffectiveValue, errorMessage, SegmentHistoryRow, StockingSetting } from "../../api/client";
 import { FormField } from "../../ui/FormField";
 import { CategoryHistory } from "./CategoryHistory";
 import { canDecideOverrides, canEditPolicies } from "./policiesModel";
+import { renderScreenState } from "../../ui/ScreenState";
+import { useScreenLoad } from "../../ui/useScreenLoad";
 import { useActionNotice } from "../../ui/NoticeProvider";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { Button } from "../../ui/Button";
@@ -15,6 +17,8 @@ interface Props {
   roles: string[];
 }
 
+const loadPending = () => api.getOverrides("pending");
+
 export const SafetyStockSection: React.FC<Props> = ({ roles }) => {
   const { t } = useTranslation();
   const [variantText, setVariantText] = useState("");
@@ -25,7 +29,9 @@ export const SafetyStockSection: React.FC<Props> = ({ roles }) => {
   const [mode, setMode] = useState("standard");
   const [floor, setFloor] = useState("0");
   const [history, setHistory] = useState<SegmentHistoryRow[] | null>(null);
-  const [queue, setQueue] = useState<OverrideRequest[]>([]);
+  const pending = useScreenLoad(loadPending);
+  const queue = pending.data ?? [];
+  const loadQueue = pending.retry;
   const [field, setField] = useState("safety_stock");
   const [value, setValue] = useState("");
   const [reason, setReason] = useState("");
@@ -35,17 +41,7 @@ export const SafetyStockSection: React.FC<Props> = ({ roles }) => {
   const canEdit = canEditPolicies(roles);
   const canDecide = canDecideOverrides(roles);
 
-  const fail = useCallback((err: unknown) => setError(errorMessage(err, t("common.error"))), [t]);
-  const loadQueue = useCallback(async () => {
-    try {
-      setQueue(await api.getOverrides("pending"));
-    } catch (err) {
-      fail(err);
-    }
-  }, [fail]);
-  useEffect(() => {
-    void loadQueue();
-  }, [loadQueue]);
+  const fail = (err: unknown) => setError(errorMessage(err, t("common.error")));
 
   const lookup = async () => {
     setError(null);
@@ -125,7 +121,7 @@ export const SafetyStockSection: React.FC<Props> = ({ roles }) => {
   const dirty = canEdit && (value.trim() !== "" || reason.trim() !== "" || (stocking !== null && (mode !== stocking.stocking_mode || floor.trim() !== String(stocking.min_floor_units))));
 
   return (
-    <div>
+    <>
       <h3>{t("policies.section.safety_heading")}</h3>
       <UnsavedChangesPrompt dirty={dirty} />
       {error && <p role="alert">{error}</p>}
@@ -135,7 +131,7 @@ export const SafetyStockSection: React.FC<Props> = ({ roles }) => {
         <h3>{t("safety.queue")}</h3>
         <HelpHint concept="safety_stock" />
       </div>
-      {queue.length === 0 ? (
+      {renderScreenState(pending, { skeletonLines: 2 }) ?? (queue.length === 0 ? (
         <p>{t("safety.queue_empty")}</p>
       ) : (
         <ul>
@@ -151,10 +147,10 @@ export const SafetyStockSection: React.FC<Props> = ({ roles }) => {
               {canDecide && (
                 <>
                   {" "}
-                  <Button small onClick={() => void decide(q.id, "approve")}>
+                  <Button variant="secondary" small onClick={() => void decide(q.id, "approve")}>
                     {t("safety.approve")}
                   </Button>{" "}
-                  <Button variant="secondary" small onClick={() => void decide(q.id, "reject")}>
+                  <Button variant="quiet" small onClick={() => void decide(q.id, "reject")}>
                     {t("safety.reject")}
                   </Button>
                 </>
@@ -162,7 +158,7 @@ export const SafetyStockSection: React.FC<Props> = ({ roles }) => {
             </li>
           ))}
         </ul>
-      )}
+      ))}
 
       <div className="mmi-cluster">
         <FormField id="safety-variant" label={t("policies.variant")} value={variantText} onChange={(v) => { setVariantText(v); fe.clear("safety-variant"); }} error={fe.errors["safety-variant"]} />
@@ -219,7 +215,7 @@ export const SafetyStockSection: React.FC<Props> = ({ roles }) => {
             <FormField id="stock-floor" label={t("safety.floor")} value={floor} onChange={(v) => { setFloor(v); fe.clear("stock-floor"); }} error={fe.errors["stock-floor"]} inputMode="numeric" disabled={!canEdit} />
             <p className="mmi-muted">{t("safety.stocking_help")}</p>
             {canEdit && (
-              <Button onClick={() => void saveStocking()}>
+              <Button variant="secondary" onClick={() => void saveStocking()}>
                 {t("safety.stocking_save")}
               </Button>
             )}
@@ -229,6 +225,6 @@ export const SafetyStockSection: React.FC<Props> = ({ roles }) => {
           <CategoryHistory history={history} />
         </>
       )}
-    </div>
+    </>
   );
 };

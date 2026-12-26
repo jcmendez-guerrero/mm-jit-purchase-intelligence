@@ -1,38 +1,25 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, errorMessage, RoleMirrorStatus, RolesListing } from "../../api/client";
+import { api, errorMessage } from "../../api/client";
 import { ASSIGNABLE_ROLES, mirrorState, needsSecondApprover, oldestPendingMinutes, toggleRole } from "./rolesModel";
-import { ScreenState } from "../../ui/ScreenState";
+import { renderScreenState } from "../../ui/ScreenState";
+import { useScreenLoad } from "../../ui/useScreenLoad";
 import { useActionNotice } from "../../ui/NoticeProvider";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Card } from "../../ui/Card";
 import { Button } from "../../ui/Button";
 import { DataTable } from "../../ui/DataTable";
 
+const loadRoles = () => Promise.all([api.getRoles(), api.getRoleMirror()]);
+
 export const RolesScreen: React.FC = () => {
   const { t } = useTranslation();
-  const [listing, setListing] = useState<RolesListing | null>(null);
-  const [mirror, setMirror] = useState<RoleMirrorStatus | null>(null);
+  const screen = useScreenLoad(loadRoles);
+  const [listing, mirror] = screen.data ?? [null, null];
+  const load = screen.retry;
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useActionNotice();
-  const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState<{ userId: string; roles: string[]; active: boolean; revision: number } | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const [l, m] = await Promise.all([api.getRoles(), api.getRoleMirror()]);
-      setListing(l);
-      setMirror(m);
-    } catch (err) {
-      setError(errorMessage(err, t("common.error")));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const save = async (userId: string, roles: string[], active: boolean, revision: number) => {
     setError(null);
@@ -79,7 +66,7 @@ export const RolesScreen: React.FC = () => {
         </h2>
         <p className="mmi-muted mmi-text-sm mmi-mt-0">{t("admin.roles.subtitle")}</p>
 
-        {loading && <ScreenState state="loading" skeletonLines={3} />}
+        {renderScreenState(screen, { skeletonLines: 3 })}
         {error && (
           <p className="mmi-error" role="alert">
             {error}
@@ -95,7 +82,7 @@ export const RolesScreen: React.FC = () => {
             {listing.users.length === 0 ? (
               <p>{t("admin.roles.empty")}</p>
             ) : (
-              <DataTable
+              <DataTable id="admin-usuarios"
                 ariaLabel={t("a11y.roles_table")}
                 rows={listing.users}
                 rowKey={(u) => u.user_id}

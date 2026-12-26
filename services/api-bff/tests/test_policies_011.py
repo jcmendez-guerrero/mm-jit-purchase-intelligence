@@ -77,6 +77,19 @@ def test_the_preview_and_the_console_never_show_a_variant_id(role_store):
     assert res2.json()["purchasing"]["data"]["policies"] == [{"scope": "product", "key": "SYN-0005", "revision": 1}]
 
 
+def test_the_console_answers_one_section_and_asks_only_its_service(role_store):
+    """T035 (023): each settings tab loads its own section."""
+    answers = {"purchasing": {"policies": []}, "demand": {"exclusions": [], "rules": []}, "forecast": {"parameters": []}}
+    for wanted in answers:
+        mocks = {name: fwd(value) for name, value in answers.items()}
+        res = call("GET", f"/api/policy-console?section={wanted}", headers_for("v", ["viewer"]), mocks["purchasing"], inv=mocks["demand"], fc=mocks["forecast"])
+        assert res.json() == {wanted: {"ok": True, "data": answers[wanted]}}
+        assert [name for name, m in mocks.items() if m.forward.called] == [wanted]
+    whole = call("GET", "/api/policy-console", headers_for("v", ["viewer"]), fwd({"policies": []}), inv=fwd({}), fc=fwd({}))
+    assert list(whole.json()) == ["purchasing", "demand", "forecast"]
+    assert call("GET", "/api/policy-console?section=other", headers_for("v", ["viewer"]), fwd({})).status_code == 422
+
+
 def test_the_audit_view_is_admin_only(role_store):
     for roles in (["viewer"], BUYER, ["viewer", "approver"]):
         res = call("GET", "/api/policy-audit", headers_for("u", roles), fwd({"items": []}), fwd({"items": []}))
@@ -177,10 +190,10 @@ def test_the_audit_filters_go_down_to_the_services_so_old_rows_are_not_cut_by_th
     """T073/T075: scope, outcome and the date range are applied where the rows live, in Madrid-day bounds (November is UTC+1)."""
     proc, inv, fc = fwd({"items": []}), fwd({"items": []}), fwd({"items": []})
     call("GET", "/api/policy-audit?scope=budget&outcome=accepted&from=2026-11-10&to=2026-11-10", headers_for("admin-1", ADMIN), proc, inv, fc)
-    params = proc.forward.call_args.kwargs["params"]
+    params = proc.forward.call_args_list[0].kwargs["params"]                    # the second read only counts the history without the filters
     assert params["prefix"] == "budget_cap." and params["outcome"] == "accepted"
     assert params["since"] == "2026-11-09T23:00:00+00:00" and params["until"] == "2026-11-10T23:00:00+00:00"
-    assert inv.forward.call_args.kwargs["params"] == params and fc.forward.call_args.kwargs["params"] == params
+    assert inv.forward.call_args_list[0].kwargs["params"] == params and fc.forward.call_args_list[0].kwargs["params"] == params
 
 
 def test_the_audit_date_filter_uses_the_madrid_day(role_store):
@@ -191,7 +204,7 @@ def test_the_audit_date_filter_uses_the_madrid_day(role_store):
 
 
 def test_the_audit_view_says_when_a_source_returned_its_whole_row_limit(role_store):
-    """T073: a source that filled its cap may hold older matching rows: the view says so instead of looking complete."""
-    full = fwd({"items": [{"at": "2026-11-09T10:00:00+00:00", "actor": "a", "action": "policy.saved", "outcome": "accepted"}] * 500})
+    """T073: a source that holds more rows than its cap: the view says so instead of looking complete."""
+    full = fwd({"items": [{"at": "2026-11-09T10:00:00+00:00", "actor": "a", "action": "policy.saved", "outcome": "accepted"}] * 5000, "total": 5001})
     res = call("GET", "/api/policy-audit", headers_for("admin-1", ADMIN), full, fwd({"items": []}), fwd({"items": []})).json()
     assert res["truncated"] == ["procurement"]

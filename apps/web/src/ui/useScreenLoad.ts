@@ -8,6 +8,8 @@ export interface ScreenLoad<T> {
   state: ScreenLoadState;
   data: T | null;
   error: unknown;
+  /** A request is on its way; after a success the previous content stays meanwhile. */
+  updating: boolean;
   retry: () => Promise<void>;
 }
 
@@ -20,10 +22,12 @@ export const isRoleRefusal = (err: unknown): boolean => err instanceof ApiError 
  */
 export function useScreenLoad<T>(load: () => Promise<T>): ScreenLoad<T> {
   const [result, setResult] = useState<{ state: ScreenLoadState; data: T | null; error: unknown }>({ state: "loading", data: null, error: null });
+  const [updating, setUpdating] = useState(true);
   const seq = useRef(0);
 
   const retry = useCallback(async () => {
     const id = ++seq.current;
+    setUpdating(true);
     setResult((r) => (r.state === "loaded" ? r : { ...r, state: "loading", error: null }));
     try {
       const data = await load();
@@ -31,6 +35,7 @@ export function useScreenLoad<T>(load: () => Promise<T>): ScreenLoad<T> {
     } catch (error) {
       if (id === seq.current) setResult((r) => ({ state: isRoleRefusal(error) ? "refused" : "error", data: r.data, error }));
     }
+    if (id === seq.current) setUpdating(false);
   }, [load]);
 
   useEffect(() => {
@@ -40,5 +45,5 @@ export function useScreenLoad<T>(load: () => Promise<T>): ScreenLoad<T> {
     };
   }, [retry]);
 
-  return { ...result, retry };
+  return { ...result, updating, retry };
 }

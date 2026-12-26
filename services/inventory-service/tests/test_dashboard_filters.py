@@ -1,6 +1,6 @@
 """T009: FilterSet validation (ranges, spans, unknown ids, hostile strings)."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from dashboard.filters import FilterError, FilterSet
@@ -21,6 +21,13 @@ def test_a_future_end_date_is_clipped_and_reported():
 def test_inverted_too_short_or_too_long_ranges_are_refused(start, end):
     with pytest.raises(FilterError):
         FilterSet.parse(TODAY, date_from=start, date_to=end)
+
+
+def test_three_years_of_days_are_accepted_and_one_more_is_refused():
+    f = FilterSet.parse(TODAY, date_from=TODAY - timedelta(days=1095))
+    assert (f.date_to - f.date_from).days + 1 == 1096
+    with pytest.raises(FilterError):
+        FilterSet.parse(TODAY, date_from=TODAY - timedelta(days=1096))
 
 
 @pytest.mark.parametrize("kw", [{"warehouse_id": -1}, {"category": "Z"}, {"family": ""}, {"family": "x" * 121}, {"supplier_id": "a b"}, {"supplier_id": "x'; DROP TABLE variants;--"},

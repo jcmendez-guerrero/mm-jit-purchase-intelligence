@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { json, overview, signIn } from "./dashboard-mock";
+import { mockProposal } from "./ui-helpers";
 
 /** T180 (FR-032): a proposal offers a CSV and an Excel download. */
 
@@ -8,7 +9,7 @@ test("a proposal offers a CSV and an Excel download", async ({ page }) => {
   const summary = { id: "prop-12345678", week: "2026-W45", status: "approved", version: 3, created_by: "buyer-1", updated_at: "2026-11-04T10:00:00Z" };
   await page.route("**/api/dashboard/overview*", (r) => r.fulfill(json(overview())));
   await page.route("**/api/proposals", (r) => r.fulfill(json([summary])));
-  await page.route("**/api/proposals/prop-12345678", (r) => r.fulfill(json({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [] })));
+  await mockProposal(page, () => ({ ...summary, last_edited_by: null, terms_version_ids: null, approval: null, supplier_groups: [], lines: [] }));
   await page.goto("/");
   await page.getByRole("navigation").getByRole("link", { name: "Propuestas de compra", exact: true }).click();
   // A link with the download attribute is handled by the browser's download manager, which Playwright can neither stub nor observe as a request;

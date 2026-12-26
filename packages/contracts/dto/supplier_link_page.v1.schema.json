@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/supplier_link_page.v1",
+  "title": "SupplierLinkPage",
+  "description": "GET /suppliers/{id}/links/page: the products of one supplier, one page at a time (feature 023).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["page_info", "items"],
+  "properties": {
+    "page_info": {
+      "$ref": "page_info.v1.schema.json"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "sku",
+          "name",
+          "cost",
+          "currency",
+          "cost_source",
+          "verified_at",
+          "erp_link"
+        ],
+        "properties": {
+          "sku": {
+            "type": ["string", "null"]
+          },
+          "name": {
+            "type": ["string", "null"]
+          },
+          "cost": {
+            "type": ["string", "null"],
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "cost_source": {
+            "type": "string"
+          },
+          "verified_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "erp_link": {
+            "enum": ["no_link", "link_without_cost", "link_with_cost"]
+          }
+        }
+      }
+    }
+  }
+}

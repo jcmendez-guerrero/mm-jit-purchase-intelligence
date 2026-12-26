@@ -21,20 +21,47 @@
         "additionalProperties": false,
         "required": ["at", "actor", "action", "entity", "entity_id", "outcome"],
         "properties": {
-          "at": { "type": "string", "format": "date-time" },
-          "actor": { "type": "string" },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "type": "string"
+          },
           "action": {
             "type": "string",
             "description": "For example policy.saved, budget_cap.saved, stocking.saved, censoring_rule.saved, parameter.saved, access.refused"
           },
-          "entity": { "type": "string" },
+          "entity": {
+            "type": "string"
+          },
           "entity_id": {
             "type": "string",
             "description": "A SKU, a rule name or a policy scope key; never an ERP id"
           },
-          "before": { "oneOf": [{ "type": "object" }, { "type": "null" }] },
-          "after": { "oneOf": [{ "type": "object" }, { "type": "null" }] },
-          "outcome": { "enum": ["accepted", "refused"] },
+          "before": {
+            "oneOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "after": {
+            "oneOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "enum": ["accepted", "refused"]
+          },
           "reason_code": {
             "type": "string",
             "description": "Stable refusal code when the outcome is refused"
@@ -42,18 +69,39 @@
         }
       }
     },
-    "total": { "type": "integer", "minimum": 0 },
-    "page": { "type": "integer", "minimum": 1 },
-    "page_size": { "type": "integer", "minimum": 1 },
+    "total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "page": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "page_size": {
+      "type": "integer",
+      "minimum": 1
+    },
     "unavailable": {
       "type": "array",
-      "items": { "enum": ["procurement", "inventory", "forecast"] },
+      "items": {
+        "enum": ["procurement", "inventory", "forecast"]
+      },
       "description": "Sources that could not be read; the page is incomplete for them"
     },
     "truncated": {
       "type": "array",
-      "items": { "enum": ["procurement", "inventory", "forecast"] },
+      "items": {
+        "enum": ["procurement", "inventory", "forecast"]
+      },
       "description": "Sources that returned their full row limit: older matching rows may exist, so the dates should be narrowed"
+    },
+    "page_info": {
+      "$ref": "page_info.v1.schema.json"
+    },
+    "reachable": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The last page that can be opened"
     }
   }
 }

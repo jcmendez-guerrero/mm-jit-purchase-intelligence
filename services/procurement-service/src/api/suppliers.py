@@ -7,34 +7,40 @@ from __future__ import annotations
 
 import io
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from costs.recargo import load_table
 from costs.rules import load_rules
-from db.tables import supplier_review_items
+from costs.store import SOURCES as COST_SOURCES
+from db.tables import supplier_review_items, suppliers
 from fastapi import APIRouter, Depends, FastAPI, File, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
+from mmi_common.paging import PageQuery, page_query, paginate
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.engine import Connection, Engine, Row
 from suppliers.bulk import BulkError, apply_batch, parse_assignment_file, preview_batch
-from suppliers.links import LinkError, LinkInput, list_links, put_link, remove_link
+from suppliers.links import LinkError, LinkInput, keyed_links, list_links, put_link, remove_link
 from suppliers.merge import MergeError, merge_suppliers, resolve_review_item
 from suppliers.service import (
+    REVIEW_KINDS,
     SupplierConflict,
     SupplierError,
     SupplierInput,
     create_supplier,
     deactivate_supplier,
     get_supplier,
+    list_suppliers,
     reactivate_supplier,
     update_supplier,
 )
+from terms.service import in_force, row_to_terms, versions_of
 
 from api.costs import get_engine
 from api.refusals import AuditedRoute
-from api.terms import parse_if_match
+from api.terms import parse_if_match, terms_json
 
 MAX_UPLOAD = 5 * 1024 * 1024
 STATUS = {
@@ -110,6 +116,17 @@ def supplier_json(r: Row[Any]) -> dict[str, Any]:
             "created_at": iso(r.created_at), "updated_at": iso(r.updated_at)}
 
 
+def suppliers_with_terms(conn: Connection, rows: list[Row[Any]]) -> list[dict[str, Any]]:
+    """The items of ``GET /suppliers``: ``version`` is the latest saved terms version, ``terms`` the ones in force. One query for all suppliers."""
+    versions, now = versions_of(conn, [s.id for s in rows]), datetime.now(UTC)
+    out = []
+    for s in rows:
+        current = in_force(versions[s.id], now)
+        out.append({**supplier_json(s), "supplier_version": int(s.version), "terms": None if current is None else terms_json(row_to_terms(current)),
+                    "version": max((int(v.version) for v in versions[s.id]), default=0)})
+    return out
+
+
 def _error(exc: Exception) -> JSONResponse:
     code = getattr(exc, "code", "request_invalid")
     body: dict[str, Any] = {"detail": code}
@@ -148,7 +165,31 @@ def build_router(app: FastAPI) -> APIRouter:
 
         return refresh
 
-    # ---- review items first: a literal path must win over /suppliers/{supplier_id}
+    # ---- literal paths first: they must win over /suppliers/{supplier_id}
+    @router.get("/suppliers/page")
+    def suppliers_page(status: str | None = Query(default=None, pattern="^(active|deactivated)$"),
+                       classification: str | None = Query(default=None, pattern="^(purchasing|non_purchasing|unclassified)$"),
+                       query: PageQuery = Depends(page_query), conn: Connection = Depends(conn_dep), _p: Any = Depends(read)) -> dict[str, Any]:
+        rows, info = paginate(list_suppliers(conn), query, key=lambda s: s.id, search=lambda s: (s.name,),
+                              sorts={"name": lambda s: s.name, "status": lambda s: s.status, "classification": lambda s: s.classification},
+                              keep=lambda s: (status is None or s.status == status) and (classification is None or s.classification == classification))
+        return {"page_info": info, "items": suppliers_with_terms(conn, rows)}
+
+    @router.get("/suppliers/review-items/page")
+    def review_page(kind: str | None = Query(default=None, pattern=f"^({'|'.join(REVIEW_KINDS)})$"), status: str = Query(default="open", pattern="^(open|resolved|ignored|all)$"),
+                    query: PageQuery = Depends(page_query), conn: Connection = Depends(conn_dep), _p: Any = Depends(read)) -> dict[str, Any]:
+        """Every item, not the first 500. ``status`` chooses the list, as in ``/suppliers/review-items``, so ``total_all`` counts the items with that status."""
+        x = supplier_review_items.c
+        q = (select(supplier_review_items, suppliers.c.name.label("supplier_name")).outerjoin(suppliers, suppliers.c.id == x.supplier_id)
+             .order_by(x.created_at.desc(), x.id))
+        rows, info = paginate(conn.execute(q if status == "all" else q.where(x.status == status)).all(), query, key=lambda r: r.id, search=lambda r: (r.detail, r.supplier_name),
+                              sorts={"kind": lambda r: r.kind, "created": lambda r: r.created_at}, keep=lambda r: kind is None or r.kind == kind)
+        return {"page_info": info, "items": [{**review_json(r), "supplier_name": r.supplier_name} for r in rows]}
+
+    def review_json(r: Any) -> dict[str, Any]:
+        return {"id": r.id, "kind": r.kind, "supplier_id": r.supplier_id, "detail": r.detail, "status": r.status,
+                "created_at": (r.created_at if r.created_at.tzinfo else r.created_at.replace(tzinfo=UTC)).isoformat()}
+
     @router.get("/suppliers/review-items")
     def review_items(status: str = Query(default="open"), conn: Connection = Depends(conn_dep), _p: Any = Depends(read)) -> list[dict[str, Any]]:
         q = select(supplier_review_items).order_by(supplier_review_items.c.created_at.desc())
@@ -220,6 +261,20 @@ def build_router(app: FastAPI) -> APIRouter:
         except SupplierError as exc:
             return _error(exc)
         return list_links(conn, supplier_id)
+
+    @router.get("/suppliers/{supplier_id}/links/page")
+    def links_page(supplier_id: str, source: str | None = Query(default=None, pattern=f"^({'|'.join(COST_SOURCES)})$"), query: PageQuery = Depends(page_query),
+                   conn: Connection = Depends(conn_dep), _p: Any = Depends(read)) -> Any:
+        try:
+            get_supplier(conn, supplier_id)
+        except SupplierError as exc:
+            return _error(exc)
+        rows, info = paginate(
+            keyed_links(conn, supplier_id), query, key=lambda r: r[0], sku=lambda r: r[1]["sku"], search=lambda r: (r[1]["sku"], r[1]["name"]),
+            sorts={"sku": lambda r: r[1]["sku"] or None, "name": lambda r: r[1]["name"] or None, "cost": lambda r: None if r[1]["cost"] is None else Decimal(r[1]["cost"]),
+                   "verified": lambda r: None if r[1]["verified_at"] is None else datetime.fromisoformat(r[1]["verified_at"])},
+            keep=lambda r: source is None or r[1]["cost_source"] == source)
+        return {"page_info": info, "items": [r for _key, r in rows]}
 
     @router.put("/suppliers/{supplier_id}/links/{sku:path}")
     def put(supplier_id: str, sku: str, body: LinkBody, conn: Connection = Depends(conn_dep), principal: Any = Depends(writer)) -> Any:

@@ -13,7 +13,7 @@ from dashboard.kpis import CATEGORIES, Filters
 
 DEFAULT_DAYS = 60
 MIN_SPAN_DAYS = 7
-MAX_SPAN_DAYS = 730
+MAX_SPAN_DAYS = 1096                      # three years, one of them a leap year (feature 023)
 _SUPPLIER = re.compile(r"^[A-Za-z0-9_-]{1,36}$")
 
 

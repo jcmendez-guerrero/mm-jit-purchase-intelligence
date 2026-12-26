@@ -44,7 +44,7 @@ from policies.service import (
 )
 from policies.stocking import get_stocking, save_stocking
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.engine import Connection
 
 from api.costs import get_engine
@@ -155,19 +155,21 @@ def build_router(app: FastAPI) -> APIRouter:
         return {"sku": sku.strip(), "as_of": today().isoformat(), "rules": effective_view(conn, vid, segs, today())}
 
     @router.get("/policy-audit")
-    def policy_audit(limit: int = Query(default=100, ge=1, le=500), prefix: str = Query(default="", max_length=80, pattern="^[a-z_.,]*$"),
+    def policy_audit(limit: int = Query(default=100, ge=1, le=5000), prefix: str = Query(default="", max_length=80, pattern="^[a-z_.,]*$"),
                      outcome: str | None = Query(default=None, pattern="^(accepted|refused)$"), since: datetime | None = None, until: datetime | None = None,
                      conn: Connection = Depends(conn_dep), _p: Any = Depends(require("admin"))) -> dict[str, Any]:
-        """Filters (action prefix, outcome, time range) run in the query, before the row limit, so an old match is never cut by newer rows (FR-013)."""
+        """Filters (action prefix, outcome, time range) run in the query, before the row limit, so an old match is never cut by newer rows (FR-013).
+        ``total`` counts the rows that match, before the limit."""
         own = ("policy.", "budget_cap.", "stocking.", "policy_override.")
         wanted = tuple(p for p in own if not prefix or p in prefix.split(","))
-        q = select(audit_events).where(or_(*(audit_events.c.action.like(f"{p}%") for p in wanted)))
+        q = select(audit_events).where(or_(false(), *(audit_events.c.action.like(f"{p}%") for p in wanted)))
         if outcome:
             q = q.where(audit_events.c.action.like("%.refused") if outcome == "refused" else audit_events.c.action.not_like("%.refused"))
         if since:
             q = q.where(audit_events.c.ts >= since)
         if until:
             q = q.where(audit_events.c.ts < until)
+        total = int(conn.execute(select(func.count()).select_from(q.subquery())).scalar() or 0)
         rows = conn.execute(q.order_by(audit_events.c.id.desc()).limit(limit)).all()
         from db.tables import policy_override_requests, product_refs
 
@@ -205,7 +207,7 @@ def build_router(app: FastAPI) -> APIRouter:
             product = product_key(r.after) is not None
             items.append({"at": r.ts.isoformat(), "actor": r.actor, "action": r.action, "entity": r.entity, "entity_id": entity_id, "before": shown(r.before, product),
                           "after": shown(r.after, product), "outcome": "refused" if r.action.endswith(".refused") else "accepted"})
-        return {"items": items}
+        return {"items": items, "total": total}
 
     @router.get("/policies/{scope}/{key}")
     def get_policy(scope: str, key: str, conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:

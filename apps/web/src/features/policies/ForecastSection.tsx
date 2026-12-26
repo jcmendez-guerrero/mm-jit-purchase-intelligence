@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { formatPlain } from "../../i18n/formatters";
 import { api, ApiError, errorMessage, ForecastParameter } from "../../api/client";
 import { FormField } from "../../ui/FormField";
 import { canEditPolicies } from "./policiesModel";
@@ -58,7 +59,7 @@ export const ForecastSection: React.FC<Props> = ({ roles, parameters, onChanged 
   const dirty = canEdit && parameters.some((p) => values[p.key] !== undefined && values[p.key]!.trim().replace(",", ".") !== p.value.replace(",", "."));
 
   return (
-    <div>
+    <>
       <UnsavedChangesPrompt dirty={dirty} />
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
@@ -66,10 +67,10 @@ export const ForecastSection: React.FC<Props> = ({ roles, parameters, onChanged 
       {parameters.map((p) => (
         <div className="mmi-cluster" key={p.key}>
           <FormField id={`par-${p.key}`} label={t(`forecast.param.${p.key}`, { defaultValue: p.key })} value={values[p.key] ?? p.value.replace(".", ",")} disabled={!canEdit}
-                 inputMode="decimal" hint={t("forecast.range", { min: p.min, max: p.max, default: p.default })} error={fe.errors[`par-${p.key}`]} onChange={(v) => { setValues({ ...values, [p.key]: v }); fe.clear(`par-${p.key}`); }} />
+                 inputMode="decimal" hint={t("forecast.range", { min: formatPlain(p.min), max: formatPlain(p.max), default: formatPlain(p.default) })} error={fe.errors[`par-${p.key}`]} onChange={(v) => { setValues({ ...values, [p.key]: v }); fe.clear(`par-${p.key}`); }} />
           <span className="mmi-muted">{t("forecast.revision", { revision: p.revision })}</span>
           {canEdit && (
-            <Button aria-label={`${t("forecast.save")}: ${t(`forecast.param.${p.key}`, { defaultValue: p.key })}`} onClick={() => void save(p)}>
+            <Button variant="secondary" aria-label={`${t("forecast.save")}: ${t(`forecast.param.${p.key}`, { defaultValue: p.key })}`} onClick={() => void save(p)}>
               {t("forecast.save")}
             </Button>
           )}
@@ -80,6 +81,6 @@ export const ForecastSection: React.FC<Props> = ({ roles, parameters, onChanged 
           {t("forecast.rerun")}
         </Button>
       )}
-    </div>
+    </>
   );
 };

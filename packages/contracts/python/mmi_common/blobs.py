@@ -26,7 +26,10 @@ class FileBlobs:
         self.root = Path(root).resolve()
 
     def put(self, name: str, data: bytes) -> str:
-        path = (self.root / name).resolve()
+        full = os.path.normpath(os.path.join(self.root, name))
+        if not full.startswith(f"{self.root}{os.sep}"):
+            raise ValueError("blob name escapes the store")
+        path = Path(full).resolve()                             # again, for a link inside the store that leads out of it
         if self.root not in path.parents:
             raise ValueError("blob name escapes the store")
         path.parent.mkdir(parents=True, exist_ok=True)

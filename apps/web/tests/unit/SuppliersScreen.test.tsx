@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, OverrideView, SupplierSummary, SupplierTermsView, TermsDoc } from "../../src/api/client";
 import { SuppliersScreen } from "../../src/features/suppliers/SuppliersScreen";
 import "../../src/i18n";
+import { listOf, mockPages, renderAt } from "./paged";
 
 const terms: TermsDoc = {
   min_order_value: "150.0000", min_qty_for_delivery: null, free_delivery_threshold: null, delivery_charge: "9.5000", order_days: [1], delivery_schedule: null,
@@ -34,8 +36,7 @@ beforeEach(() => {
   vi.spyOn(api, "getSuppliers").mockResolvedValue(suppliers);
   vi.spyOn(api, "getSupplierTerms").mockResolvedValue(view());
   vi.spyOn(api, "getOverrideTerms").mockResolvedValue(override);
-  vi.spyOn(api, "getSupplierLinks").mockResolvedValue([]);
-  vi.spyOn(api, "getSupplierReviewItems").mockResolvedValue([]);
+  mockPages({ "/suppliers/page": listOf(suppliers) });
 });
 afterEach(() => {
   cleanup();
@@ -43,14 +44,14 @@ afterEach(() => {
 });
 
 const open = async (roles = ["viewer", "buyer"]) => {
-  render(<SuppliersScreen userRoles={roles} />);
+  renderAt(<SuppliersScreen userRoles={roles} />);
   fireEvent.click(await screen.findByRole("button", { name: "Proveedor Sintético A" }));
   await screen.findByText("Condiciones de Proveedor Sintético A");
 };
 
 describe("SuppliersScreen (Spanish)", () => {
   it("lists suppliers with lead time, minimum order in euros, version and badges", async () => {
-    render(<SuppliersScreen userRoles={["viewer"]} />);
+    renderAt(<SuppliersScreen userRoles={["viewer"]} />);
     expect(await screen.findByText("Proveedor Sintético A")).toBeTruthy();
     expect(screen.getByText("Preferido")).toBeTruthy();
     expect(screen.getByText("Sin condiciones")).toBeTruthy();
@@ -82,9 +83,9 @@ describe("SuppliersScreen (Spanish)", () => {
     await open();
     expect((screen.getByLabelText("Plazo de entrega (días)") as HTMLInputElement).value).toBe("3");
     expect((screen.getByLabelText("Pedido mínimo (€)") as HTMLInputElement).value).toBe("150");
-    expect(screen.getByText("nuevo transportista")).toBeTruthy();
-    expect(screen.getByText("ERP")).toBeTruthy();
-    expect(screen.getByText("Manual")).toBeTruthy();
+    const history = within(screen.getByText("nuevo transportista").closest("table")!);
+    expect(history.getByText("ERP")).toBeTruthy();
+    expect(history.getByText("Manual")).toBeTruthy();
   });
 
   it("saves a new version with the version it was based on, accepting a decimal comma", async () => {
@@ -146,7 +147,7 @@ describe("SuppliersScreen (Spanish)", () => {
   it("keeps the fields locked until the saved terms load, then keeps what is typed (MMI-12)", async () => {
     let release: (v: SupplierTermsView) => void = () => {};
     vi.spyOn(api, "getSupplierTerms").mockReturnValue(new Promise<SupplierTermsView>((resolve) => (release = resolve)));
-    render(<SuppliersScreen userRoles={["viewer", "buyer"]} />);
+    renderAt(<SuppliersScreen userRoles={["viewer", "buyer"]} />);
     fireEvent.click(await screen.findByRole("button", { name: "Proveedor Sintético A" }));
     const lead = (await screen.findByLabelText("Plazo de entrega (días)")) as HTMLInputElement;
     expect(lead.disabled).toBe(true);
@@ -215,4 +216,19 @@ describe("SuppliersScreen (Spanish)", () => {
     await waitFor(() => expect(document.body.textContent).toContain("corresponde a más de un producto"));
     expect(document.body.textContent).not.toContain("sku_unknown");
   });
+});
+
+it("opens the supplier of the address (T109)", async () => {
+  renderAt(<SuppliersScreen userRoles={["viewer"]} />, "/proveedores?proveedor=s1");
+  expect(await screen.findByText("Condiciones de Proveedor Sintético A")).toBeTruthy();
+});
+
+it("closes the supplier when the address stops naming it (T129)", async () => {
+  const router = createMemoryRouter([{ path: "/proveedores", element: <SuppliersScreen userRoles={["viewer", "buyer"]} /> }], { initialEntries: ["/proveedores"] });
+  render(<RouterProvider router={router} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Proveedor Sintético A" }));
+  await screen.findByText("Condiciones de Proveedor Sintético A");
+  expect(router.state.location.search).toBe("?proveedor=s1");
+  await act(() => router.navigate("/proveedores"));
+  expect(screen.queryByText("Condiciones de Proveedor Sintético A")).toBeNull();
 });

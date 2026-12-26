@@ -156,7 +156,7 @@ def cancel_write(conn: Connection, request_id: str, actor: str, now: datetime | 
 
 def list_visible(conn: Connection) -> list[Row[Any]]:
     """Requests stay visible until they succeed or are cancelled, failures included."""
-    return list(conn.execute(select(cost_write_requests).where(cost_write_requests.c.status.in_(OPEN_STATES)).order_by(cost_write_requests.c.created_at)).all())
+    return list(conn.execute(select(cost_write_requests).where(cost_write_requests.c.status.in_(OPEN_STATES)).order_by(cost_write_requests.c.created_at, cost_write_requests.c.id)).all())
 
 
 def writer_view(conn: Connection, request_id: str) -> dict[str, Any] | None:

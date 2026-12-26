@@ -1,9 +1,11 @@
-import React, { useId } from "react";
+import React from "react";
 import { useTranslation } from "react-i18next";
 import type { Indicator } from "../../api/client";
 import { formatCurrencyEUR, formatDate, formatDateTime, formatNumber } from "../../i18n/formatters";
 import { Button } from "../../ui/Button";
+import { FigureCard } from "../../ui/FigureCard";
 import { HelpHint } from "../../ui/HelpHint";
+import type { IconName } from "../../ui/icons/paths";
 
 interface Props {
   indicator: Indicator;
@@ -16,12 +18,12 @@ interface Props {
 }
 
 const DECIMALS: Record<Indicator["unit"], number> = { EUR: 2, days: 1, units: 0, count: 0, percent: 1 };
+const ICONS: Record<Indicator["key"], IconName> = { stock_value: "costs", coverage_days: "sort", demand: "dashboard", forecast: "imports", stockout_risk: "warning", expiry_exposure: "error", capital_tied_up: "costs", purchasing_budget: "proposals", wape: "quality", bias: "scenarios" };
 const day = (d: string) => formatDate(`${d}T12:00:00`);          // noon, so the local date never shifts
 
 /** One indicator: the figure in es-ES, what it rests on, where and when it came from, and what it leaves out. Every state is told in words. */
 export const IndicatorCard: React.FC<Props> = ({ indicator: i, period, onDrill, onRetry }) => {
   const { t } = useTranslation();
-  const titleId = useId();
   const show = (value: string): string => (i.unit === "EUR" ? formatCurrencyEUR(value) : t(`dashboard.ind.${i.unit}`, { n: formatNumber(value, DECIMALS[i.unit]) }));
   const hasFigure = i.value !== null && (i.state === "ok" || i.state === "stale");
   const hidden = i.state === "hidden_by_role";
@@ -30,17 +32,26 @@ export const IndicatorCard: React.FC<Props> = ({ indicator: i, period, onDrill, 
   const unsupported = (i.filters_unsupported ?? []).map((f) => t(f === "date" ? "dashboard.filter.days" : `dashboard.filter.${f}`)).join(", ");
 
   return (
-    <article className="mmi-figure" aria-labelledby={titleId}>
-      {/* Slots in a fixed order (contracts/ui-states.md) so the cards of a row line up: label, value or state, notes, parts, definition, actions. */}
-      <div className="mmi-figure__head">
-        <h3 id={titleId} className="mmi-figure__label">
-          {t(`dashboard.ind.title.${i.key}`)}
-        </h3>
-        {i.key === "coverage_days" && <HelpHint concept="coverage" />}
-      </div>
-      {hasFigure && <p className="mmi-figure__value">{show(i.value as string)}</p>}
-      {hidden && <p className="mmi-figure__value">{t("dashboard.kpi.hidden_by_role")}</p>}
-      {i.state === "no_data" && <p className="mmi-figure__value">{t("dashboard.ind.state.no_data")}</p>}
+    <FigureCard
+      label={t(`dashboard.ind.title.${i.key}`)}
+      icon={ICONS[i.key]}
+      help={i.key === "coverage_days" && <HelpHint concept="coverage" />}
+      value={hasFigure ? show(i.value as string) : hidden ? t("dashboard.kpi.hidden_by_role") : i.state === "no_data" ? t("dashboard.ind.state.no_data") : undefined}
+      actions={(retry || drill) && (
+        <>
+          {retry && (
+            <Button variant="secondary" small onClick={onRetry}>
+              {t("ui.error.retry")}
+            </Button>
+          )}
+          {drill && (                                                        // a role without cost access still lists the products, only the amounts are removed
+            <Button variant="secondary" small onClick={onDrill}>
+              {t("dashboard.drill.view")}
+            </Button>
+          )}
+        </>
+      )}
+    >
       {i.state === "error" && <p role="alert">{t("dashboard.ind.state.error")}</p>}
       {i.state === "stale" && <p className="mmi-figure__note">{t("dashboard.ind.state.stale")}</p>}
       {!hidden && (
@@ -68,20 +79,6 @@ export const IndicatorCard: React.FC<Props> = ({ indicator: i, period, onDrill, 
         <summary>{t("dashboard.ind.definition")}</summary>
         <p>{t(i.definition_key)}</p>
       </details>
-      {(retry || drill) && (
-        <div className="mmi-figure__actions">
-          {retry && (
-            <Button variant="secondary" small onClick={onRetry}>
-              {t("ui.error.retry")}
-            </Button>
-          )}
-          {drill && (                                                        // a role without cost access still lists the products, only the amounts are removed
-            <Button variant="secondary" small onClick={onDrill}>
-              {t("dashboard.drill.view")}
-            </Button>
-          )}
-        </div>
-      )}
-    </article>
+    </FigureCard>
   );
 };

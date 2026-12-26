@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/cost_write_page.v1",
+  "title": "CostWritePage",
+  "description": "GET /cost-writes/page: supplier cost updates for the ERP, one page at a time. The item is the one of GET /cost-writes plus SKU, supplier name and creation time (feature 023).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["page_info", "items"],
+  "properties": {
+    "page_info": {
+      "$ref": "page_info.v1.schema.json"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "sku",
+          "supplier_id",
+          "supplier_name",
+          "status",
+          "proposed_value",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "sku": {
+            "type": ["string", "null"]
+          },
+          "product_name": {
+            "type": ["string", "null"]
+          },
+          "supplier_id": {
+            "type": "string"
+          },
+          "supplier_name": {
+            "type": ["string", "null"]
+          },
+          "status": {
+            "type": "string"
+          },
+          "proposed_value": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  }
+}

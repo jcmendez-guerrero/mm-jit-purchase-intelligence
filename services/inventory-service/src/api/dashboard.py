@@ -24,8 +24,10 @@ from dashboard.kpis import (
 )
 from dashboard.roles import can_see_money, hide_cell_values, hide_money, hide_money_page
 from dashboard.series import BUILDERS, CHART_KEYS, build_charts
-from dashboard.sku import SkuNotFound, sku_detail
+from dashboard.sku import SkuNotFound, find_product, sku_detail
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Response
+from mmi_common.paging import PageQuery, optional_page_query
+from skus import SKU_PATTERN
 from sqlalchemy.engine import Connection
 
 
@@ -64,12 +66,8 @@ def build_dashboard_router(app: FastAPI, conn_dep: Callable[..., Connection]) ->
             raise HTTPException(422, "request_invalid") from exc
         return build_indicators(conn, today, fs, means(), _p.roles, None if open_orders is None else Decimal(open_orders))
 
-    @router.get("/demand-trend")
-    def trend(days: int = Query(default=60, ge=7, le=365), warehouse_id: int | None = None, category: str | None = None, family: str | None = None, supplier_id: str | None = None,
-              date_from: date | None = None, date_to: date | None = None, conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
-        """The last ``days`` days, or the range ``date_from``..``date_to`` when given (same rules as every filter). The forecast describes the days after today, so a range that ends before today has none."""
+    def demand_series(conn: Connection, days: int, date_from: date | None, date_to: date | None, f: Filters, scope: set[int] | None = None) -> dict[str, Any]:
         today = business_today()
-        f = filters(warehouse_id, category, family, supplier_id)
         if date_from is None and date_to is None:
             start, end, span = today - timedelta(days=days), today, days
         else:
@@ -78,18 +76,24 @@ def build_dashboard_router(app: FastAPI, conn_dep: Callable[..., Connection]) ->
             except FilterError as exc:
                 raise HTTPException(422, "request_invalid") from exc
             start, end, span = fs.date_from, fs.date_to, (fs.date_to - fs.date_from).days + 1
-        fc = forecast_series(conn, today, f, means()) if end == today else {"points": [], "variants": 0, "seed_assisted": 0, "reason": "range_in_past"}
-        return {"from": start.isoformat(), "to": end.isoformat(), "series": demand_trend(conn, end, span, f),
+        fc = forecast_series(conn, today, f, means(), scope=scope) if end == today else {"points": [], "variants": 0, "seed_assisted": 0, "reason": "range_in_past"}
+        return {"from": start.isoformat(), "to": end.isoformat(), "series": demand_trend(conn, end, span, f, scope),
                 "estimated": fc["points"], "estimated_basis": {"variants": fc["variants"], "seed_assisted": fc["seed_assisted"], "reason": fc["reason"], "upper_level": "0.95"}}
+
+    @router.get("/demand-trend")
+    def trend(days: int = Query(default=60, ge=7, le=365), warehouse_id: int | None = None, category: str | None = None, family: str | None = None, supplier_id: str | None = None,
+              date_from: date | None = None, date_to: date | None = None, conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+        """The last ``days`` days, or the range ``date_from``..``date_to`` when given (same rules as every filter). The forecast describes the days after today, so a range that ends before today has none."""
+        return demand_series(conn, days, date_from, date_to, filters(warehouse_id, category, family, supplier_id))
 
     @router.get("/drilldown")
     def drill(kind: str = Query(max_length=20), abc: str | None = Query(default=None, max_length=1), xyz: str | None = Query(default=None, max_length=1),
               day: str | None = Query(default=None, max_length=10), warehouse_id: int | None = None, category: str | None = None, family: str | None = None,
               supplier_id: str | None = None, limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0),
               sort: str | None = Query(default=None, max_length=10), order: str | None = Query(default=None, max_length=4),
-              band: str | None = Query(default=None, max_length=10), date_from: date | None = None, date_to: date | None = None,
+              band: str | None = Query(default=None, max_length=10), date_from: date | None = None, date_to: date | None = None, query: PageQuery | None = Depends(optional_page_query),
               conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
-        """``demand`` is the units sold in the range ``date_from``..``date_to`` (the card's window); ``band`` picks an expiry band."""
+        """``demand`` is the units sold in the range ``date_from``..``date_to`` (the card's window); ``band`` picks an expiry band. With ``page`` the list is searched, sorted and paged (feature 023)."""
         if kind not in KINDS:
             raise HTTPException(422, "request_invalid")
         today = business_today()
@@ -101,9 +105,10 @@ def build_dashboard_router(app: FastAPI, conn_dep: Callable[..., Connection]) ->
                 raise HTTPException(422, "request_invalid") from exc
             days, end = (fs.date_to - fs.date_from).days + 1, fs.date_to
         try:
-            return hide_money_page(drilldown(conn, kind, today, filters(warehouse_id, category, family, supplier_id), means(), abc, xyz, day, limit, offset, sort, order, days, band, end), _p.roles)
+            return hide_money_page(drilldown(conn, kind, today, filters(warehouse_id, category, family, supplier_id), means(), abc, xyz, day, limit, offset, sort, order, days, band, end,
+                                             can_see_money(_p.roles), query), _p.roles)
         except DrillError as exc:
-            raise HTTPException(422, exc.code) from exc
+            raise HTTPException(403 if exc.code == "role_not_allowed" else 422, exc.code) from exc
 
     @router.get("/freshness")
     def freshness(conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
@@ -152,12 +157,22 @@ def build_dashboard_router(app: FastAPI, conn_dep: Callable[..., Connection]) ->
         return Response(body, media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="panel-{kind}-{today:%Y%m%d}.csv"', "X-Export-Rows": str(len(made.rows))})
 
     @router.get("/skus/{sku}")
-    def sku_page(sku: str = Path(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$"), conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+    def sku_page(sku: str = Path(pattern=SKU_PATTERN), conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
         """One product by SKU; cost fields exist only in the response of a role that may see costs."""
         try:
             return sku_detail(conn, sku, business_today(), means(), can_see_money(_p.roles))
         except SkuNotFound as exc:
             raise HTTPException(404, exc.code) from exc
+
+    @router.get("/skus/{sku}/demand")
+    def sku_demand(sku: str = Path(pattern=SKU_PATTERN), days: int = Query(default=60, ge=7, le=365), date_from: date | None = None, date_to: date | None = None,
+                   conn: Connection = Depends(conn_dep), _p: Any = Depends(require())) -> dict[str, Any]:
+        """The demand trend of one product (feature 023); same ranges as ``/demand-trend``."""
+        try:
+            vid = find_product(conn, sku).external_id
+        except SkuNotFound as exc:
+            raise HTTPException(404, exc.code) from exc
+        return {"sku": sku, **demand_series(conn, days, date_from, date_to, Filters(), {vid})}
 
     @router.get("/abc-xyz")
     def abc_xyz(date_from: date | None = None, date_to: date | None = None, warehouse_id: int | None = None, category: str | None = None, family: str | None = None,

@@ -11,7 +11,9 @@ from typing import Any
 from auth.session import SessionData
 from clients.forecast import ForecastClient
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
+from mmi_common.paging import PageQuery, optional_page_query
 from mmi_common.service import reject_nul
+from routes.api import CODE_FILTER
 from routes.policies import get_forecast_client
 from routes.rbac import require_fresh_mfa, require_roles
 from upload_settings import load_limits
@@ -89,9 +91,11 @@ async def validate(dataset_id: str, body: dict[str, Any], response: Response, se
 
 
 @router.get("/{dataset_id}/quarantine")
-async def quarantine(dataset_id: str, format: str = Query(default="json", pattern="^(json|csv|xlsx)$"), session: SessionData = Depends(require_roles(*READ)),
+async def quarantine(dataset_id: str, format: str = Query(default="json", pattern="^(json|csv|xlsx)$"), page: PageQuery | None = Depends(optional_page_query),
+                     reason: str | None = Query(default=None, pattern=CODE_FILTER), session: SessionData = Depends(require_roles(*READ)),
                      fc: ForecastClient = Depends(get_forecast_client)) -> Response:
-    res = await fc.forward_raw("GET", f"/imports/{dataset_id}/quarantine", params={"format": format}, user_id=session.user_id, roles=session.roles)
+    paged = {**page.params(), **({"reason": reason} if reason else {})} if page is not None and format == "json" else {}      # a file always has every row
+    res = await fc.forward_raw("GET", f"/imports/{dataset_id}/quarantine", params={"format": format, **paged}, user_id=session.user_id, roles=session.roles)
     return Response(res.content, media_type=res.headers.get("content-type"), headers={k: v for k, v in res.headers.items() if k.lower() == "content-disposition"})
 
 

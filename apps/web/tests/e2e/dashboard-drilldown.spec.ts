@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { json, overview, signIn } from "./dashboard-mock";
+import { drillPage, json, overview, signIn } from "./dashboard-mock";
 
 /** T027 (US3): a figure opens the products behind it, with their total, sorting and paging; each product opens its own page by SKU, reachable by keyboard, and that page survives a reload. The services are simulated. */
 
@@ -20,13 +20,13 @@ test.describe("Dashboard drill-down", () => {
     await page.route("**/api/dashboard/drilldown*", (r) => {
       const q = new URL(r.request().url()).searchParams;
       drills.push(new URL(r.request().url()));
-      const offset = Number(q.get("offset") ?? 0);
-      const start = q.get("sort") === "sku" && q.get("order") === "desc" ? 120 - offset : offset + 1;
-      const step = q.get("sort") === "sku" && q.get("order") === "desc" ? -1 : 1;
-      const rows = Array.from({ length: Math.min(50, 120 - offset) }, (_, i) => row(start + i * step));
-      return r.fulfill(json({ kind: q.get("kind"), truncated: offset + rows.length < 120, total: 120, offset, sum: "1200.00", rows }));
+      const at = Number(q.get("page") ?? 1), size = Number(q.get("page_size") ?? 25), skip = (at - 1) * size;
+      const down = q.get("sort") === "sku" && q.get("order") === "desc";
+      const rows = Array.from({ length: Math.min(size, 120 - skip) }, (_, i) => row(down ? 120 - skip - i : skip + i + 1));
+      return r.fulfill(json(drillPage(q.get("kind"), rows, { total: 120, page: at, sum: "1200.00" })));
     });
     await page.route("**/api/dashboard/skus/SYN-001", (r) => r.fulfill(json(SKU_PAGE)));
+    await page.route("**/api/dashboard/skus/SYN-001/demand*", (r) => r.fulfill(json({ sku: "SYN-001", from: "2026-11-01", to: "2026-11-02", series: [{ day: "2026-11-01", actual: 4, censored_rows: 0, kind: "actual_erp" }], estimated: [], estimated_basis: { variants: 0, seed_assisted: 0, reason: "no_forecast", upper_level: "0.95" } })));
   });
 
   const open = async (page: import("@playwright/test").Page) => {
@@ -39,26 +39,26 @@ test.describe("Dashboard drill-down", () => {
     const panel = await open(page);
     await expect(panel).toContainText("SYN-001");
     await expect(panel).toContainText("Total: 1.200,00");
-    await expect(panel).toContainText("Mostrando 1–50 de 120 productos.");
+    await expect(panel).toContainText("Filas: 120");
     await expect(panel).not.toContainText("900001");                                       // no internal id
     expect(drills[0]!.searchParams.get("kind")).toBe("inventory_value");
   });
 
   test("sorting by SKU descending asks the server for the whole list in that order", async ({ page }) => {
     const panel = await open(page);
-    await panel.locator("#drill-sort").selectOption("sku");
-    await panel.getByRole("button", { name: /descendente|Descendente/ }).click();
+    const header = panel.getByRole("columnheader", { name: /SKU/ }).getByRole("button");
+    await header.click();
+    await header.click();
     await expect.poll(() => drills.some((d) => d.searchParams.get("sort") === "sku" && d.searchParams.get("order") === "desc")).toBe(true);
     await expect(panel).toContainText("SYN-120");
   });
 
-  test("the next page asks for the next 50 and the first page has no previous", async ({ page }) => {
+  test("the next page asks for the next rows and the first page has no previous", async ({ page }) => {
     const panel = await open(page);
     await expect(panel.getByRole("button", { name: "Anterior" })).toBeDisabled();
     await panel.getByRole("button", { name: "Siguiente" }).click();
-    await expect(panel).toContainText("Mostrando 51–100 de 120 productos.");
-    expect(drills.some((d) => d.searchParams.get("offset") === "50")).toBe(true);
     await expect(panel).toContainText("SYN-051");
+    expect(drills.some((d) => d.searchParams.get("page") === "2")).toBe(true);
   });
 
   test("Escape closes the panel, and a product page opens by keyboard and survives a reload", async ({ page }) => {
@@ -74,6 +74,7 @@ test.describe("Dashboard drill-down", () => {
     await expect(page.getByRole("heading", { name: "Ficha del producto SYN-001" })).toBeVisible();
     await page.reload();                                                                    // the page has its own address: a reload or a shared link shows the same product
     await expect(page.getByRole("heading", { name: "Ficha del producto SYN-001" })).toBeVisible();
-    await expect(page.getByText("Existencias totales: 15")).toBeVisible();
+    await expect(page.getByLabel("Existencias", { exact: true })).toContainText("15 uds.");
+    await expect(page.getByRole("heading", { name: "Demanda diaria real y previsión" })).toBeVisible();
   });
 });

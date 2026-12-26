@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import esJson from "../../src/i18n/es-ES.json";
-import { GROUPS, NAV_ITEMS, groupedItems, itemsFor, normalizeText } from "../../src/app/routes";
+import { GROUPS, NAV_ITEMS, findItem, groupedItems, itemsFor, normalizeText, tabsFor } from "../../src/app/routes";
 import { ICON_NAMES } from "../../src/ui/icons/paths";
 
 /** T017 — route/navigation registry (contracts/ui-contracts.md §1, data-model.md "Navigation item"). */
@@ -70,5 +70,24 @@ describe("navigation registry", () => {
   it("normalises text for accent- and case-insensitive search", () => {
     expect(normalizeText("Configuración")).toBe("configuracion");
     expect(normalizeText("PANEL")).toBe("panel");
+  });
+
+  it("marks the destination a page belongs to, and nothing for a lookalike address (023)", () => {
+    expect(findItem("/panel")?.id).toBe("panel");
+    expect(findItem("/panel/skus/SYN-001")?.id).toBe("panel");
+    expect(findItem("/configuracion/demanda")?.id).toBe("configuracion");
+    expect(findItem("/panel-x")).toBeUndefined();
+    expect(findItem("/")).toBeUndefined();
+  });
+
+  it("gives every destination its own icon (023)", () => {
+    expect(new Set(NAV_ITEMS.map((i) => i.icon)).size).toBe(NAV_ITEMS.length);
+  });
+
+  it("offers the rule audit tab to administrators only and names every tab in Spanish (023)", () => {
+    expect(tabsFor("configuracion", ["viewer"]).map((x) => x.id)).toEqual(["compras", "stock-seguridad", "demanda", "prevision"]);
+    expect(tabsFor("configuracion", ["admin"]).map((x) => x.id)).toContain("auditoria");
+    expect(tabsFor("administracion", ["admin"]).map((x) => x.id)).toEqual(["estado", "alertas", "usuarios", "registro"]);
+    for (const i of NAV_ITEMS) for (const x of i.tabs ?? []) expect(catalogue[x.labelKey], x.labelKey).toBeTruthy();
   });
 });

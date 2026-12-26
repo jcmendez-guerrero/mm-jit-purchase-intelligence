@@ -13,7 +13,7 @@ async function backend(page: Page, user: string, roles: string[]) {
   };
   await page.route("**/api/me", (r) => r.fulfill(json({ user_id: user, roles, mfa_auth_time: new Date().toISOString(), csrf_token: "csrf" })));
   await page.route("**/api/dashboard/risk*", (r) => r.fulfill(json([])));
-  await page.route("**/api/policy-console", (r) => r.fulfill(json({
+  await page.route("**/api/policy-console*", (r) => r.fulfill(json({
     purchasing: { ok: true, data: { as_of: "2026-11-09", weekly_budget: null, policies: [] } },
     demand: { ok: true, data: { exclusions: [], rules: [] } }, forecast: { ok: true, data: { as_of: "2026-11-09", parameters: [] } },
   })));

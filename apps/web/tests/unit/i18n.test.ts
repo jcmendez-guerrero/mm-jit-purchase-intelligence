@@ -92,3 +92,8 @@ describe("Translation dictionary completeness (es-ES.json)", () => {
     expect(dict[missingKey]).toBeUndefined();
   });
 });
+
+it("writes the numbers of a sentence in Spanish, whatever the screen passes (T119, T127)", () => {
+  expect(i18n.t("dashboard.trust.excluded", { n: 12500 })).toMatch(/^12\.500 registros/);
+  expect(i18n.t("ui.table.rows", { n: "2.5" })).toBe("Filas: 2.5");            // text passes as it is
+});

@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+import re
+from collections import Counter
+from typing import Any
+
 from db.tables import variants
+from demand.provenance import SURROGATE_BASE
+from mmi_common.paging import fold
 from sqlalchemy import func, select
 from sqlalchemy.engine import Connection
+
+SKU_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$"        # what an address may carry
 
 
 class SkuError(Exception):
@@ -34,3 +42,21 @@ def skus_of(conn: Connection, variant_ids: list[int]) -> dict[int, str]:
         return {}
     rows = conn.execute(select(variants.c.external_id, variants.c.sku).where(variants.c.external_id.in_(wanted))).all()
     return {int(r.external_id): r.sku.strip() for r in rows if r.sku and r.sku.strip()}
+
+
+def search_products(conn: Connection, text: str, limit: int = 20) -> dict[str, Any]:
+    """Products by SKU or part of the name, ignoring case and accents: the exact SKU, then the SKUs that start with the text, then the rest by SKU. Locally loaded products are
+    labelled and go after the ERP ones. Left out, because no product page can open them: services, products without a SKU or with one that an address cannot carry, a SKU that two
+    products share, and the local copy of an ERP product."""
+    needle, found = fold(text), []
+    rows = conn.execute(select(variants.c.external_id, variants.c.sku, variants.c.name, variants.c.is_service).where(variants.c.sku.is_not(None))).all()
+    shared = Counter((r.external_id >= SURROGATE_BASE, r.sku) for r in rows)
+    for r in rows:
+        local = r.external_id >= SURROGATE_BASE
+        if r.is_service or not re.match(SKU_PATTERN, r.sku) or shared[local, r.sku] > 1 or (local and shared[False, r.sku]):
+            continue
+        key = fold(r.sku)
+        if needle in key or needle in fold(r.name or ""):
+            found.append((local, 0 if key == needle else 1 if key.startswith(needle) else 2, key, r.external_id, r))
+    found.sort(key=lambda t: t[:4])
+    return {"total": len(found), "products": [{"sku": r.sku, "name": r.name, "origin": "local_export" if local else "erp"} for local, _rank, _key, _id, r in found[:limit]]}

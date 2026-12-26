@@ -1,30 +1,32 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Area, Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, DashOverview, DrillRequest, type IndicatorKey, RiskItem } from "../../api/client";
-import { formatCurrencyEUR, formatDate, formatNumber, formatPercent } from "../../i18n/formatters";
-import { DataTable, type Column } from "../../ui/DataTable";
-import { FilterBar, type FilterChip } from "../../ui/FilterBar";
-import { EmptyState } from "../../ui/EmptyState";
-import { renderScreenState } from "../../ui/ScreenState";
-import { useScreenLoad } from "../../ui/useScreenLoad";
-import { SeverityRuler, type Severity } from "../../ui/SeverityRuler";
-import { StatusBadge } from "../../ui/StatusBadge";
-import { statusInfo } from "../../ui/statusVocabulary";
-import { useChartColors } from "../../ui/useChartColors";
-import { ChartsSection } from "./charts/ChartsSection";
-import { canExportDashboard, ExportButton } from "./ExportButton";
-import { TrustBanner } from "./TrustBanner";
-import { useNewerDataNotice } from "./useNewerDataNotice";
-import { ChartWithTable } from "./ChartWithTable";
-import { ageInDays, DEFAULT_DAYS, forecastStats, mergeTrend, noFilterMatches, periodFor, severitySplitIsReliable, stockoutSeverityCounts, trendStats } from "./dashboardModel";
-import { DrillDownPanel } from "./DrillDownPanel";
-import { IndicatorCard } from "./IndicatorCard";
-import { PARAM, useDashboardFilters } from "./useDashboardFilters";
-import { ProductDetail } from "./ProductDetail";
-import { SupplierPanel } from "./SupplierPanel";
+import { useSearchParams } from "react-router-dom";
+import { api, DashOverview, DrillRequest, type IndicatorKey, type PageRequest } from "../../api/client";
+import { formatDate, formatNumber, formatPercent } from "../../i18n/formatters";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { DataTable } from "../../ui/DataTable";
+import { EmptyState } from "../../ui/EmptyState";
+import { FilterBar, type FilterChip } from "../../ui/FilterBar";
+import { renderScreenState } from "../../ui/ScreenState";
+import { useScreenLoad } from "../../ui/useScreenLoad";
+import { useTableView } from "../../ui/useTableView";
+import { ALERT_SORTS, alertFilters, AlertsCard, type RiskPage } from "./AlertsCard";
+import { AbcXyzMatrix } from "./charts/AbcXyzMatrix";
+import { ChartsSection } from "./charts/ChartsSection";
+import { ageInDays, DEFAULT_DAYS, noFilterMatches, periodFor } from "./dashboardModel";
+import { DemandChart } from "./DemandChart";
+import { DRILL_PARAM, drillTitleParams, parseDrill, writeDrill, type Drill } from "./drillAddress";
+import { DrillDownPanel } from "./DrillDownPanel";
+import { canExportDashboard, ExportButton } from "./ExportButton";
+import { IndicatorCard } from "./IndicatorCard";
+import { ProductDetail } from "./ProductDetail";
+import { SpendCard } from "./SpendCard";
+import { SupplierPanel } from "./SupplierPanel";
+import { TrustBanner } from "./TrustBanner";
+import { Unavailable } from "./Unavailable";
+import { PARAM, useDashboardFilters } from "./useDashboardFilters";
+import { useNewerDataNotice } from "./useNewerDataNotice";
 
 interface Props {
   selectedWarehouse?: number | undefined;
@@ -36,24 +38,12 @@ interface Props {
   userRoles?: string[] | undefined;
 }
 
-const DRILL_OF: Partial<Record<IndicatorKey, DrillRequest["kind"]>> = { stock_value: "inventory_value", coverage_days: "coverage", stockout_risk: "stockout_risk", expiry_exposure: "expiry_risk", demand: "demand", forecast: "forecast", capital_tied_up: "capital" };
+const DRILL_OF: Partial<Record<IndicatorKey, Drill["kind"]>> = { stock_value: "inventory_value", coverage_days: "coverage", stockout_risk: "stockout_risk", expiry_exposure: "expiry_risk", demand: "demand", forecast: "forecast", capital_tied_up: "capital" };
 const METRICS = ["wape", "bias", "stockout_rate"] as const;
 type AccuracyRow = [string, Record<string, string>];
 
 // The ruler grows once, the first time the dashboard is shown in this page view; refetches and filters never replay it.
 let rulerPlayed = false;
-
-const Unavailable: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
-  const { t } = useTranslation();
-  return (
-    <>
-      <p role="alert">{t("dashboard.card_unavailable")}</p>
-      <Button variant="secondary" small onClick={onRetry}>
-        {t("ui.error.retry")}
-      </Button>
-    </>
-  );
-};
 
 export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWarehouse, selectedProduct, onSelectProduct, userRoles }) => {
   const { t } = useTranslation();
@@ -66,13 +56,11 @@ export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWa
   const setCategory = (v: string) => setFilters({ category: (v || undefined) as typeof filters.category });
   const setFamily = (v: string) => setFilters({ family: v || undefined });
   const setSupplier = (v: string) => setFilters({ supplier: v || undefined });
-  const [drill, setDrill] = useState<{ request: DrillRequest; title: string } | null>(null);
+  const [params, setParams] = useSearchParams();
   const [supplierOpen, setSupplierOpen] = useState<string | null>(null);
   const [detailLocal, setDetailLocal] = useState<string | null>(null);
   const detail = selectedProduct !== undefined ? selectedProduct : detailLocal;
   const setDetail = onSelectProduct ?? setDetailLocal;
-  const [severity, setSeverity] = useState<Severity | null>(null);
-  const colors = useChartColors();
   const [animateRuler] = useState(() => !rulerPlayed);
   useEffect(() => {
     rulerPlayed = true;
@@ -82,16 +70,30 @@ export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWa
   const [chartsVersion, setChartsVersion] = useState(0);
   const scopeFilters = { warehouse_id: warehouse, category: category || undefined, family: family || undefined, supplier_id: supplier || undefined, date_from: filters.from, date_to: filters.to };
   const scope = { warehouse_id: warehouse, category: category || undefined, family: family || undefined, supplier_id: supplier || undefined };
-  const openDrill = (request: Omit<DrillRequest, "warehouse_id" | "category" | "family" | "supplier_id">, title: string) => {
-    setDetail(null);
-    setSupplierOpen(null);
-    setDrill({ request: { ...request, ...scope }, title });
+  const rawDrill = params.get(DRILL_PARAM);
+  const drill = parseDrill(rawDrill);
+  const drillRequest: DrillRequest | null = drill && { ...drill, ...scope, ...(drill.kind === "demand" ? { date_from: filters.from, date_to: filters.to } : {}) };
+  const setDrill = (next: Drill | null) => {
+    if (next) {
+      setDetailLocal(null);
+      setSupplierOpen(null);
+    }
+    setParams((prev) => writeDrill(prev, next));
   };
-  const viewProducts = (kind: DrillRequest["kind"]) => (
-    <Button variant="secondary" small onClick={() => openDrill({ kind }, t(`dashboard.drill.title.${kind}`))}>
-      {t("dashboard.drill.view")}
-    </Button>
-  );
+  const openSupplier = (id: string) => {
+    setDetailLocal(null);
+    setParams((prev) => {
+      const next = writeDrill(prev, null);
+      next.delete("producto");
+      return next;
+    });
+    setSupplierOpen(id);
+  };
+
+  const scopeKey = JSON.stringify(scope);
+  const loadAlerts = useCallback((q: PageRequest) => api.getPage<RiskPage>("/dashboard/risk/page", { ...(JSON.parse(scopeKey) as typeof scope), ...q }), [scopeKey]);
+  const filterChoices = useMemo(() => alertFilters(t), [t]);
+  const alerts = useTableView<RiskPage>({ id: "alertas", load: loadAlerts, sorts: ALERT_SORTS, filters: filterChoices });
 
   const loadOverview = useCallback(
     (): Promise<DashOverview> => api.getDashboardOverview({ warehouse_id: warehouse, category: category || undefined, family: family || undefined, supplier_id: supplier || undefined, ...(filters.from || filters.to ? { date_from: filters.from, date_to: filters.to } : { days: DEFAULT_DAYS }) }),
@@ -140,9 +142,6 @@ export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWa
     setChartsVersion((v) => v + 1);
     void load();
   };
-  useEffect(() => {
-    if (moneyHidden) setDrill(null);                                                                            // a drill-down opened with cost figures is closed when the role loses them
-  }, [moneyHidden]);
 
   const pickWarehouse = (v: string) => {
     const id = v === "all" ? undefined : parseInt(v, 10);
@@ -151,49 +150,28 @@ export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWa
   };
 
   const s = data?.summary.ok ? data.summary.data : undefined;
-  const stats = data?.trend.ok && data.trend.data ? trendStats(data.trend.data.series) : null;
   const trendData = data?.trend.ok ? data.trend.data : undefined;
-  const fstats = trendData ? forecastStats(trendData.estimated) : null;
-  const trendRows = trendData ? mergeTrend(trendData) : [];
   const opts = data?.options.ok ? data.options.data : undefined;
-  const risks = data?.risks.ok ? (data.risks.data ?? []) : [];
   const cells = data?.abc_xyz.ok ? (data.abc_xyz.data?.cells ?? []) : [];
   const indicators = data?.indicators ?? [];
   const period = periodFor(filters.from, filters.to);
   const hasStale = indicators.some((i) => i.freshness.state === "stale");
-  const severityCounts = stockoutSeverityCounts(risks);
-  const splitReliable = severitySplitIsReliable(severityCounts, s?.stockout_risk);
-  const shownRisks = severity && splitReliable ? risks.filter((r) => r.risk_type === "stockout" && r.explanation_key === `risk.stockout.${severity}`) : risks;
+
+  const ignoredNames = [...ignored, ...droppedUnknown, ...(rawDrill !== null && !drill ? [DRILL_PARAM] : [])];
 
   const chips: FilterChip[] = [];
   const nameOf = (label: string, value: string) => `${t(label)}: ${value}`;
-  if (warehouse !== undefined) chips.push({ key: "warehouse", name: t("dashboard.filter.warehouse"), label: nameOf("dashboard.filter.warehouse", opts?.warehouses.find((w) => w.id === warehouse)?.name ?? String(warehouse)), onRemove: () => pickWarehouse("all") });
+  if (warehouse !== undefined) chips.push({ key: "warehouse", name: t("dashboard.filter.warehouse"), label: nameOf("dashboard.filter.warehouse", opts?.warehouses.find((w) => w.id === warehouse)?.name ?? t("dashboard.filter.unnamed")), onRemove: () => pickWarehouse("all") });
   if (category) chips.push({ key: "category", name: t("dashboard.filter.category"), label: nameOf("dashboard.filter.category", t(`dashboard.category.${category}`)), onRemove: () => setCategory("") });
   if (family) chips.push({ key: "family", name: t("dashboard.filter.family"), label: nameOf("dashboard.filter.family", family), onRemove: () => setFamily("") });
-  if (supplier) chips.push({ key: "supplier", name: t("dashboard.filter.supplier"), label: nameOf("dashboard.filter.supplier", (data?.suppliers.ok ? data.suppliers.data?.find((x) => x.id === supplier)?.name : undefined) ?? supplier), onRemove: () => setSupplier("") });
+  if (supplier) chips.push({ key: "supplier", name: t("dashboard.filter.supplier"), label: nameOf("dashboard.filter.supplier", (data?.suppliers.ok ? data.suppliers.data?.find((x) => x.id === supplier)?.name : undefined) ?? t("common.supplier_unnamed")), onRemove: () => setSupplier("") });
   if (filters.from) chips.push({ key: "from", name: t("dashboard.filter.from"), label: nameOf("dashboard.filter.from", formatDate(`${filters.from}T12:00:00`)), onRemove: () => setFilters({ from: undefined }) });
   if (filters.to) chips.push({ key: "to", name: t("dashboard.filter.to"), label: nameOf("dashboard.filter.to", formatDate(`${filters.to}T12:00:00`)), onRemove: () => setFilters({ to: undefined }) });
   const clearFilters = () => {
     setDroppedUnknown([]);
-    pickWarehouse("all");
-    clearAddressFilters();
+    setWarehouse(undefined);
+    clearAddressFilters();                                  // the warehouse too: a second write of the address in the same moment would undo this one
   };
-
-  const riskColumns: Column<RiskItem>[] = [
-    { id: "variant", header: t("common.variant"), cell: (r) => r.sku || t("common.no_sku"), sortValue: (r) => r.sku },
-    { id: "status", header: t("common.status"), cell: (r) => <StatusBadge domain="risk" code={r.risk_type} />, sortValue: (r) => r.risk_type },
-    { id: "why", header: t("proposals.explanation"), cell: (r) => String(t(r.explanation_key, r.params ?? {})) },
-    {
-      id: "actions",
-      header: t("common.actions"),
-      cell: (r) => (
-        <Button variant="secondary" small disabled={!r.sku} onClick={() => setDetail(r.sku)}>
-          {t("dashboard.risk_open")}
-        </Button>
-      ),
-    },
-  ];
-  const riskTone = (r: RiskItem) => (r.risk_type === "stockout" ? statusInfo("risk", r.explanation_key.replace("risk.stockout.", "")).tone : statusInfo("risk", r.risk_type).tone);
 
   if (screen.state === "refused") return renderScreenState(screen);     // no access: no filters, no figures
 
@@ -202,6 +180,11 @@ export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWa
       <div className="mmi-dashboard-intro">
         <h2 id="dashboard-title">{t("dashboard.title")}</h2>
         <p className="mmi-muted">{t("dashboard.subtitle")}</p>
+        <p className="mmi-muted">
+          {t("dashboard.ind.period", { from: formatDate(`${period.from}T12:00:00`), to: formatDate(`${period.to}T12:00:00`) })}
+          {s && ` · ${t("dashboard.freshness", { day: formatDate(s.day) })}`}
+          {s && hasStale ? ` · ${t("dashboard.stale", { days: ageInDays(s.day) })}` : ""}
+        </p>
       </div>
 
       <FilterBar chips={chips} onClear={clearFilters}>
@@ -252,7 +235,7 @@ export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWa
           </select>
         </div>
         {supplier && (
-          <Button variant="secondary" small onClick={() => { setDrill(null); setDetail(null); setSupplierOpen(supplier); }}>
+          <Button variant="secondary" small onClick={() => openSupplier(supplier)}>
             {t("dashboard.supplier.view")}
           </Button>
         )}
@@ -267,76 +250,57 @@ export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWa
       </FilterBar>
       <TrustBanner freshness={trust.freshness} newer={trust.newer} onRefresh={() => void load()} />
       {forbidden && <p className="mmi-banner" role="alert">{t("dashboard.export.role_lost")}</p>}
-      {[...ignored, ...droppedUnknown].length > 0 && <p role="note">{t("dashboard.filter.ignored", { names: [...ignored, ...droppedUnknown].join(", ") })}</p>}
+      {ignoredNames.length > 0 && <p role="note">{t("dashboard.filter.ignored", { names: ignoredNames.join(", ") })}</p>}
       {warehouse !== undefined && <p role="note">{t("dashboard.warehouse_informational")}</p>}
       {opts && !opts.family_available && <p className="mmi-muted">{t("dashboard.family_pending")}</p>}
-      {s && (
-        <p className="mmi-muted">
-          {t("dashboard.freshness", { day: formatDate(s.day) })}
-          {hasStale ? ` · ${t("dashboard.stale", { days: ageInDays(s.day) })}` : ""}
-        </p>
-      )}
       {renderScreenState(screen, { skeletonShape: "dashboard", skeletonLines: 5 })}
 
       {data && (
         <>
-          <SeverityRuler
-            label={t("dashboard.kpi.stockout")}
-            counts={severityCounts}
-            total={s?.stockout_risk ?? 0}
-            splitReliable={splitReliable}
-            active={severity}
-            onSelect={setSeverity}
-            animate={animateRuler}
-            action={s ? viewProducts("stockout_risk") : undefined}
-          />
-
           {noFilterMatches(indicators, chips.length) && (
             <EmptyState title={t("dashboard.filter.no_match_title")} hint={t("dashboard.filter.no_match_hint")} actionLabel={t("dashboard.filter.no_match_action")} onAction={clearFilters} />
           )}
-          {canExport && <ExportButton view={{ kind: "cards" }} filters={scopeFilters} loadedAt={trust.loadedAt} onForbidden={roleLost} label={t("dashboard.export.cards")} />}
+          {canExport && <div className="mmi-mb-4"><ExportButton view={{ kind: "cards" }} filters={scopeFilters} loadedAt={trust.loadedAt} onForbidden={roleLost} label={t("dashboard.export.cards")} /></div>}
           <div className="mmi-figures">
             {indicators.map((i) => {
               const kind = DRILL_OF[i.key];
-              return <IndicatorCard key={i.key} indicator={i} period={period} onRetry={() => void load()} onDrill={kind && s ? () => openDrill(kind === "demand" ? { kind, date_from: filters.from, date_to: filters.to } : { kind }, t(`dashboard.drill.title.${kind}`)) : undefined} />;
+              return <IndicatorCard key={i.key} indicator={i} period={period} onRetry={() => void load()} onDrill={kind && s ? () => setDrill({ kind }) : undefined} />;
             })}
           </div>
           {s && s.valued_with_estimate > 0 && <p className="mmi-muted">{t("dashboard.kpi.value_estimated", { n: s.valued_with_estimate })}</p>}
 
-          <div className="mmi-figures">
-            <div className="mmi-figure" role="group" aria-label={t("dashboard.kpi.spend")}>
-              <h3 className="mmi-figure__label">{t("dashboard.kpi.spend")}</h3>
-              {data.spend.ok && data.spend.data ? (
-                data.spend.data.proposal_id === null ? (
-                  <p className="mmi-figure__note">{t("dashboard.kpi.spend_none")}</p>
-                ) : (
-                  <>
-                    <p className="mmi-figure__value">{formatCurrencyEUR(data.spend.data.total)}</p>
-                    <p className="mmi-figure__note">{t("dashboard.kpi.spend_week", { week: data.spend.data.week, status: t(`proposals.status.${data.spend.data.status}`, { defaultValue: String(data.spend.data.status) }) })}</p>
-                    {data.spend.data.budget !== null && <p className="mmi-figure__note">{t("dashboard.kpi.spend_budget", { value: formatCurrencyEUR(data.spend.data.budget) })}</p>}
-                    {data.spend.data.over_budget && <p role="note">{t("dashboard.kpi.spend_over")}</p>}
-                    {data.spend.data.by_supplier.length > 0 && (
-                      <ul className="mmi-figure__note" aria-label={t("dashboard.supplier.spend_list")}>
-                        {data.spend.data.by_supplier.map((b) => (
-                          <li key={b.supplier_id}>
-                            {b.supplier_name ?? b.supplier_id}: {formatCurrencyEUR(b.total)}{" "}
-                            <Button variant="secondary" small onClick={() => { setDrill(null); setDetail(null); setSupplierOpen(b.supplier_id); }}
-               aria-label={`${t("dashboard.supplier.view")} ${b.supplier_name ?? b.supplier_id}`}>
-                              {t("dashboard.supplier.view")}
-                            </Button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </>
-                )
-              ) : data.spend.error === "hidden_by_role" ? (
-                <p className="mmi-figure__note">{t("dashboard.kpi.hidden_by_role")}</p>
-              ) : (
+          <div className="mmi-cols" aria-busy={screen.updating}>
+            <Card as="div">{trendData ? <DemandChart key={JSON.stringify(scopeFilters)} trend={trendData} updating={screen.updating} onDay={(day) => setDrill({ kind: "trend_day", day })} /> : <Unavailable onRetry={() => void load()} />}</Card>
+            <Card as="div">
+              <h3>{t("dashboard.chart.abc")}</h3>
+              {!data.abc_xyz.ok ? (
                 <Unavailable onRetry={() => void load()} />
+              ) : cells.length === 0 ? (
+                <p>{t("dashboard.chart.abc_empty")}</p>
+              ) : (
+                <>
+                  <p className="mmi-muted">{t("dashboard.chart.abc_summary", { n: formatNumber(cells.reduce((n, c) => n + c.variant_count, 0)), cells: cells.length })}</p>
+                  <AbcXyzMatrix cells={cells} onOpen={(abc, xyz) => setDrill({ kind: "abc_xyz", abc, xyz })} />
+                </>
               )}
-            </div>
+            </Card>
           </div>
+
+          <div className="mmi-cols" aria-busy={screen.updating}>
+            <AlertsCard
+              view={alerts}
+              onOpen={setDetail}
+              animate={animateRuler}
+              action={
+                <Button variant="secondary" small onClick={() => setDrill({ kind: "stockout_risk" })}>
+                  {t("dashboard.drill.view")}
+                </Button>
+              }
+            />
+            <SpendCard spend={data.spend} onRetry={() => void load()} onOpenSupplier={openSupplier} />
+          </div>
+
+          <ChartsSection filters={scopeFilters} canExport={canExport} loadedAt={trust.loadedAt} onForbidden={roleLost} version={chartsVersion} onDrillBand={(band) => setDrill({ kind: "expiry_band", band })} />
 
           <Card as="div">
             <h3>{t("dashboard.accuracy")}</h3>
@@ -345,7 +309,7 @@ export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWa
             ) : Object.keys(data.accuracy.data.metrics).length === 0 ? (
               <p>{t("dashboard.accuracy_none")}</p>
             ) : (
-              <DataTable
+              <DataTable id="precision"
                 ariaLabel={t("dashboard.accuracy")}
                 rows={Object.entries(data.accuracy.data.metrics)}
                 rowKey={([group]) => group}
@@ -364,112 +328,15 @@ export const DashboardScreen: React.FC<Props> = ({ selectedWarehouse, onSelectWa
             )}
             <p className="mmi-muted">{t("dashboard.accuracy_note")}</p>
           </Card>
-
-          <Card as="div">
-            {data.trend.ok && data.trend.data ? (
-              stats === null ? (
-                <p>{t("dashboard.chart.trend_empty")}</p>
-              ) : (
-                <ChartWithTable
-                  title={t("dashboard.chart.trend")}
-                  summary={t("dashboard.chart.trend_summary", { total: stats.total, days: stats.days, max: stats.max, day: formatDate(stats.maxDay) }) +
-                    (fstats ? ` ${t("dashboard.chart.forecast_summary", { days: fstats.days, mean: formatNumber(fstats.mean, 1), upper: formatNumber(fstats.upper, 1) })}` : "")}
-                  columns={[t("dashboard.chart.col.day"), t("dashboard.chart.col.actual"), ...(fstats ? [t("dashboard.chart.col.forecast"), t("dashboard.chart.col.upper")] : [])]}
-                  rows={trendRows.map((p) => [formatDate(p.day), p.actual ?? "—", ...(fstats ? [p.mean === undefined ? "—" : formatNumber(p.mean, 1), p.upper === undefined ? "—" : formatNumber(p.upper, 1)] : [])])}
-                  rowAction={(i) => {
-                    const day = trendRows[i]?.actual === undefined ? "" : trendRows[i]?.day ?? "";
-                    return { label: day ? t("dashboard.drill.day_action", { day: formatDate(day) }) : "", onClick: () => day && openDrill({ kind: "trend_day", day }, t("dashboard.drill.title.trend_day", { day: formatDate(day) })) };
-                  }}
-                >
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={trendRows}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={colors.grid} />
-                      <XAxis dataKey="day" tickFormatter={(d: string) => formatDate(d)} />
-                      <YAxis allowDecimals={false} />
-                      <Tooltip labelFormatter={(d) => formatDate(String(d))} />
-                      <Legend />
-                      <Bar dataKey="actual" fill={colors.primary} name={t("dashboard.chart.legend_actual")} cursor="pointer"
-                        onClick={(p: { day?: string }) => p.day && openDrill({ kind: "trend_day", day: p.day }, t("dashboard.drill.title.trend_day", { day: formatDate(p.day) }))} />
-                      {fstats && <Area dataKey="band" fill={colors.secondary} stroke="none" fillOpacity={0.25} name={t("dashboard.chart.legend_band")} />}
-                      {fstats && <Line dataKey="mean" stroke={colors.secondary} strokeWidth={2} strokeDasharray="6 4" dot={false} name={t("dashboard.chart.legend_forecast")} />}
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </ChartWithTable>
-              )
-            ) : (
-              <Unavailable onRetry={() => void load()} />
-            )}
-            <p className="mmi-muted">{t("dashboard.chart.trend_note")}</p>
-            {trendData && (
-              <>
-                {fstats && trendData.estimated_basis && <p className="mmi-muted">{t("dashboard.chart.forecast_basis", { variants: trendData.estimated_basis.variants })}</p>}
-                {fstats && trendData.estimated_basis && trendData.estimated_basis.seed_assisted > 0 && <p role="note">{t("dashboard.chart.forecast_seeded", { n: trendData.estimated_basis.seed_assisted })}</p>}
-                {!fstats && <p className="mmi-muted">{t(trendData.estimated_basis?.reason === "company_wide_only" ? "dashboard.chart.forecast_company_wide" : "dashboard.chart.forecast_none")}</p>}
-              </>
-            )}
-          </Card>
-
-          <Card as="div">
-            {data.abc_xyz.ok ? (
-              cells.length === 0 ? (
-                <p>{t("dashboard.chart.abc_empty")}</p>
-              ) : (
-                <ChartWithTable
-                  title={t("dashboard.chart.abc")}
-                  summary={t("dashboard.chart.abc_summary", { count: cells.reduce((n, c) => n + c.variant_count, 0), cells: cells.length })}
-                  columns={[t("dashboard.chart.col.group"), t("dashboard.chart.col.variants"), t("dashboard.chart.col.value")]}
-                  rows={cells.map((c) => [`${c.abc}${c.xyz}`, c.variant_count, c.value === undefined ? "—" : formatCurrencyEUR(c.value)])}
-                  rowAction={(i) => {
-                    const c = cells[i];
-                    const group = c ? `${c.abc}${c.xyz}` : "";
-                    return { label: t("dashboard.drill.group_action", { group }), onClick: () => c && openDrill({ kind: "abc_xyz", abc: c.abc, xyz: c.xyz }, t("dashboard.drill.title.abc_xyz", { group })) };
-                  }}
-                >
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={cells.map((c) => ({ group: `${c.abc}${c.xyz}`, count: c.variant_count }))}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={colors.grid} />
-                      <XAxis dataKey="group" />
-                      <YAxis allowDecimals={false} />
-                      <Tooltip />
-                      <Bar dataKey="count" fill={colors.primary} name={t("dashboard.chart.col.variants")} cursor="pointer"
-                        onClick={(p: { group?: string }) => p.group && openDrill({ kind: "abc_xyz", abc: p.group.slice(0, 1), xyz: p.group.slice(1) }, t("dashboard.drill.title.abc_xyz", { group: p.group }))} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </ChartWithTable>
-              )
-            ) : (
-              <Unavailable onRetry={() => void load()} />
-            )}
-          </Card>
-
-          <ChartsSection
-            filters={scopeFilters}
-            canExport={canExport}
-            loadedAt={trust.loadedAt}
-            onForbidden={roleLost}
-            version={chartsVersion}
-            onDrillBand={(band) => openDrill({ kind: "expiry_band", band }, t("dashboard.drill.title.expiry_band"))}
-          />
-
-          <Card as="div">
-            <h3>{t("dashboard.risks")}</h3>
-            {!data.risks.ok ? (
-              <Unavailable onRetry={() => void load()} />
-            ) : risks.length === 0 ? (
-              <p>✓ {t("dashboard.no_risks")}</p>
-            ) : (
-              <DataTable ariaLabel={t("a11y.risk_table")} columns={riskColumns} rows={shownRisks} rowKey={(r) => `${r.sku}-${r.risk_type}-${r.explanation_key}-${JSON.stringify(r.params ?? {})}`} rowTone={riskTone} />
-            )}
-          </Card>
         </>
       )}
-      {drill !== null && (
-        <DrillDownPanel request={drill.request} title={drill.title} onClose={() => setDrill(null)} onOpenProduct={(sku) => setDetail(sku)} canExport={canExport} loadedAt={trust.loadedAt} onForbidden={roleLost} range={{ date_from: filters.from, date_to: filters.to }} />
+      {drillRequest && drill && (
+        <DrillDownPanel key={`${rawDrill}|${canExport}`} request={drillRequest} title={t(`dashboard.drill.title.${drill.kind}`, drillTitleParams(drill))} onClose={() => setDrill(null)} onOpenProduct={(sku) => setDetail(sku)} canExport={canExport} loadedAt={trust.loadedAt} onForbidden={roleLost} range={{ date_from: filters.from, date_to: filters.to }} />
       )}
       {supplierOpen !== null && (
         <SupplierPanel
           supplierId={supplierOpen}
-          name={(data?.suppliers.ok ? data.suppliers.data?.find((x) => x.id === supplierOpen)?.name : undefined) ?? supplierOpen}
+          name={(data?.suppliers.ok ? data.suppliers.data?.find((x) => x.id === supplierOpen)?.name : undefined) ?? t("common.supplier_unnamed")}
           spend={(data?.spend.ok ? data.spend.data?.by_supplier.find((b) => b.supplier_id === supplierOpen)?.total : undefined) ?? null}
           onClose={() => setSupplierOpen(null)}
         />

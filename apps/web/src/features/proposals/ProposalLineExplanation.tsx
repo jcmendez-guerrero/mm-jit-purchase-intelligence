@@ -3,12 +3,13 @@ import { useTranslation } from "react-i18next";
 import type { ProposalLine } from "../../api/client";
 import { formatCurrencyEUR, formatDate, formatNumber } from "../../i18n/formatters";
 import { Button } from "../../ui/Button";
+import { DataTable } from "../../ui/DataTable";
 import { ExplanationPanel } from "../quality/ExplanationPanel";
 import { OrderLink } from "./OrderLink";
 import { specialSplit } from "./proposalModel";
 
 /** Structured, Spanish-rendered reasoning for one line: quantity, supplier choice, saved terms and ERP conflicts. */
-export const ProposalLineExplanation: React.FC<{ line: ProposalLine; canOpenOrders?: boolean }> = ({ line, canOpenOrders = false }) => {
+export const ProposalLineExplanation: React.FC<{ line: ProposalLine; canOpenOrders?: boolean; supplierNames?: Record<string, string | null> }> = ({ line, canOpenOrders = false, supplierNames = {} }) => {
   const { t } = useTranslation();
   const [detail, setDetail] = useState(false);
   const e = line.explanation;
@@ -96,30 +97,22 @@ export const ProposalLineExplanation: React.FC<{ line: ProposalLine; canOpenOrde
           ))}
         </ul>
       )}
+      {e.supplier.alternatives.length > 1 && <h5>{t("proposals.why.alternatives")}</h5>}
       {e.supplier.alternatives.length > 1 && (
-        <div className="mmi-table-wrapper"><table aria-label={t("proposals.why.alternatives")} className="mmi-table">
-          <caption>{t("proposals.why.alternatives")}</caption>
-          <thead>
-            <tr>
-              <th>{t("common.supplier")}</th>
-              <th>{t("common.cost")}</th>
-              <th>{t("common.quantity")}</th>
-              <th>{t("common.total")}</th>
-              <th>{t("common.lead_time_days")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {e.supplier.alternatives.map((a) => (
-              <tr key={a.supplier_id} aria-current={a.chosen ? "true" : undefined}>
-                <td>{a.supplier_id}</td>
-                <td>{formatCurrencyEUR(a.unit_cost)}</td>
-                <td>{a.qty}</td>
-                <td>{formatCurrencyEUR(a.line_total)}</td>
-                <td>{a.lead_time_days}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table></div>
+        <DataTable id="alternativas"
+          ariaLabel={t("proposals.why.alternatives")}
+          rows={e.supplier.alternatives}
+          rowKey={(a) => a.supplier_id}
+          rowTone={(a) => (a.chosen ? "success" : undefined)}
+          hideToolbar
+          columns={[
+            { id: "supplier", header: t("common.supplier"), cell: (a) => <>{supplierNames[a.supplier_id] ?? t("proposals.why.other_supplier")}{a.chosen && <strong> ({t("proposals.why.chosen")})</strong>}</> },
+            { id: "cost", header: t("common.cost"), cell: (a) => formatCurrencyEUR(a.unit_cost), sortValue: (a) => Number(a.unit_cost), align: "end" },
+            { id: "qty", header: t("common.quantity"), cell: (a) => formatNumber(a.qty), sortValue: (a) => a.qty, align: "end" },
+            { id: "total", header: t("common.total"), cell: (a) => formatCurrencyEUR(a.line_total), sortValue: (a) => Number(a.line_total), align: "end" },
+            { id: "days", header: t("common.lead_time_days"), cell: (a) => a.lead_time_days, sortValue: (a) => a.lead_time_days, align: "end" },
+          ]}
+        />
       )}
     </div>
   );

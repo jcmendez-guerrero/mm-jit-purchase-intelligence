@@ -17,7 +17,7 @@ CUTOVER = date(2026, 9, 19)
 class GenerationConfig:
     seed: int = 20261104
     n_variants: int = 1000
-    months: int = 9
+    months: float = 9
     end_day: date = date(2026, 11, 3)
     n_warehouses: int = 3
     n_suppliers: int = 12

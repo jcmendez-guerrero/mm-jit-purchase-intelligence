@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from db.tables import demand_observations, stock_lots, variants
+from demand.provenance import SURROGATE_BASE
 from sqlalchemy import func, select
 from sqlalchemy.engine import Connection
 
@@ -40,12 +41,18 @@ def _band(expiry: date | None, today: date) -> str:
     return "d31_60" if expiry <= today + timedelta(days=60) else "later"
 
 
-def sku_detail(conn: Connection, sku: str, today: date, forecast: ForecastMeans | None, with_cost: bool) -> dict[str, Any]:
+def find_product(conn: Connection, sku: str) -> Any:
     rows = conn.execute(select(variants.c.external_id, variants.c.sku, variants.c.name, variants.c.is_infinite_stock).where(variants.c.sku == sku)
                         .order_by(variants.c.external_id)).all()
+    rows = [r for r in rows if r.external_id < SURROGATE_BASE] or rows      # a product also loaded from a local file is the ERP one here, as in the search
     if len(rows) != 1:                       # none, or a SKU shared by two variants: never guess which product is meant
         raise SkuNotFound()
-    vid, name, unlimited = rows[0].external_id, rows[0].name, bool(rows[0].is_infinite_stock)
+    return rows[0]
+
+
+def sku_detail(conn: Connection, sku: str, today: date, forecast: ForecastMeans | None, with_cost: bool) -> dict[str, Any]:
+    row = find_product(conn, sku)
+    vid, name, unlimited = row.external_id, row.name, bool(row.is_infinite_stock)
     states: list[str] = []
 
     on_hand = None if unlimited else _on_hand(conn, today, None).get(vid)      # feature 022: unlimited stock has no figure
@@ -82,7 +89,7 @@ def sku_detail(conn: Connection, sku: str, today: date, forecast: ForecastMeans 
         states.append("no_cost")
 
     out: dict[str, Any] = {
-        "sku": sku, "name": name,
+        "sku": sku, "name": name, "origin": "local_export" if vid >= SURROGATE_BASE else "erp",
         "stock": {"on_hand": on_hand},
         "coverage": None if cover is None else {"days": str(cover[0].quantize(Decimal("0.01"))), "basis": cover[1]},
         "demand": {"units": int(sold), "days": DEMAND_DAYS},

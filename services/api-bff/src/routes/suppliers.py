@@ -13,7 +13,8 @@ from urllib.parse import quote
 from auth.session import SessionData
 from clients.procurement import ProcurementClient
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Response, UploadFile
-from routes.api import SKU_PATTERN, get_procurement_client
+from mmi_common.paging import PageQuery, page_query
+from routes.api import CODE_FILTER, SKU_PATTERN, fetch_page, get_procurement_client
 from routes.rbac import require_roles
 from upload_settings import load_limits
 
@@ -39,7 +40,19 @@ async def _fwd(client: ProcurementClient, session: SessionData, method: str, pat
     return await client.forward(method, path, user_id=session.user_id, roles=session.roles, **kw)
 
 
-# --- review items first: a literal path must win over /suppliers/{supplier_id}
+# --- the literal paths first: they must win over /suppliers/{supplier_id}
+@router.get("/suppliers/page")
+async def suppliers_page(page: PageQuery = Depends(page_query), status: str | None = Query(None, pattern=CODE_FILTER), classification: str | None = Query(None, pattern=CODE_FILTER),
+                         session: SessionData = Depends(require_roles(*READERS)), client: ProcurementClient = Depends(get_procurement_client)) -> Any:
+    return await fetch_page(client, session, "/suppliers/page", page, status=status, classification=classification)
+
+
+@router.get("/suppliers/review-items/page")
+async def review_items_page(page: PageQuery = Depends(page_query), kind: str | None = Query(None, pattern=CODE_FILTER), status: str = Query("open", pattern=CODE_FILTER),
+                            session: SessionData = Depends(require_roles(*READERS)), client: ProcurementClient = Depends(get_procurement_client)) -> Any:
+    return await fetch_page(client, session, "/suppliers/review-items/page", page, kind=kind, status=status)
+
+
 @router.get("/suppliers/review-items")
 async def review_items(status: str = Query(default="open"), session: SessionData = Depends(require_roles(*READERS)),
                        client: ProcurementClient = Depends(get_procurement_client)) -> Any:
@@ -94,6 +107,12 @@ async def merge(supplier_id: str, body: dict[str, Any], session: SessionData = D
 @router.get("/suppliers/{supplier_id}/links")
 async def links(supplier_id: str, session: SessionData = Depends(require_roles(*READERS)), client: ProcurementClient = Depends(get_procurement_client)) -> Any:
     return await _fwd(client, session, "GET", f"/suppliers/{quote(supplier_id, safe='')}/links")
+
+
+@router.get("/suppliers/{supplier_id}/links/page")
+async def links_page(supplier_id: str, page: PageQuery = Depends(page_query), source: str | None = Query(None, pattern=CODE_FILTER),
+                     session: SessionData = Depends(require_roles(*READERS)), client: ProcurementClient = Depends(get_procurement_client)) -> Any:
+    return await fetch_page(client, session, f"/suppliers/{_check_id(supplier_id)}/links/page", page, source=source)
 
 
 @router.put("/suppliers/{supplier_id}/links/{sku:path}")

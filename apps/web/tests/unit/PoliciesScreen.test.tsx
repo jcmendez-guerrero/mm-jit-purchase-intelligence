@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, OverrideRequest, PolicyConsole, PolicyDetail } from "../../src/api/client";
 import { PoliciesScreen } from "../../src/features/policies/PoliciesScreen";
 import "../../src/i18n";
+import { mockPages, pageInfo } from "./paged";
 
 const consoleData = (over: Partial<PolicyConsole> = {}): PolicyConsole => ({
   purchasing: { ok: true, data: { as_of: "2026-11-09", weekly_budget: "400.00", policies: [{ scope: "global", key: "*", revision: 2, in_force: null }] } },
@@ -40,11 +41,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const show = (userRoles: string[], path = "/configuracion") =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/configuracion/:tab?" element={<PoliciesScreen userRoles={userRoles} />} />
+      </Routes>
+    </MemoryRouter>,
+  );
 const tab = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }));
 
 describe("purchasing section", () => {
   it("loads a policy, shows its history and the weekly budget", async () => {
-    render(<PoliciesScreen userRoles={["viewer", "buyer"]} />);
+    show(["viewer", "buyer"]);
     expect(await screen.findByText(/Presupuesto semanal vigente: 400,00/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cargar política" }));
     expect(await screen.findByLabelText("Nivel de servicio (%)")).toHaveProperty("value", "95");
@@ -52,7 +61,7 @@ describe("purchasing section", () => {
   });
 
   it("shows the history date and the service level in Spanish format, and offers help on the service level (feature 012)", async () => {
-    render(<PoliciesScreen userRoles={["viewer", "buyer"]} />);
+    show(["viewer", "buyer"]);
     fireEvent.click(await screen.findByRole("button", { name: "Cargar política" }));
     const history = within(await screen.findByRole("table", { name: "Historial de versiones" }));
     expect(history.getByText("01/11/2026")).toBeTruthy();
@@ -65,12 +74,12 @@ describe("purchasing section", () => {
   it("previews the effect without saving and then saves with the revision it read", async () => {
     const preview = vi.spyOn(api, "previewPolicy").mockResolvedValue({ as_of: "2026-11-09", affected_count: 1, affected: [{ sku: "SYN-0005", qty_before: 4, qty_after: 9 }], spend_before: "100.00", spend_after: "190.00", spend_delta: "90.00", saved: false, forecast_run_id: "run-1234-abcd" });
     const put = vi.spyOn(api, "putPolicy").mockResolvedValue({ revision: 3 });
-    render(<PoliciesScreen userRoles={["buyer"]} />);
+    show(["buyer"]);
     fireEvent.click(await screen.findByRole("button", { name: "Cargar política" }));
     fireEvent.change(await screen.findByLabelText("Nivel de servicio (%)"), { target: { value: "99" } });
     fireEvent.click(screen.getByRole("button", { name: "Previsualizar efecto" }));
     expect(await screen.findByText(/Productos afectados: 1/)).toBeTruthy();
-    expect(screen.getByText(/SKU SYN-0005: 4 → 9 unidades/)).toBeTruthy();
+    expect(screen.getByRole("row", { name: "SYN-0005 4 9" })).toBeTruthy();
     expect(screen.queryByText(/Variante 5/)).toBeNull();                      // the ERP id is never shown
     expect(screen.getByText(/Calculado con la última previsión terminada \(ejecución run-1234\) para el 09\/11\/2026/)).toBeTruthy();      // T071: the basis of the preview
     expect(preview).toHaveBeenCalledWith("global", "*", { service_level_pct: "99", min_units: 1 });
@@ -82,7 +91,7 @@ describe("purchasing section", () => {
 
   it("shows the conflict message when someone saved a newer version", async () => {
     vi.spyOn(api, "putPolicy").mockRejectedValue(new ApiError(412, "revision_conflict", 5));
-    render(<PoliciesScreen userRoles={["buyer"]} />);
+    show(["buyer"]);
     fireEvent.click(await screen.findByRole("button", { name: "Cargar política" }));
     await screen.findByLabelText("Nivel de servicio (%)");
     fireEvent.click(screen.getByRole("button", { name: "Guardar nueva versión" }));
@@ -90,7 +99,7 @@ describe("purchasing section", () => {
   });
 
   it("is read-only for a viewer: no save or preview, a Spanish explanation instead", async () => {
-    render(<PoliciesScreen userRoles={["viewer"]} />);
+    show(["viewer"]);
     fireEvent.click(await screen.findByRole("button", { name: "Cargar política" }));
     await screen.findByLabelText("Nivel de servicio (%)");
     expect(screen.queryByRole("button", { name: "Guardar nueva versión" })).toBeNull();
@@ -100,7 +109,7 @@ describe("purchasing section", () => {
   });
 
   it("refuses an invalid number locally and names the field", async () => {
-    render(<PoliciesScreen userRoles={["buyer"]} />);
+    show(["buyer"]);
     fireEvent.click(await screen.findByRole("button", { name: "Cargar política" }));
     fireEvent.change(await screen.findByLabelText("Mínimo (unidades)"), { target: { value: "abc" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar nueva versión" }));
@@ -109,12 +118,13 @@ describe("purchasing section", () => {
 
   it("shows one unavailable section without hiding the others", async () => {
     vi.spyOn(api, "getPolicyConsole").mockResolvedValue(consoleData({ demand: { ok: false, error: "downstream_unavailable" } }));
-    render(<PoliciesScreen userRoles={["buyer"]} />);
+    show(["buyer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Demanda y criticidad/);
     expect((await screen.findByRole("alert")).textContent).toContain("no está disponible");
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeTruthy();
     tab(/Compras/);
-    expect(screen.getByText(/Presupuesto semanal vigente/)).toBeTruthy();
+    expect(await screen.findByText(/Presupuesto semanal vigente/)).toBeTruthy();
   });
 });
 
@@ -126,7 +136,7 @@ describe("feature 011: revisions, sources and audit", () => {
   it("saves a budget cap with the revision it read and shows a conflict in Spanish", async () => {
     vi.spyOn(api, "getPolicyConsole").mockResolvedValue(budgetConsole(3));
     const put = vi.spyOn(api, "putBudgetCap").mockRejectedValueOnce(new ApiError(412, "revision_conflict", 4)).mockResolvedValue({ weekly_budget: "500.00", revision: 4 });
-    render(<PoliciesScreen userRoles={["buyer"]} />);
+    show(["buyer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     fireEvent.change(screen.getByLabelText("Importe semanal (€)"), { target: { value: "500" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar presupuesto" }));
@@ -137,7 +147,7 @@ describe("feature 011: revisions, sources and audit", () => {
   it("explains a stale second factor on the budget save", async () => {
     vi.spyOn(api, "getPolicyConsole").mockResolvedValue(budgetConsole(0));
     vi.spyOn(api, "putBudgetCap").mockRejectedValue(new ApiError(403, "auth_mfa_stale"));
-    render(<PoliciesScreen userRoles={["buyer"]} />);
+    show(["buyer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     fireEvent.change(screen.getByLabelText("Importe semanal (€)"), { target: { value: "500" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar presupuesto" }));
@@ -156,7 +166,7 @@ describe("feature 011: revisions, sources and audit", () => {
         replenishment_cadence_days: { value: "7", source: "global", key: "*", revision: 1, valid_from: "2026-11-01" },
       },
     });
-    render(<PoliciesScreen userRoles={["viewer"]} />);
+    show(["viewer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     fireEvent.change(screen.getByLabelText("Ámbito"), { target: { value: "product" } });
     fireEvent.change(screen.getByLabelText("Categoría o SKU"), { target: { value: "SYN-0005" } });
@@ -172,14 +182,14 @@ describe("feature 011: revisions, sources and audit", () => {
     vi.spyOn(api, "getPolicyConsole").mockResolvedValue(consoleData({
       purchasing: { ok: true, data: { as_of: "2026-11-09", weekly_budget: null, policies: [{ scope: "product", key: null, revision: 1, in_force: null, orphaned: true }], orphaned: 1 } },
     }));
-    render(<PoliciesScreen userRoles={["viewer"]} />);
+    show(["viewer"]);
     expect(await screen.findByText(/Hay 1 política\(s\) de producto cuyo SKU ya no está en el catálogo/)).toBeTruthy();
     expect(screen.getByText(/SKU desconocido/)).toBeTruthy();                 // no ERP id stands in for the missing SKU
   });
 
   it("removes an override with the revision it read and confirms in Spanish", async () => {
     const clear = vi.spyOn(api, "clearPolicy").mockResolvedValue({ revision: 3 });
-    render(<PoliciesScreen userRoles={["viewer", "buyer"]} />);
+    show(["viewer", "buyer"]);
     fireEvent.click(await screen.findByRole("button", { name: "Cargar política" }));
     fireEvent.click(await screen.findByRole("button", { name: /Quitar política/ }));
     await waitFor(() => expect(clear).toHaveBeenCalledWith("global", "*", 2));
@@ -187,47 +197,44 @@ describe("feature 011: revisions, sources and audit", () => {
   });
 
   it("offers no way to remove an override to a viewer", async () => {
-    render(<PoliciesScreen userRoles={["viewer"]} />);
+    show(["viewer"]);
     fireEvent.click(await screen.findByRole("button", { name: "Cargar política" }));
     await screen.findByLabelText("Nivel de servicio (%)");
     expect(screen.queryByRole("button", { name: /Quitar política/ })).toBeNull();
   });
 
-  it("filters the audit by what changed, the outcome and the dates, and pages through it", async () => {
-    const audit = vi.spyOn(api, "getPolicyAudit").mockResolvedValue({ items: [], unavailable: [], truncated: ["procurement"], total: 120, page: 1, page_size: 50 });
-    render(<PoliciesScreen userRoles={["viewer", "buyer", "approver", "admin"]} />);
+  it("filters the audit by what changed, the outcome and the dates, and says how to reach the entries that cannot be opened", async () => {
+    const audit = mockPages({ "/policy-audit": (q) => ({ items: [], unavailable: [], truncated: ["procurement"], total: 1200, reachable: 2, page_info: pageInfo(q, 1200) }) });
+    show(["viewer", "buyer", "approver", "admin"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Auditoría de reglas/);
-    expect(await screen.findByText("Página 1 de 3 · 120 registros")).toBeTruthy();
-    expect(audit).toHaveBeenLastCalledWith({ page: 1 });
-    expect(screen.getByText(/solo los cambios más recientes de: /).textContent).toContain("Acota las fechas");
+    expect((await screen.findByText(/^Hay 1.200 registros/)).textContent).toContain("los 100 más recientes. Acota las fechas");
+    expect(audit).toHaveBeenLastCalledWith("/policy-audit", { page: 1, page_size: 50 });
     fireEvent.change(screen.getByLabelText("Qué cambió"), { target: { value: "budget" } });
-    fireEvent.change(screen.getByLabelText("Resultado", { selector: "#audit-outcome" }), { target: { value: "refused" } });
+    fireEvent.change(screen.getByLabelText("Resultado"), { target: { value: "refused" } });
     fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-11-01" } });
     fireEvent.change(screen.getByLabelText("Hasta"), { target: { value: "2026-11-09" } });
-    fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
-    await waitFor(() => expect(audit).toHaveBeenLastCalledWith({ scope: "budget", outcome: "refused", from: "2026-11-01", to: "2026-11-09", page: 1 }));
-    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
-    await waitFor(() => expect(audit).toHaveBeenLastCalledWith({ scope: "budget", outcome: "refused", from: "2026-11-01", to: "2026-11-09", page: 2 }));
-    expect((screen.getByRole("button", { name: "Anterior" }) as HTMLButtonElement).disabled).toBe(false);
+    const filters = { scope: "budget", outcome: "refused", from: "2026-11-01", to: "2026-11-09" };
+    await waitFor(() => expect(audit).toHaveBeenLastCalledWith("/policy-audit", { page: 1, page_size: 50, ...filters }));
   });
 
   it("shows the audit tab to admins only", async () => {
-    vi.spyOn(api, "getPolicyAudit").mockResolvedValue({
-      items: [{ at: "2026-11-09T10:00:00+00:00", actor: "buyer-1", action: "policy.saved", entity_id: "abc", outcome: "accepted" },
+    mockPages({ "/policy-audit": (q) => ({
+      items: [{ at: "2026-11-09T10:00:00+00:00", actor: "buyer-1", action: "policy.saved", entity_id: "abc", outcome: "accepted", before: null, after: { service_level: "0.975", min_units: 1250, active: true, mode: "on_request" } },
               { at: "2026-11-09T11:00:00+00:00", actor: "viewer-1", action: "access.refused", entity_id: "PUT /api/policies/global/*", outcome: "refused", reason_code: "forbidden_missing_role" }],
-      unavailable: ["inventory"], truncated: [], total: 2, page: 1, page_size: 50,
-    });
-    render(<PoliciesScreen userRoles={["viewer", "buyer"]} />);
+      unavailable: ["inventory"], truncated: [], total: 2, reachable: 1, page_info: pageInfo(q, 2),
+    }) });
+    show(["viewer", "buyer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     expect(screen.queryByRole("tab", { name: /Auditoría de reglas/ })).toBeNull();
     cleanup();
-    render(<PoliciesScreen userRoles={["viewer", "buyer", "approver", "admin"]} />);
+    show(["viewer", "buyer", "approver", "admin"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Auditoría de reglas/);
     const table = await screen.findByRole("table", { name: "Auditoría de reglas de negocio" });
     expect(within(table).getByText("Política guardada")).toBeTruthy();
-    expect(within(table).getByText(/denegado \(forbidden_missing_role\)/)).toBeTruthy();
+    expect(within(table).getByText("Nivel de servicio: 97,5 %, Mínimo (unidades): 1.250, Activa: Sí, Modo: Solo bajo pedido")).toBeTruthy();
+    expect(within(table).getByText("denegado (le falta el rol)")).toBeTruthy();
     expect(screen.getByText(/No se pudo leer la auditoría de: inventario/)).toBeTruthy();
   });
 });
@@ -240,7 +247,7 @@ describe("safety stock section", () => {
   });
 
   const lookup = async () => {
-    render(<PoliciesScreen userRoles={["buyer"]} />);
+    show(["buyer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Stock de seguridad/);
     fireEvent.change(await screen.findByLabelText("SKU"), { target: { value: "SYN-0005" } });
@@ -270,14 +277,14 @@ describe("safety stock section", () => {
 
   it("an approver sees the queue with approve and reject; a buyer sees the queue without them", async () => {
     const decide = vi.spyOn(api, "decideOverride").mockResolvedValue({ ...pending, status: "approved" });
-    render(<PoliciesScreen userRoles={["viewer", "approver"]} />);
+    show(["viewer", "approver"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Stock de seguridad/);
     expect(await screen.findByText(/recomendado 2, solicitado 6/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Aprobar" }));
     await waitFor(() => expect(decide).toHaveBeenCalledWith("r1", "approve"));
     cleanup();
-    render(<PoliciesScreen userRoles={["viewer", "buyer"]} />);
+    show(["viewer", "buyer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Stock de seguridad/);
     await screen.findByText(/recomendado 2, solicitado 6/);
@@ -286,7 +293,7 @@ describe("safety stock section", () => {
 
   it("explains a self-approval refusal in Spanish", async () => {
     vi.spyOn(api, "decideOverride").mockRejectedValue(new ApiError(403, "policy_override_self_approval"));
-    render(<PoliciesScreen userRoles={["approver"]} />);
+    show(["approver"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Stock de seguridad/);
     fireEvent.click(await screen.findByRole("button", { name: "Aprobar" }));
@@ -299,7 +306,7 @@ describe("demand and forecast sections", () => {
     const add = vi.spyOn(api, "addExclusion").mockResolvedValue({ id: 8 });
     const toggle = vi.spyOn(api, "toggleExclusion").mockResolvedValue({});
     const rule = vi.spyOn(api, "putCensoringRule").mockResolvedValue({});
-    render(<PoliciesScreen userRoles={["buyer"]} />);
+    show(["buyer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Demanda y criticidad/);
     expect(await screen.findByText(/todos los productos · cierre del negocio/)).toBeTruthy();
@@ -326,7 +333,7 @@ describe("demand and forecast sections", () => {
       ] } },
     }));
     const rule = vi.spyOn(api, "putCensoringRule").mockResolvedValue({});
-    render(<PoliciesScreen userRoles={["buyer"]} />);
+    show(["buyer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Demanda y criticidad/);
     expect(await screen.findByLabelText(/Días seguidos sin stock.*\(clase A\)/)).toHaveProperty("value", "3");
@@ -342,7 +349,7 @@ describe("demand and forecast sections", () => {
 
   it("asks for the segment or SKU before saving a scoped rule", async () => {
     const rule = vi.spyOn(api, "putCensoringRule").mockResolvedValue({});
-    render(<PoliciesScreen userRoles={["buyer"]} />);
+    show(["buyer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Demanda y criticidad/);
     fireEvent.change(await screen.findByLabelText("Valor de la regla (días)"), { target: { value: "2" } });
@@ -354,7 +361,7 @@ describe("demand and forecast sections", () => {
   it("changes clinical criticality only through an explicit toggle", async () => {
     vi.spyOn(api, "getCriticality").mockResolvedValue({ products: [{ sku: "SYN-0005", name: "Producto Sintético", clinical_critical: false, variants: 1 }] });
     const set = vi.spyOn(api, "setCriticality").mockResolvedValue({});
-    render(<PoliciesScreen userRoles={["buyer"]} />);
+    show(["buyer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Demanda y criticidad/);
     fireEvent.click(await screen.findByRole("button", { name: "Cargar política" }));
@@ -364,7 +371,7 @@ describe("demand and forecast sections", () => {
 
   it("edits a forecast parameter with its revision and refuses a non-number", async () => {
     const put = vi.spyOn(api, "putParameter").mockResolvedValue({ revision: 1 });
-    render(<PoliciesScreen userRoles={["buyer"]} />);
+    show(["buyer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Parámetros de previsión/);
     const input = await screen.findByLabelText("Plazo de entrega considerado (días)");
@@ -377,7 +384,7 @@ describe("demand and forecast sections", () => {
   });
 
   it("hides every edit control from a viewer", async () => {
-    render(<PoliciesScreen userRoles={["viewer"]} />);
+    show(["viewer"]);
     await screen.findByText(/Presupuesto semanal vigente/);
     tab(/Parámetros de previsión/);
     await screen.findByLabelText("Plazo de entrega considerado (días)");
@@ -387,25 +394,23 @@ describe("demand and forecast sections", () => {
 });
 
 describe("screen-level load states (feature 021, T037)", () => {
-  it("a role refusal shows only the no-access view: no tabs, no placeholder, no retry", async () => {
+  it("a role refusal shows only the no-access view inside its tab: no placeholder, no retry", async () => {
     vi.spyOn(api, "getPolicyConsole").mockRejectedValue(new ApiError(403, "auth_forbidden_role"));
-    const { container } = render(<MemoryRouter><PoliciesScreen userRoles={["viewer"]} /></MemoryRouter>);
+    const { container } = show(["viewer"]);
     expect(await screen.findByText("Tu rol no permite ver esta sección.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Ir al panel de control" })).toBeTruthy();
-    expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
     expect(container.querySelector('[aria-busy="true"], .mmi-skeleton')).toBeNull();
   });
 
-  it("any other failure shows one error with a retry and no placeholder; a successful retry shows the tabs", async () => {
+  it("any other failure shows one error with a retry and no placeholder; a successful retry shows the section", async () => {
     const get = vi.spyOn(api, "getPolicyConsole").mockRejectedValueOnce(new ApiError(500, "internal_error")).mockResolvedValue(consoleData());
-    const { container } = render(<MemoryRouter><PoliciesScreen userRoles={["viewer"]} /></MemoryRouter>);
+    const { container } = show(["viewer"]);
     expect(await screen.findByRole("button", { name: "Reintentar" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Reintentar" })).toHaveLength(1);
-    expect(screen.queryByRole("tablist")).toBeNull();
     expect(container.querySelector('[aria-busy="true"], .mmi-skeleton')).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
-    expect(await screen.findByRole("tablist")).toBeTruthy();
+    expect(await screen.findByText(/Presupuesto semanal vigente/)).toBeTruthy();
     expect(get).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
   });

@@ -85,7 +85,7 @@ class Unit(Enum):
     percent = 'percent'
 
 
-class State1(Enum):
+class State3(Enum):
     ok = 'ok'
     no_data = 'no_data'
     stale = 'stale'
@@ -150,7 +150,7 @@ class DrillPage(BaseModel):
     ]
 
 
-class Key1(Enum):
+class Key2(Enum):
     demand_forecast = 'demand_forecast'
     abc_xyz = 'abc_xyz'
     expiry_bands = 'expiry_bands'
@@ -168,7 +168,7 @@ class RangeAvailable(BaseModel):
     to: date_aliased | None = None
 
 
-class State2(Enum):
+class State4(Enum):
     ok = 'ok'
     no_data = 'no_data'
     error = 'error'
@@ -178,13 +178,13 @@ class ChartSeries(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    key: Key1
+    key: Key2
     title_key: str
     summary_params: dict[str, Any] | None = None
     columns: list[str]
     rows: list[list[Any]]
     range_available: RangeAvailable | None = None
-    state: State2
+    state: State4
 
 
 class Period(BaseModel):
@@ -218,7 +218,7 @@ class Indicator(BaseModel):
         ),
     ]
     unit: Unit
-    state: State1
+    state: State3
     basis: str
     definition_key: str
     freshness: DataFreshness

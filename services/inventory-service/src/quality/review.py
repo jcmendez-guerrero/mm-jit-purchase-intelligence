@@ -31,6 +31,7 @@ class ReviewItem:
     quantity: int
     created_at_raw: str
     codes: list[str]
+    created_at: datetime | None
 
 
 def list_open(conn: Connection) -> list[ReviewItem]:
@@ -38,7 +39,7 @@ def list_open(conn: Connection) -> list[ReviewItem]:
     rows = conn.execute(select(stock_movements).where(stock_movements.c.quarantined, stock_movements.c.external_id.not_in(decided))
                         .order_by(stock_movements.c.external_id)).all()
     return [ReviewItem(r.external_id, r.variant_id, r.reason, r.quantity, r.created_at_raw,
-                       [c for c in (r.quarantine_codes or "").split(",") if c]) for r in rows]
+                       [c for c in (r.quarantine_codes or "").split(",") if c], r.created_at_utc) for r in rows]
 
 
 def decide(conn: Connection, ids: Iterable[int], decision: str, by: str, now: datetime | None = None) -> int:

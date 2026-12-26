@@ -3,6 +3,8 @@
 import csv
 import io
 import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from db.tables import audit_events
 from routes import admin_audit
@@ -35,6 +37,8 @@ def test_filters_by_person_action_outcome_and_range_and_pages_with_a_cursor():
     assert {r["id"] for r in first["items"]}.isdisjoint(r["id"] for r in second["items"])
     assert api("GET", "/api/admin/audit?outcome=weird", admin_headers()).status_code == 422
     assert api("GET", "/api/admin/audit?from=not-a-date", admin_headers()).status_code == 422
+    today = datetime.now(ZoneInfo("Europe/Madrid")).date().isoformat()
+    assert api("GET", f"/api/admin/audit?from={today}&to={today}", admin_headers()).json()["items"]        # the last day of the interval is included
 
 
 def test_only_admins_see_the_trail_and_the_refusal_is_audited():

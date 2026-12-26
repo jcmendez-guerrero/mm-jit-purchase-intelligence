@@ -15,10 +15,11 @@ function devicePrefersDark(): boolean {
 
 export function applyTheme(root: HTMLElement = document.documentElement): void {
   root.setAttribute("data-theme", resolveTheme(preferencesStore.get().appearance, devicePrefersDark()));
+  root.setAttribute("data-nav", preferencesStore.get().nav);
 }
 
 /**
- * Keeps data-theme in step with the saved choice and, for "system", with the device. public/theme-init.js sets the
+ * Keeps data-theme and data-nav in step with the saved choice and, for "system", with the device. public/theme-init.js sets the
  * first value before paint; this takes over once the app runs. Returns a function that stops the sync.
  */
 export function startThemeSync(): () => void {

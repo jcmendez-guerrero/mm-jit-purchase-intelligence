@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
+import type React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ProposalLine, SupplierLinkRow, SupplierReviewItem, SupplierSummary } from "../../src/api/client";
+import { ProposalLine, SupplierLinkRow, SupplierReviewItem, SupplierSummary } from "../../src/api/client";
 import { LinksPanel } from "../../src/features/suppliers/LinksPanel";
-import { SupplierReview } from "../../src/features/suppliers/SupplierReview";
+import { SupplierReview, useSupplierReview } from "../../src/features/suppliers/SupplierReview";
 import { ProposalLineExplanation } from "../../src/features/proposals/ProposalLineExplanation";
 import "../../src/i18n";
+import { listOf, mockPages, renderAt } from "./paged";
+
+/** The list with its own view, as the screen gives it. */
+const Review: React.FC<Omit<React.ComponentProps<typeof SupplierReview>, "view">> = (props) => <SupplierReview view={useSupplierReview()} {...props} />;
 
 /** T040 (FR-035): the exchange rate behind a converted cost, and the suppliers left out for lack of one, are on screen. */
 
@@ -17,7 +22,7 @@ const usdLink = (over: Partial<SupplierLinkRow> = {}): SupplierLinkRow => ({
   sku: "SYN-000001", name: "Pienso sintético", cost: "1.1000", currency: "USD", cost_source: "siweb_product_supplier", includes_recargo: false, pack_size: null, min_qty: null,
   verified_at: "2026-11-08T10:00:00Z", erp_link: "link_with_cost", fx_state: "ok", eur_equivalent: "0.8800", fx_rate: "0.8", fx_date: "2026-11-06", ...over,
 });
-const review = (kind: string): SupplierReviewItem => ({ id: "r1", kind, supplier_id: "s1", detail: "USD", status: "open", created_at: "x" });
+const review = (kind: string): SupplierReviewItem => ({ id: "r1", kind, supplier_id: "s1", detail: "USD", status: "open", supplier_name: "Proveedor Sintético Dólar", created_at: "2026-12-20T09:00:00Z" });
 
 afterEach(() => {
   cleanup();
@@ -26,42 +31,42 @@ afterEach(() => {
 
 describe("review list", () => {
   it("explains a supplier left out for lack of an exchange rate, with the currency", async () => {
-    vi.spyOn(api, "getSupplierReviewItems").mockResolvedValue([review("fx_rate_missing")]);
-    render(<SupplierReview suppliers={[sup()]} onChanged={() => undefined} />);
+    mockPages({ "/suppliers/review-items/page": listOf([review("fx_rate_missing")]) });
+    renderAt(<Review suppliers={[sup()]} onChanged={() => undefined} />);
     expect(await screen.findByText(/Sin tipo de cambio guardado/)).toBeTruthy();
     expect(screen.getByText(/Proveedor Sintético Dólar/)).toBeTruthy();
-    expect(screen.getByText(/USD/)).toBeTruthy();
+    expect(screen.getByText("USD")).toBeTruthy();
   });
 
   it("explains a rate older than seven days", async () => {
-    vi.spyOn(api, "getSupplierReviewItems").mockResolvedValue([review("fx_rate_stale")]);
-    render(<SupplierReview suppliers={[sup()]} onChanged={() => undefined} />);
+    mockPages({ "/suppliers/review-items/page": listOf([review("fx_rate_stale")]) });
+    renderAt(<Review suppliers={[sup()]} onChanged={() => undefined} />);
     expect(await screen.findByText(/más de 7 días/)).toBeTruthy();
   });
 });
 
 describe("links of a foreign supplier", () => {
   it("shows the cost in its own currency with the euro equivalent, the rate and its day", async () => {
-    vi.spyOn(api, "getSupplierLinks").mockResolvedValue([usdLink()]);
-    render(<LinksPanel supplier={sup()} canManage={false} />);
+    mockPages({ "/suppliers/s1/links/page": listOf([usdLink()]) });
+    renderAt(<LinksPanel supplier={sup()} canManage={false} assigned={0} />);
     expect(await screen.findByText("SYN-000001")).toBeTruthy();
     expect(screen.getByText(/1,10\s*US\$/)).toBeTruthy();                               // never shown as euros
     expect(screen.getByText(/0,88 €.*tipo 0,8 del 06\/11\/2026/)).toBeTruthy();
   });
 
   it("says why there is no equivalent when the rate is missing or old", async () => {
-    vi.spyOn(api, "getSupplierLinks").mockResolvedValue([usdLink({ fx_state: "missing", eur_equivalent: null, fx_rate: null, fx_date: null })]);
-    const first = render(<LinksPanel supplier={sup()} canManage={false} />);
+    mockPages({ "/suppliers/s1/links/page": listOf([usdLink({ fx_state: "missing", eur_equivalent: null, fx_rate: null, fx_date: null })]) });
+    const first = renderAt(<LinksPanel supplier={sup()} canManage={false} assigned={0} />);
     expect(await screen.findByText(/Sin tipo de cambio válido/)).toBeTruthy();
     first.unmount();
-    vi.spyOn(api, "getSupplierLinks").mockResolvedValue([usdLink({ fx_state: "stale", eur_equivalent: null })]);
-    render(<LinksPanel supplier={sup()} canManage={false} />);
+    mockPages({ "/suppliers/s1/links/page": listOf([usdLink({ fx_state: "stale", eur_equivalent: null })]) });
+    renderAt(<LinksPanel supplier={sup()} canManage={false} assigned={0} />);
     expect(await screen.findByText(/tipo de cambio de más de 7 días \(06\/11\/2026\)/i)).toBeTruthy();
   });
 
   it("keeps euro costs exactly as before", async () => {
-    vi.spyOn(api, "getSupplierLinks").mockResolvedValue([usdLink({ currency: "EUR", cost: "2.5000", fx_state: null, eur_equivalent: null, fx_rate: null, fx_date: null })]);
-    render(<LinksPanel supplier={sup({ currency: "EUR" })} canManage={false} />);
+    mockPages({ "/suppliers/s1/links/page": listOf([usdLink({ currency: "EUR", cost: "2.5000", fx_state: null, eur_equivalent: null, fx_rate: null, fx_date: null })]) });
+    renderAt(<LinksPanel supplier={sup({ currency: "EUR" })} canManage={false} assigned={0} />);
     expect(await screen.findByText("2,50 €")).toBeTruthy();
     expect(screen.queryByText(/tipo/)).toBeNull();
   });

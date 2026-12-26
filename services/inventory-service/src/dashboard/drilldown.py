@@ -8,10 +8,12 @@ from decimal import Decimal
 from typing import Any
 
 from db.tables import demand_observations, product_segments, variants
+from mmi_common.paging import PageQuery, paginate
 from risk.daily import evaluate_risks
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.engine import Connection
 
+from dashboard.filters import MAX_SPAN_DAYS
 from dashboard.kpis import (
     EXPIRY_DAYS,
     FORECAST_DAYS,
@@ -22,10 +24,10 @@ from dashboard.kpis import (
     valued_lots_dated,
     variant_scope,
 )
+from dashboard.roles import MONEY_DRILL_KINDS
 
 KINDS = ("inventory_value", "coverage", "stockout_risk", "expiry_risk", "abc_xyz", "trend_day", "demand", "forecast", "capital", "expiry_band")
 BANDS = ("expired", "d0_30", "d31_60")       # the 60-day expiry horizon of the card, cut in three; together they equal the expiring value
-MAX_DEMAND_DAYS = 730
 DEFAULT_LIMIT = 50
 SORTS = ("sku", "name", "figure")      # the only columns a caller may sort by; ties always fall back to SKU ascending
 MAX_LIMIT = 200
@@ -42,10 +44,18 @@ def _fmt(v: Decimal, places: str = "0.01") -> str:
 
 
 def drilldown(conn: Connection, kind: str, today: date, f: Filters, forecast: ForecastMeans | None = None, abc: str | None = None, xyz: str | None = None,
-              day: str | None = None, limit: int = DEFAULT_LIMIT, offset: int = 0, sort: str | None = None, order: str | None = None, days: int | None = None, band: str | None = None, end: date | None = None) -> dict[str, Any]:
+              day: str | None = None, limit: int = DEFAULT_LIMIT, offset: int = 0, sort: str | None = None, order: str | None = None, days: int | None = None, band: str | None = None, end: date | None = None,
+              money: bool = True, query: PageQuery | None = None) -> dict[str, Any]:
+    """``money=False`` (a role without cost access): a money figure is listed by SKU and cannot be sorted by, because the order would follow the hidden amounts.
+    ``query`` (feature 023) searches, sorts and pages in place of ``limit``, ``offset``, ``sort`` and ``order``; ``total`` then counts the matches and ``sum`` still covers the whole figure."""
+    if query is not None:
+        sort, order = query.sort, query.order
     if (kind not in KINDS or not 0 < limit <= MAX_LIMIT or offset < 0 or sort not in (None, *SORTS) or order not in (None, "asc", "desc")
             or (order is not None and sort is None)):
         raise DrillError()
+    hidden = not money and kind in MONEY_DRILL_KINDS
+    if hidden and sort == "figure":
+        raise DrillError("role_not_allowed")
     scope = variant_scope(conn, f)
     figures: list[tuple[int, Decimal | None, str]]            # (variant, sort key, shown figure); sorted by key, descending unless noted
     descending = True
@@ -86,17 +96,14 @@ def drilldown(conn: Connection, kind: str, today: date, f: Filters, forecast: Fo
                 by_variant[vid] = by_variant.get(vid, Decimal(0)) + value
         figures = [(v, x, _fmt(x)) for v, x in by_variant.items()]
     elif kind == "demand":
-        if days is None or not 0 < days <= MAX_DEMAND_DAYS:
+        if days is None or not 0 < days <= MAX_SPAN_DAYS:
             raise DrillError()
         last = end or today
-        dq = select(demand_observations.c.variant_id, demand_observations.c.demand_qty, demand_observations.c.censored).where(
-            demand_observations.c.day > last - timedelta(days=days), demand_observations.c.day <= last)
+        dq = select(demand_observations.c.variant_id, func.sum(demand_observations.c.demand_qty).label("units")).where(
+            ~demand_observations.c.censored, demand_observations.c.day > last - timedelta(days=days), demand_observations.c.day <= last)
         if f.warehouse_id is not None:
             dq = dq.where(demand_observations.c.warehouse_id == f.warehouse_id)
-        sold: dict[int, int] = {}
-        for r in conn.execute(dq).all():
-            if r.variant_id in scope and not r.censored:         # the card leaves censored days out (stock-outs), so the rows do too
-                sold[r.variant_id] = sold.get(r.variant_id, 0) + r.demand_qty
+        sold = {r.variant_id: int(r.units) for r in conn.execute(dq.group_by(demand_observations.c.variant_id)).all() if r.variant_id in scope}     # the card leaves censored days out (stock-outs), so the rows do too
         figures = [(v, Decimal(u), str(u)) for v, u in sold.items() if u > 0]
     elif kind == "forecast":
         if forecast is None:
@@ -127,7 +134,9 @@ def drilldown(conn: Connection, kind: str, today: date, f: Filters, forecast: Fo
         figures = [(v, Decimal(u), str(u)) for v, u in units.items() if u > 0]
     info = {r.external_id: r for r in conn.execute(select(variants.c.external_id, variants.c.sku, variants.c.name)).all()}
     sku_of = lambda v: getattr(info.get(v), "sku", None) or ""                      # noqa: E731 - ties are broken by SKU, then id, so pages never shuffle
-    if sort is None:
+    if sort is None and (hidden or (query is not None and kind in ("stockout_risk", "expiry_risk"))):       # the risk lists have no figure to order by
+        figures.sort(key=lambda t: (sku_of(t[0]), t[0]))
+    elif sort is None:
         figures.sort(key=lambda t: (-(t[1] or 0) if descending else (t[1] or 0), sku_of(t[0]), t[0]))
     elif sort == "figure":
         flip = order == "desc"
@@ -135,7 +144,6 @@ def drilldown(conn: Connection, kind: str, today: date, f: Filters, forecast: Fo
     else:
         text = sku_of if sort == "sku" else (lambda v: (getattr(info.get(v), "name", None) or "").lower())
         figures.sort(key=lambda t: (text(t[0]), sku_of(t[0]), t[0]), reverse=order == "desc")
-    shown = figures[offset:offset + limit]
     total_sum = None                                                       # the rows add up to the figure: the sum covers every row, not only this page
     if kind in ("inventory_value", "abc_xyz", "capital", "expiry_band"):
         total_sum = _fmt(sum((k or Decimal(0) for _v, k, _s in figures), Decimal(0)))
@@ -143,6 +151,13 @@ def drilldown(conn: Connection, kind: str, today: date, f: Filters, forecast: Fo
         total_sum = forecast_sum
     elif kind in ("trend_day", "demand"):
         total_sum = str(int(sum((k or Decimal(0) for _v, k, _s in figures), Decimal(0))))
-    return {"kind": kind, "truncated": offset + limit < len(figures), "total": len(figures), "offset": offset, "sum": total_sum,
+    paged: dict[str, Any] = {}
+    if query is None:
+        shown, total_rows = figures[offset:offset + limit], len(figures)
+    else:
+        shown, page_info = paginate(figures, query, key=lambda t: t[0], sku=lambda t: sku_of(t[0]), search=lambda t: (sku_of(t[0]), getattr(info.get(t[0]), "name", None)),
+                                    sorts={"sku": lambda t: sku_of(t[0]) or None, "name": lambda t: getattr(info.get(t[0]), "name", None), "figure": lambda t: t[1] if t[2] else None})
+        limit, offset, total_rows, paged = query.page_size, (page_info["page"] - 1) * query.page_size, page_info["total"], {"page_info": page_info}
+    return {"kind": kind, "truncated": offset + limit < total_rows, "total": total_rows, "offset": offset, "sum": total_sum, **paged,
             "rows": [{"variant_id": v, "sku": getattr(info.get(v), "sku", None), "name": getattr(info.get(v), "name", None), "figure": s or None} for v, _k, s in shown]}
 

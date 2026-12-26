@@ -40,7 +40,7 @@ def delivery_configured() -> bool:
 
 
 def _mirror_items(now: datetime) -> list[dict[str, Any]]:
-    status = get_store().mirror_status(now, item_limit=100)
+    status = get_store().mirror_status(now, item_limit=10_000)
     return [{"kind": "mirror", "id": str(i["id"]), "state": "dead_lettered" if i["status"] == "failed" else "waiting", "attempts": i["attempts"],
              "reason_code": i["last_error_key"]} for i in status["items"]]
 
@@ -68,8 +68,9 @@ def _downstream_items(jobs: dict[str, Any], runs: dict[str, Any]) -> list[dict[s
     return out
 
 
-async def _queue(who: dict[str, Any], fc: ForecastClient, ops: OpsStore, now: datetime) -> tuple[list[dict[str, Any]], bool]:
-    jobs, runs = await _card(fc.forward("GET", "/imports/jobs", **who)), await _card(fc.forward("GET", "/runs", params={"limit": 10}, **who))
+async def _queue(who: dict[str, Any], fc: ForecastClient, ops: OpsStore, now: datetime, runs_limit: int = 10) -> tuple[list[dict[str, Any]], bool]:
+    """``runs_limit``: the alerts look at the last runs only, the list on screen at every one."""
+    jobs, runs = await _card(fc.forward("GET", "/imports/jobs", **who)), await _card(fc.forward("GET", "/runs", params={"limit": runs_limit}, **who))
     down = _downstream_items(jobs, runs)
     items = _mirror_items(now) + _message_items(ops, now, ops.settings()["backup_max_age_hours"]) + (down or [])
     return items, down is not None
@@ -109,7 +110,7 @@ def refresh_alerts(ops: OpsStore, now: datetime, source_last: dict[str, datetime
 # ---- queue ----
 @router.get("/ops/queue")
 async def queue(session: SessionData = Depends(require_roles("admin")), fc: ForecastClient = Depends(get_forecast_client)) -> dict[str, Any]:
-    items, _ = await _queue({"user_id": session.user_id, "roles": session.roles}, fc, get_ops(), datetime.now(UTC))
+    items, _ = await _queue({"user_id": session.user_id, "roles": session.roles}, fc, get_ops(), datetime.now(UTC), runs_limit=5000)
     return {"items": items}
 
 

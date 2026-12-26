@@ -24,6 +24,10 @@
     "name": {
       "type": ["string", "null"]
     },
+    "origin": {
+      "enum": ["erp", "local_export"],
+      "description": "Feature 023: local_export is a product loaded from a local file, not collected from the ERP; absent means erp"
+    },
     "stock": {
       "type": "object",
       "additionalProperties": false,
@@ -109,6 +113,11 @@
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,36}$",
               "description": "Public supplier id of the latest lot cost"
+            },
+            "name": {
+              "type": ["string", "null"],
+              "maxLength": 200,
+              "description": "Feature 023: added by the gateway from the supplier list; absent or null when it is not known"
             }
           }
         }

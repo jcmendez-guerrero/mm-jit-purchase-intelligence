@@ -48,12 +48,6 @@ describe("SeverityRuler", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
-  it("shows only the total when the split is not reliable", () => {
-    render(<SeverityRuler counts={counts} total={7} splitReliable={false} active={null} onSelect={() => undefined} />);
-    expect(screen.getByText("Productos con riesgo de rotura de stock: 7")).toBeTruthy();
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
-  });
-
   it("animates only when asked, so refetches and filters never replay it", () => {
     const { container, rerender } = render(<SeverityRuler counts={counts} active={null} onSelect={() => undefined} animate />);
     expect(container.querySelector(".mmi-ruler--animate")).toBeTruthy();

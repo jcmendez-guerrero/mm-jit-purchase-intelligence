@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/risk_page.v1",
+  "title": "RiskPage",
+  "description": "GET /risk/page: replenishment, expiry and data alerts under every Panel filter, with the stockout counts by severity (feature 023).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["page_info", "items", "severities"],
+  "properties": {
+    "page_info": {
+      "$ref": "page_info.v1.schema.json"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sku",
+          "name",
+          "risk_type",
+          "explanation_key",
+          "severity",
+          "available",
+          "expiry_date"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "integer",
+            "description": "Service-to-service only; the gateway removes it"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": ["string", "null"]
+          },
+          "risk_type": {
+            "enum": ["stockout", "expiry", "data_quality"]
+          },
+          "explanation_key": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "out_of_stock",
+              "imminent",
+              "below_reorder_point",
+              "expired",
+              "near",
+              null
+            ]
+          },
+          "available": {
+            "type": ["integer", "null"]
+          },
+          "expiry_date": {
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "params": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "severities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["out_of_stock", "imminent", "below_reorder_point"],
+      "properties": {
+        "out_of_stock": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "imminent": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "below_reorder_point": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

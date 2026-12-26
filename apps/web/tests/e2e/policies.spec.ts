@@ -13,7 +13,7 @@ async function backend(page: Page, roles: string[]) {
   });
   await page.route("**/api/me", (r) => r.fulfill(json({ user_id: "buyer-1", roles, mfa_auth_time: new Date().toISOString(), csrf_token: "csrf" })));
   await page.route("**/api/dashboard/risk*", (r) => r.fulfill(json([])));
-  await page.route("**/api/policy-console", (r) => r.fulfill(json({
+  await page.route("**/api/policy-console*", (r) => r.fulfill(json({
     purchasing: { ok: true, data: { as_of: "2026-11-09", weekly_budget: null, policies: [{ scope: "global", key: "*", revision: state.revision, in_force: null }] } },
     demand: { ok: true, data: { exclusions: [], rules: [] } }, forecast: { ok: true, data: { as_of: "2026-11-09", parameters: [] } },
   })));
@@ -49,7 +49,7 @@ test.describe("Policy console (T083)", () => {
     await page.getByLabel("Nivel de servicio (%)").fill("99");
     await page.click("button:has-text('Previsualizar efecto')");
     await expect(page.getByText("Productos afectados: 1")).toBeVisible();
-    await expect(page.getByText("SKU SYN-0005: 4 → 9 unidades")).toBeVisible();
+    await expect(page.getByRole("row", { name: "SYN-0005 4 9" })).toBeVisible();
     expect(state.saved).toHaveLength(0);
     await page.click("button:has-text('Guardar nueva versión')");
     await expect(page.getByText("Política guardada (versión 2)")).toBeVisible();

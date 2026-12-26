@@ -24,7 +24,7 @@ export interface UserToken {
   /**
    * The roles the user holds after the registry check; never expanded (services expand admin themselves)
    */
-  roles: ("viewer" | "buyer" | "approver" | "admin")[];
+  roles: ("viewer" | "buyer" | "approver" | "admin" | "shop")[];
   /**
    * Unix seconds of the user's last second-factor confirmation; 0 when unknown
    */

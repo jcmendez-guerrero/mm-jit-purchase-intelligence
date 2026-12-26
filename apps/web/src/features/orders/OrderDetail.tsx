@@ -4,6 +4,7 @@ import { api, ApiError, errorMessage, SpecialOrder } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { DataTable } from "../../ui/DataTable";
 import { BlockedCustomer, CustomerContact } from "./OrderCustomer";
 import { OrderEdit } from "./OrderEdit";
 import { customerText, day } from "./ordersModel";
@@ -102,125 +103,126 @@ export const OrderDetail: React.FC<{
       {order.customer_state === "blocked" && isAdmin && (
         <BlockedCustomer orderId={order.id} />
       )}
-      <div className="mmi-table-wrapper">
-        <table className="mmi-table" aria-label={t("orders.detail.lines")}>
-          <thead>
-            <tr>
-              <th>{t("common.sku")}</th>
-              <th>{t("common.product")}</th>
-              <th>{t("common.quantity")}</th>
-              <th>{t("common.status")}</th>
-              <th>{t("common.actions")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {order.lines.map((l) => (
-              <tr key={l.id}>
-                <td>{l.sku ?? t("common.no_sku")}</td>
-                <td>{l.product_name ?? l.description ?? ""}</td>
-                <td>
-                  {l.qty}
-                  {l.received_qty
-                    ? ` (${t("orders.detail.received_qty", { n: l.received_qty })})`
-                    : ""}
-                </td>
-                <td>
-                  {[
-                    t(`orders.state.${l.state}`),
-                    ...l.flags
-                      .filter((f) => f !== "customer_review") // told once above, for the whole order
-                      .map((f) => t(`orders.flag.${f}`)),
-                  ].join(" · ")}
-                </td>
-                <td>
-                  {l.state === "received" && (
-                    <Button
-                      small
-                      onClick={() => setConfirm({ kind: "hand", line: l.id })}
-                    >
-                      {t("orders.detail.hand_over")}
-                    </Button>
-                  )}
-                  {onTheWay(l) > 0 && (
-                    <>
-                      <label htmlFor={`got-${l.id}`}>
-                        {t("orders.detail.received_input", {
-                          max: onTheWay(l),
-                        })}
-                      </label>
-                      <input
-                        id={`got-${l.id}`}
-                        className="mmi-input"
-                        inputMode="numeric"
-                        aria-invalid={
-                          receivable(l, got[l.id]) ? undefined : true
-                        }
-                        maxLength={6}
-                        value={got[l.id] ?? String(onTheWay(l))}
-                        onChange={(e) =>
-                          setGot({ ...got, [l.id]: e.target.value })
-                        }
-                      />
-                      <Button
-                        small
-                        variant="secondary"
-                        loading={busy}
-                        disabled={!receivable(l, got[l.id])}
-                        onClick={() =>
-                          act(() =>
-                            api.specialOrderAction(
-                              order.id,
-                              { line: l.id, step: "received" },
-                              { qty: Number(got[l.id] ?? onTheWay(l)) },
-                            ),
-                          )
-                        }
-                      >
-                        {t("orders.detail.mark_received")}
-                      </Button>
-                    </>
-                  )}
-                  {l.state === "pending_link" && canLink && (
-                    <>
-                      <label
-                        htmlFor={`link-${l.id}`}
-                        className="mmi-visually-hidden"
-                      >
-                        {t("orders.detail.link_sku")}
-                      </label>
-                      <input
-                        id={`link-${l.id}`}
-                        className="mmi-input"
-                        value={sku[l.id] ?? ""}
-                        maxLength={60}
-                        onChange={(e) =>
-                          setSku({ ...sku, [l.id]: e.target.value })
-                        }
-                      />
-                      <Button
-                        small
-                        variant="secondary"
-                        disabled={!sku[l.id]}
-                        onClick={() =>
-                          act(() =>
-                            api.specialOrderAction(
-                              order.id,
-                              { line: l.id, step: "link" },
-                              { sku: sku[l.id] },
-                            ),
-                          )
-                        }
-                      >
-                        {t("orders.detail.link")}
-                      </Button>
-                    </>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        id="lineas-pedido"
+        ariaLabel={t("orders.detail.lines")}
+        hideToolbar
+        rows={order.lines}
+        rowKey={(l) => l.id}
+        columns={[
+          { id: "sku", header: t("common.sku"), cell: (l) => l.sku ?? t("common.no_sku"), sortValue: (l) => l.sku },
+          { id: "name", header: t("common.product"), cell: (l) => l.product_name ?? l.description ?? "", sortValue: (l) => l.product_name ?? l.description },
+          {
+            id: "qty",
+            header: t("common.quantity"),
+            align: "end",
+            sortValue: (l) => l.qty,
+            cell: (l) => `${l.qty}${l.received_qty ? ` (${t("orders.detail.received_qty", { n: l.received_qty })})` : ""}`,
+          },
+          {
+            id: "state",
+            header: t("common.status"),
+            cell: (l) =>
+              [
+                t(`orders.state.${l.state}`),
+                ...l.flags
+                  .filter((f) => f !== "customer_review") // told once above, for the whole order
+                  .map((f) => t(`orders.flag.${f}`)),
+              ].join(" · "),
+          },
+          {
+            id: "actions",
+            header: t("common.actions"),
+            cell: (l) => (
+              <>
+              {l.state === "received" && (
+                <Button
+                  small
+                  variant="secondary"
+                  onClick={() => setConfirm({ kind: "hand", line: l.id })}
+                >
+                  {t("orders.detail.hand_over")}
+                </Button>
+              )}
+              {onTheWay(l) > 0 && (
+                <>
+                  <label htmlFor={`got-${l.id}`}>
+                    {t("orders.detail.received_input", {
+                      max: onTheWay(l),
+                    })}
+                  </label>
+                  <input
+                    id={`got-${l.id}`}
+                    className="mmi-input"
+                    inputMode="numeric"
+                    aria-invalid={
+                      receivable(l, got[l.id]) ? undefined : true
+                    }
+                    maxLength={6}
+                    value={got[l.id] ?? String(onTheWay(l))}
+                    onChange={(e) =>
+                      setGot({ ...got, [l.id]: e.target.value })
+                    }
+                  />
+                  <Button
+                    small
+                    variant="secondary"
+                    loading={busy}
+                    disabled={!receivable(l, got[l.id])}
+                    onClick={() =>
+                      act(() =>
+                        api.specialOrderAction(
+                          order.id,
+                          { line: l.id, step: "received" },
+                          { qty: Number(got[l.id] ?? onTheWay(l)) },
+                        ),
+                      )
+                    }
+                  >
+                    {t("orders.detail.mark_received")}
+                  </Button>
+                </>
+              )}
+              {l.state === "pending_link" && canLink && (
+                <>
+                  <label
+                    htmlFor={`link-${l.id}`}
+                    className="mmi-visually-hidden"
+                  >
+                    {t("orders.detail.link_sku")}
+                  </label>
+                  <input
+                    id={`link-${l.id}`}
+                    className="mmi-input"
+                    value={sku[l.id] ?? ""}
+                    maxLength={60}
+                    onChange={(e) =>
+                      setSku({ ...sku, [l.id]: e.target.value })
+                    }
+                  />
+                  <Button
+                    small
+                    variant="secondary"
+                    disabled={!sku[l.id]}
+                    onClick={() =>
+                      act(() =>
+                        api.specialOrderAction(
+                          order.id,
+                          { line: l.id, step: "link" },
+                          { sku: sku[l.id] },
+                        ),
+                      )
+                    }
+                  >
+                    {t("orders.detail.link")}
+                  </Button>
+                </>
+              )}
+              </>
+            ),
+          },
+        ]}
+      />
       {open && <OrderEdit order={order} busy={busy} onSave={act} />}
       {open && (
         <Button

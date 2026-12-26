@@ -28,7 +28,45 @@
   display: none; /* below 1024 px the navigation lives in the drawer */
   background: var(--mmi-surface);
   flex-direction: column;
+}
+
+.mmi-rail .mmi-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: var(--mmi-space-3);
+}
+
+.mmi-rail__isotipo {
+  display: none; /* takes the place of the logo when the panel is collapsed */
+  justify-content: center;
+  padding: var(--mmi-space-4) 0;
+  background: var(--mmi-blanco);
+}
+
+.mmi-rail__isotipo img {
+  height: 2.25rem;
+  width: auto;
+}
+
+.mmi-nav__toggle {
+  display: flex;
+  align-items: center;
   gap: var(--mmi-space-3);
+  min-height: var(--mmi-target-touch);
+  margin: var(--mmi-space-2) var(--mmi-space-3);
+  padding: 0 var(--mmi-space-3);
+  border: 0;
+  border-radius: var(--mmi-radius-control);
+  background: transparent;
+  color: var(--mmi-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.mmi-nav__toggle:hover {
+  background: var(--mmi-hover);
 }
 
 .mmi-logo-plate {
@@ -86,9 +124,10 @@
 }
 
 .mmi-nav__link[aria-current="page"] {
-  background: var(--mmi-primary);
-  color: var(--mmi-on-primary);
-  font-weight: 600;
+  background: var(--mmi-selected);
+  box-shadow: inset 4px 0 0 var(--mmi-primary); /* the bar marks the current screen without relying on colour */
+  color: var(--mmi-title);
+  font-weight: 700;
 }
 
 .mmi-main-col {
@@ -96,6 +135,8 @@
 }
 
 .mmi-topbar {
+  background: var(--mmi-surface);
+  border-bottom: 1px solid var(--mmi-border);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -118,7 +159,7 @@
 
 .mmi-content {
   max-width: var(--mmi-content-max);
-  padding: var(--mmi-space-3) var(--mmi-space-5) var(--mmi-space-7);
+  padding: var(--mmi-space-5) var(--mmi-space-5) var(--mmi-space-7);
 }
 
 .mmi-content:focus {
@@ -226,6 +267,14 @@
   color: var(--mmi-text-note);
 }
 
+.mmi-palette__title {
+  margin: 0;
+  padding: var(--mmi-space-2) var(--mmi-space-3);
+  color: var(--mmi-text-note);
+  font-size: var(--mmi-text-sm);
+  font-weight: 600;
+}
+
 .mmi-palette__empty {
   margin: 0;
   padding: var(--mmi-space-4);
@@ -321,7 +370,6 @@
     position: sticky;
     top: 0;
     height: 100vh;
-    overflow-y: auto;
     border-right: 1px solid var(--mmi-border);
   }
 
@@ -333,6 +381,68 @@
 
   .mmi-topbar {
     justify-content: flex-end;
+  }
+
+  /* Collapsed panel: icons only. Width and names change at once, so wide tables are laid out a single time. */
+  :root[data-nav="collapsed"] {
+    --mmi-rail-width: var(--mmi-rail-collapsed);
+  }
+
+  :root[data-nav="collapsed"] .mmi-rail .mmi-logo-plate {
+    display: none;
+  }
+
+  :root[data-nav="collapsed"] .mmi-rail__isotipo {
+    display: flex;
+  }
+
+  :root[data-nav="collapsed"] .mmi-rail .mmi-nav__group {
+    margin-bottom: var(--mmi-space-2);
+    padding-bottom: var(--mmi-space-2);
+    border-bottom: 1px solid var(--mmi-border);
+  }
+
+  :root[data-nav="collapsed"] .mmi-rail .mmi-nav__group-title,
+  :root[data-nav="collapsed"] .mmi-rail .mmi-nav__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  :root[data-nav="collapsed"] .mmi-rail :is(.mmi-nav__link, .mmi-nav__toggle) {
+    justify-content: center;
+    min-height: var(--mmi-target-touch);
+    padding: 0;
+  }
+
+  /* Fixed without a top: it keeps the height of its icon and the scrolling panel does not cut it. */
+  :root[data-nav="collapsed"]
+    .mmi-rail:not(.mmi-rail--labels-off)
+    .mmi-nav__link:is(:hover, :focus-visible)
+    .mmi-nav__label,
+  :root[data-nav="collapsed"]
+    .mmi-rail:not(.mmi-rail--labels-off)
+    .mmi-nav__toggle:is(:hover, :focus-visible)
+    .mmi-nav__label {
+    position: fixed;
+    left: calc(var(--mmi-rail-collapsed) - var(--mmi-space-2));
+    z-index: 70;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: var(--mmi-space-2) var(--mmi-space-3);
+    overflow: visible;
+    clip: auto;
+    border: 1px solid var(--mmi-border-control);
+    border-radius: var(--mmi-radius-control);
+    background: var(--mmi-surface);
+    box-shadow: var(--mmi-shadow-overlay);
+    color: var(--mmi-text);
+    font-weight: 600;
   }
 }
 
@@ -385,4 +495,19 @@
 
 .mmi-login__role p {
   margin: 0;
+}
+
+/* High contrast replaces backgrounds and shadows: what is current or highlighted takes the system colours for it. */
+@media (forced-colors: active) {
+  .mmi-nav__link[aria-current="page"],
+  .mmi-palette__option--active,
+  .mmi-tabs__tab[aria-selected="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .mmi-palette__option--active .mmi-palette__group {
+    color: inherit;
+  }
 }
