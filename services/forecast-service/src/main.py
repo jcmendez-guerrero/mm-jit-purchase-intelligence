@@ -4,6 +4,7 @@ import os
 
 from api import build_router
 from imports_api import build_router as build_imports_router
+from mmi_common.pgconnect import db_configured
 from mmi_common.service import create_service_app
 
 app = create_service_app("forecast-service")
@@ -13,7 +14,7 @@ app.include_router(build_imports_router(app))
 
 def _wire() -> None:
     """Upstreams for the import wizard (known variants, dry-run) and for re-forecast on request; absent in unit tests, which set their own."""
-    if not (os.environ.get("MMI_DATABASE_URL") and os.environ.get("MMI_INVENTORY_URL")):
+    if not (db_configured() and os.environ.get("MMI_INVENTORY_URL")):
         return
     from mmi_common.blobs import blobs_from_env
     from mmi_common.servicetoken import service_token

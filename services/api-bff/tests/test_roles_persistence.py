@@ -85,3 +85,17 @@ def test_every_change_is_audited_and_the_chain_verifies(role_store):
     events = role_store.audit_view()
     assert events[-1]["actor"] == "admin-1" and events[-1]["target_user"] == "buyer-1" and events[-1]["success"] is True
     assert role_store.verify_audit().ok
+
+
+def test_a_sqlite_url_from_the_environment_still_gets_its_tables(tmp_path, monkeypatch):
+    monkeypatch.setenv("MMI_DATABASE_URL", f"sqlite:///{tmp_path / 'env.db'}")
+    assert RoleStore(make_engine()).list() == []
+
+
+def test_identity_settings_hand_over_to_the_shared_helper(monkeypatch):
+    from db import engine
+
+    monkeypatch.setenv("MMI_DB_HOST", "db.example.test")
+    monkeypatch.setenv("MMI_DATABASE_URL", "sqlite://")
+    monkeypatch.setattr(engine, "db_engine", lambda **kwargs: ("identity", kwargs))
+    assert make_engine() == ("identity", {"pool_pre_ping": True})

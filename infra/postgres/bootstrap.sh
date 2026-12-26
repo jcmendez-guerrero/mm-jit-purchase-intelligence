@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # One-time bootstrap of the MMI database on the SHARED PostgreSQL flexible server.
+# Still needed once for a new environment (database, schemas, roles). Since feature 023 a service that signs in with its managed
+# identity no longer reads the password secret stored here (docs/runbooks/azure-bootstrap.md, section 3).
 # Creates database `mmi`, one schema and one login role per service (no cross-schema access), generates a random password
 # per role and stores the full connection string in Key Vault as "<prefix>-<service>". Passwords are never printed or logged.
 #

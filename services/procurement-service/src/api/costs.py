@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -22,10 +21,11 @@ from db.tables import erp_supplier_links, product_refs, supplier_costs, supplier
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from mmi_common.errors import error_code
 from mmi_common.paging import PageQuery, page_query, paginate
+from mmi_common.pgconnect import db_engine
 from mmi_common.service import reject_nul
 from pydantic import BaseModel, Field
 from sku_labels import refs_by_product, shown, with_skus
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.engine import Connection, Engine
 from suppliers.links import links_without_cost
 
@@ -39,7 +39,7 @@ DISPLAY = Decimal("0.01")
 def get_engine() -> Engine:
     global _engine
     if _engine is None:
-        _engine = create_engine(os.environ["MMI_DATABASE_URL"], pool_pre_ping=True)
+        _engine = db_engine(pool_pre_ping=True)
     return _engine
 
 

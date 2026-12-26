@@ -1,25 +1,18 @@
 """Alembic environment for procurement-service. Owns only schema "procurement" (constitution Principle IV)."""
 
-import os
-
 from alembic import context
-from sqlalchemy import create_engine, text
+from mmi_common.pgconnect import assume_migration_role, db_engine
+from sqlalchemy import text
 
 SCHEMA = "procurement"
 config = context.config
 target_metadata = None  # set to the service's MetaData once models exist
 
 
-def _url() -> str:
-    url = os.environ.get("MMI_DATABASE_URL")
-    if not url:
-        raise RuntimeError("MMI_DATABASE_URL is required")
-    return url
-
-
 def run_migrations_online() -> None:
-    engine = create_engine(_url())
+    engine = db_engine()
     with engine.connect() as conn:
+        assume_migration_role(conn)  # before anything else: new objects keep the owner of the existing ones
         # The schema is provisioned with the role (infra/postgres/init.sql or IaC); the service role
         # has no CREATE on the database, so only create it when running with a privileged role.
         exists = conn.execute(

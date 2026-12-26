@@ -1,6 +1,6 @@
 """Cost-writer job entrypoint: drains the costwriter-in queue once, then exits (scale to zero).
 
-Environment: MMI_DATABASE_URL, MMI_SIWEB_BASE_URL (+ MMI_ALLOW_HTTP for the local mock), MMI_PROCUREMENT_URL, MMI_PROCUREMENT_TOKEN,
+Environment: the database settings of mmi_common.pgconnect (MMI_DATABASE_URL locally), MMI_SIWEB_BASE_URL (+ MMI_ALLOW_HTTP for the local mock), MMI_PROCUREMENT_URL, MMI_PROCUREMENT_TOKEN,
 MMI_BLOB_ROOT, and the writer's own Siweb token via MMI_KEYVAULT_URL/MMI_SIWEB_WRITER_SECRET or MMI_SIWEB_WRITER_TOKEN (local).
 The writer identity is separate from the reader's: it alone can read this secret.
 """
@@ -15,8 +15,8 @@ from urllib.parse import urlsplit
 import httpx
 from mmi_common.blobs import blobs_from_env
 from mmi_common.logging import configure_logging
+from mmi_common.pgconnect import db_engine
 from mmi_common.servicetoken import service_token
-from sqlalchemy import create_engine
 from writer.allowlist import WriterAllowlist
 from writer.client import SiwebWriterClient, StaticToken
 from writer.flow import WriteProcessor
@@ -42,7 +42,7 @@ def build_processor(http: httpx.Client | None = None) -> tuple[WriteProcessor, W
     allowlist = WriterAllowlist(parts.hostname or "", allow_http=parts.scheme == "http" and bool(os.environ.get("MMI_ALLOW_HTTP")))
     siweb = SiwebWriterClient(http or httpx.Client(timeout=30), base, allowlist, StaticToken(writer_token()))
     procurement = HttpProcurementApi(os.environ["MMI_PROCUREMENT_URL"], os.environ.get("MMI_PROCUREMENT_TOKEN") or (lambda: service_token("api://mmi-procurement-service", "svc-cost-writer", ["cost-writer"])))
-    engine = create_engine(os.environ["MMI_DATABASE_URL"])
+    engine = db_engine()
     blobs = blobs_from_env(default_root="/tmp/mmi-costwrite")  # noqa: S108 - local default only
     return WriteProcessor(engine, siweb, procurement, blobs), allowlist
 
