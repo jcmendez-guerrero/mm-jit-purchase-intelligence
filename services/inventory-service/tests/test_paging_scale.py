@@ -1,5 +1,6 @@
 """Feature 023 (T070, SC-004): with 10,000 products every paged list answers a search, sort or page change in less than one second. Synthetic data."""
 
+import gc
 import time
 from datetime import timedelta
 from decimal import Decimal
@@ -23,6 +24,15 @@ from sqlalchemy import insert
 
 PRODUCTS = 10_000
 BUDGET_SECONDS = 1.0
+
+
+@pytest.fixture(autouse=True)
+def only_its_own_garbage():
+    """Sets aside what earlier tests left in memory: one garbage collection over it (0.4 s, 0.8 s in CI) fell on whichever list was being timed."""
+    gc.collect()
+    gc.freeze()
+    yield
+    gc.unfreeze()
 
 
 @pytest.fixture

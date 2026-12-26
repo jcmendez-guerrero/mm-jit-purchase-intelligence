@@ -1,5 +1,6 @@
 """T070 (feature 023, SC-004): with 10,000 synthetic products every paged list answers a page, a search and a sort in under one second."""
 
+import gc
 import time
 
 import pytest
@@ -8,6 +9,15 @@ from proposal_support import h
 
 BUDGET_S = 1.0
 N = 10_000
+
+
+@pytest.fixture(autouse=True)
+def only_its_own_garbage():
+    """Sets aside what earlier tests left in memory: one garbage collection over it (0.4 s, 0.8 s in CI) fell on whichever list was being timed."""
+    gc.collect()
+    gc.freeze()
+    yield
+    gc.unfreeze()
 
 
 @pytest.mark.parametrize("n_suppliers", [1, 2000], ids=["one supplier with every product", "2,000 suppliers"])
