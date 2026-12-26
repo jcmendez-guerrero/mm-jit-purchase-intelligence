@@ -111,6 +111,9 @@ def seed(engine, n, n_suppliers=6):
         c.execute(insert(special_order_lines), [{
             "id": uid("ol", i), "order_id": uid("order", i), "variant_id": pid(i), "description": None, "qty": 1, "state": "handed_over" if i % 3 == 0 else ("pending", "received")[i % 2],
             "ordered_qty": 0, "received_qty": 0, "handed_over_qty": 0, "flags": [], "state_changed_by": "t", "state_changed_at": NOW} for i in r])
+    if engine.dialect.name == "postgresql":       # as inventory does: an autovacuum during the load counts no rows, and the plans stay slow until the next one
+        with engine.begin() as c:
+            c.exec_driver_sql("ANALYZE")
 
 
 def walk(client, path, key="items", role="viewer", **params):

@@ -51,6 +51,17 @@ describe("useTableView", () => {
     expect(screen.getByText("Estado: Correcto")).toBeTruthy();
   });
 
+  it("counts two quick clicks on a header as two, even before the first one is drawn", async () => {
+    const router = await show();
+    const header = screen.getByRole("columnheader", { name: /SKU/ }).querySelector("button")!;
+    await act(async () => {
+      header.click();
+      header.click();
+    });
+    expect(router.state.location.search).toBe("?orden=sku&sentido=descendente");
+    expect(load).toHaveBeenLastCalledWith({ page: 1, page_size: 50, sort: "sku", order: "desc" });
+  });
+
   it("names the values it does not understand and leaves them out", async () => {
     await show("/lista?orden=inventado&pagina=-3&estado=otro");
     expect(load).toHaveBeenCalledWith({ page: 1, page_size: 50 });

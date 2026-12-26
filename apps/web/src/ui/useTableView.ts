@@ -75,16 +75,17 @@ export function useTableView<A extends { page_info: PageInfo }>({ id, load, sort
   const nameOf = (name: string) => (prefixed ? `${id}.${name}` : name);
   const read = (name: string) => (inMemory.includes(name) ? memory[name] : params.get(nameOf(name))) || undefined;
 
+  const asked = useRef(params);                                      // the last address asked for: a second quick click comes before the first one is drawn
+  useEffect(() => { asked.current = params; }, [params]);
   const write = (patch: Record<string, string | undefined>, replace = false) => {
     const kept = Object.entries(patch).filter(([k]) => inMemory.includes(k));
     if (kept.length > 0) setMemory((m) => ({ ...m, ...Object.fromEntries(kept.map(([k, v]) => [k, v ?? ""])) }));
     const shared = Object.entries(patch).filter(([k]) => !inMemory.includes(k));
-    if (!shared.some(([k, v]) => (params.get(nameOf(k)) ?? undefined) !== v)) return;
-    setParams((prev) => {
-      const next = new URLSearchParams(prev);
-      for (const [k, v] of shared) if (v) next.set(nameOf(k), v); else next.delete(nameOf(k));
-      return next;
-    }, { replace });
+    if (!shared.some(([k, v]) => (asked.current.get(nameOf(k)) ?? undefined) !== v)) return;
+    const next = new URLSearchParams(asked.current);
+    for (const [k, v] of shared) if (v) next.set(nameOf(k), v); else next.delete(nameOf(k));
+    asked.current = next;
+    setParams(next, { replace });
   };
 
   const ignored: string[] = [];
@@ -145,9 +146,9 @@ export function useTableView<A extends { page_info: PageInfo }>({ id, load, sort
     }
     const mine = ++seq.current;
     const samePages = list.current.key === listKey;
-    const [asked, sort, dir, chosen] = JSON.parse(listKey) as [string | null, string | null, "asc" | "desc", Record<string, string>];
+    const [text, sort, dir, chosen] = JSON.parse(listKey) as [string | null, string | null, "asc" | "desc", Record<string, string>];
     const request: PageRequest = { page, page_size: pageSize };
-    if (asked) request.q = asked;
+    if (text) request.q = text;
     if (sort) Object.assign(request, { sort, order: dir });
     for (const f of filters) if (chosen[f.param]) request[f.query] = chosen[f.param];
     if (samePages && list.current.version) request.version = list.current.version;
@@ -198,7 +199,7 @@ export function useTableView<A extends { page_info: PageInfo }>({ id, load, sort
     sorts, sort: sortKey ? { key: sortKey, order } : null,
     sortBy: (key) => {
       setRefusedSort(false);
-      write({ [SORT]: key, [ORDER]: sortKey === key && order === "asc" ? ORDERS.desc : undefined, [PAGE]: undefined });
+      write({ [SORT]: key, [ORDER]: asked.current.get(nameOf(SORT)) === key && asked.current.get(nameOf(ORDER)) !== ORDERS.desc ? ORDERS.desc : undefined, [PAGE]: undefined });
     },
     filters, values, setFilter: reset, active,
     clear: () => {

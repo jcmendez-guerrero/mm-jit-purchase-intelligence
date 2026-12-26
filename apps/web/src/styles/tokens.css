@@ -52,8 +52,11 @@
   --mmi-neutral-bg: #e8eff0;
 
   /* Typography */
-  --mmi-font-title: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
-  --mmi-font-text: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mmi-font-title:
+    "Bricolage Grotesque", Arial, "Liberation Sans", "Segoe UI", system-ui,
+    sans-serif;
+  --mmi-font-text:
+    "Inter", "Inter Fallback", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mmi-text-xs: 0.78rem;
   --mmi-text-sm: 0.875rem;
   --mmi-text-base: 0.9375rem;
