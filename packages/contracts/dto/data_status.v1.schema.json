@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mmi/dto/data_status.v1",
+  "title": "DataStatus",
+  "description": "GET /status/data (inventory-service) and GET /api/data-status (feature 023): what the screens can truthfully say about the ERP data. No figures, products or reasons.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["state", "as_of"],
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": ["never", "loading", "failing", "complete"]
+    },
+    "as_of": {
+      "oneOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Oldest last successful collection among the kinds that have one."
+    }
+  }
+}

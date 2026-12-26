@@ -18,6 +18,11 @@ param registryServer string = ''
 @description('Container App secrets: [{ name, keyVaultUrl, identity }]. Values stay in Key Vault.')
 param secrets array = []
 
+// In the same resource group: the workload's credential needs its client id, because the identity is user-assigned (ADR-027).
+resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
+  name: last(split(identityId, '/'))
+}
+
 resource app 'Microsoft.App/containerApps@2024-03-01' = {
   name: name
   location: location
@@ -41,7 +46,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: name
           image: image
-          env: env
+          env: concat([{ name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }], env)
           resources: { cpu: json(cpu), memory: memory }
           probes: [
             { type: 'Liveness', httpGet: { path: '/healthz', port: targetPort } }

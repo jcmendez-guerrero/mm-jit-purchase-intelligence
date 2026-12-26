@@ -33,6 +33,7 @@ The gateway is `services/api-bff`.
 | `dashboard_sku` | dto | v1 | inventory-service | api-bff, web | draft |
 | `dashboard_summary` | dto | v1 | inventory-service | - | frozen |
 | `data_quality_review` | dto | v1 | inventory-service | api-bff, web | draft |
+| `data_status` | dto | v1 | inventory-service | api-bff, web | draft |
 | `demand_rule` | dto | v1 | inventory-service | - | frozen |
 | `effective_policy` | dto | v1 | agent-00 | api-bff, web | draft |
 | `forecast_accuracy` | dto | v1 | forecast-service | - | frozen |
@@ -106,6 +107,7 @@ The gateway is `services/api-bff`.
 | `GET /api/dashboard/skus/{sku}/forecast-basis` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/data-quality/import-errors` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/data-quality/sync-issues` | endpoint | v1 | agent-00 | web | draft |
+| `GET /api/data-status` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/forecast/products/{sku}/backtest` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/forecast/products/{sku}/explanation` | endpoint | v1 | agent-00 | web | draft |
 | `GET /api/imports` | endpoint | v1 | agent-00 | web | draft |
@@ -245,5 +247,6 @@ The gateway is `services/api-bff`.
 | `GET /review` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /skus/{sku}` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /skus/{sku}/variant` | service_endpoint | v1 | inventory-service | api-bff | draft |
+| `GET /status/data` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /status/sources` | service_endpoint | v1 | inventory-service | api-bff | draft |
 | `GET /sync-issues` | service_endpoint | v1 | inventory-service | api-bff | draft |

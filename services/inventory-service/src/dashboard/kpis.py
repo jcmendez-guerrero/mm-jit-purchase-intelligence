@@ -77,13 +77,14 @@ class Summary:
     variants_without_demand: int = 0
     basis: dict[str, int] = field(default_factory=lambda: {"forecast": 0, "actual_90d": 0})
     variant_count: int = 0
+    forecast_available: bool = False
 
     def as_json(self) -> dict[str, Any]:
         q = lambda v: None if v is None else str(v.quantize(Decimal("0.01")))  # noqa: E731
         return {"day": self.day.isoformat(), "inventory_value": q(self.inventory_value), "valued_with_estimate": self.valued_with_estimate, "unvalued_lots": self.unvalued_lots,
                 "value_basis": "lot_acquisition_cost", "expiring_value": q(self.expiring_value), "stockout_risk": self.stockout_risk, "expiry_risk": self.expiry_risk,
                 "coverage_days_avg": q(self.coverage_days_avg), "variants_without_demand": self.variants_without_demand, "coverage_basis": dict(self.basis),
-                "variant_count": self.variant_count}
+                "variant_count": self.variant_count, "forecast_available": self.forecast_available}
 
 
 def data_origin(conn: Connection) -> tuple[str, int]:
@@ -219,9 +220,20 @@ def _on_hand(conn: Connection, today: date, warehouse_id: int | None) -> dict[in
     return {r.variant_id: r.on_hand for r in rows}
 
 
-def coverage_by_variant(conn: Connection, today: date, f: Filters, scope: set[int], forecast: ForecastMeans | None) -> tuple[dict[int, tuple[Decimal, str]], int]:
+def read_means(forecast: ForecastMeans | None) -> dict[int, float] | None:
+    """The forecast's daily means, or None when there is no source or it does not answer: coverage then uses actual demand and its basis says so."""
+    if forecast is None:
+        return None
+    try:
+        return forecast.daily_means()
+    except Exception as exc:
+        log.warning("FORECAST_UNAVAILABLE type=%s", type(exc).__name__)
+        return None
+
+
+def coverage_by_variant(conn: Connection, today: date, f: Filters, scope: set[int], means: dict[int, float] | None) -> tuple[dict[int, tuple[Decimal, str]], int]:
     """variant -> (days of cover, basis) for the variants with demand, and the number of variants in scope without any demand."""
-    means = forecast.daily_means() if forecast is not None else {}
+    means = means or {}
     since = today - timedelta(days=ACTUAL_DAYS)
     dq = select(demand_observations.c.variant_id, func.sum(demand_observations.c.demand_qty).label("q")).where(demand_observations.c.day > since, demand_observations.c.day <= today)
     if f.warehouse_id is not None:
@@ -241,7 +253,9 @@ def coverage_by_variant(conn: Connection, today: date, f: Filters, scope: set[in
 
 
 def _coverage(conn: Connection, today: date, f: Filters, scope: set[int], forecast: ForecastMeans | None, out: Summary) -> None:
-    per, out.variants_without_demand = coverage_by_variant(conn, today, f, scope, forecast)
+    means = read_means(forecast)
+    out.forecast_available = means is not None
+    per, out.variants_without_demand = coverage_by_variant(conn, today, f, scope, means)
     for _days, basis in per.values():
         out.basis[basis] += 1
     days = [d for d, _b in per.values()]

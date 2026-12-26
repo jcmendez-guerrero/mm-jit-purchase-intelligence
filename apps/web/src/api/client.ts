@@ -1,4 +1,5 @@
 import i18n from "../i18n";
+import type { DataStatus } from "./generated/dto/data_status.v1.schema";
 /**
  * Frontend API client communicating with api-bff.
  * Handles cookie session and passes X-CSRF-Token on mutating requests.
@@ -1863,6 +1864,10 @@ export class ApiClient {
     return this.request<{ history?: ServiceLevelEntry[] }>("/config/service-levels");
   }
 
+
+  async getDataStatus(): Promise<DataStatus> {
+    return this.request<DataStatus>("/data-status");
+  }
 
   async getAdminStatus(): Promise<AdminStatus> {
     return this.request<AdminStatus>("/admin/status");

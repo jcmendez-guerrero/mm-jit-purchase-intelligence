@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 from db.tables import import_errors, outbox, raw_payload_index, sync_checkpoints, sync_runs
 from siweb_mock.state import MockConfig
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sync.runner import MovementSync
 
 NOW = datetime(2026, 12, 31, 3, 0, tzinfo=UTC)  # after every synthetic movement
@@ -99,3 +99,12 @@ def test_quarantine_is_recorded_once_and_survives_resync(make_reader, engine, st
     assert blocking == set(truth["unreferenced_sale_ids"]) | set(truth["malformed_expiry_ids"])
     assert res.errors == len(blocking) and res.stored + res.errors == res.fetched - res.known
     assert len({(r.external_id, r.error_code) for r in rows}) == len(rows)
+
+
+def test_reading_again_from_the_start_repeats_every_movement(make_reader, engine, store):
+    """Feature 023 (FR-004): after migration 0004 nothing is missed. inventory-service ignores the ids it has (test_projections.py)."""
+    first = night(make_reader, engine, store, budget=10_000)[0].run()
+    with engine.begin() as c:
+        c.execute(delete(sync_checkpoints))
+    again = night(make_reader, engine, store, budget=10_000)[0].run()
+    assert first.record_ids and again.status == "committed" and sorted(again.record_ids) == sorted(first.record_ids)

@@ -98,3 +98,38 @@ def test_a_plain_validator_still_works_without_the_second_issuer():
     dev = DevIssuer()
     v = TokenValidator(dev.issuer, AUD, dev.public_key)
     assert v.validate(dev.issue("u", AUD)).subject == "u"
+
+
+@pytest.fixture
+def entra_env(user_issuer_env, monkeypatch):
+    """The identity provider's side: its issuer, its key set and a token maker."""
+    priv, pub = _pems()
+    monkeypatch.setenv("MMI_ISSUER", "https://idp.example.invalid/v2.0")
+    monkeypatch.setenv("MMI_JWKS_URL", "https://idp.example.invalid/keys")
+    monkeypatch.setattr(jwt, "PyJWKClient", lambda url: type("Keys", (), {"get_signing_key_from_jwt": lambda self, token: type("Key", (), {"key": pub})})())
+
+    def token(aud):
+        now = datetime.now(UTC)
+        return jwt.encode({"iss": "https://idp.example.invalid/v2.0", "sub": "svc", "aud": aud, "iat": now, "exp": now + timedelta(minutes=5), "roles": ["viewer"]}, priv, algorithm="RS256", headers={"kid": "k"})
+
+    return user_issuer_env[0], token
+
+
+def test_each_issuer_has_its_own_audience(entra_env, monkeypatch):
+    """ADR-027: identity-provider tokens carry the API's client id; the gateway's keep ``api://mmi-<service>``."""
+    gateway_key, entra = entra_env
+    monkeypatch.setenv("MMI_ENTRA_AUDIENCE", "synthetic-client-id")
+    v = validator_from_env(AUD)
+    assert v.validate(entra("synthetic-client-id"), ["viewer"]).subject == "svc"
+    assert v.validate(TokenSigner(ISS, gateway_key).issue("u-1", AUD, ["viewer"]), ["viewer"]).subject == "u-1"
+    for wrong in (entra(AUD), TokenSigner(ISS, gateway_key).issue("u-1", "synthetic-client-id", ["viewer"])):
+        with pytest.raises(AuthError):
+            v.validate(wrong, ["viewer"])
+
+
+@pytest.mark.parametrize("unset", [None, ""])
+def test_without_the_setting_both_issuers_share_the_audience(entra_env, monkeypatch, unset):
+    monkeypatch.delenv("MMI_ENTRA_AUDIENCE", raising=False)
+    if unset is not None:
+        monkeypatch.setenv("MMI_ENTRA_AUDIENCE", unset)
+    assert validator_from_env(AUD).validate(entra_env[1](AUD), ["viewer"]).subject == "svc"

@@ -504,6 +504,59 @@
       ],
       "reuse": false,
       "notes": "An inactive product is not flagged yet: the catalogue has no active marker."
+    },
+    {
+      "id": "023-us1",
+      "title": "US1 The real ERP data arrives and is visible",
+      "status": "partial",
+      "owner": "siweb-connector",
+      "evidence": [
+        "scripts/start-connector-job.sh:1",
+        "services/siweb-connector/migrations/versions/0004_reset_movement_position.py:1",
+        "scripts/tests/test_start_connector_job.py:1"
+      ],
+      "reuse": false,
+      "notes": "Makes feature 022's collection start in the deployed environment. The ERP check and the first load are owner steps (T034, T035, T040)."
+    },
+    {
+      "id": "023-us2",
+      "title": "US2 Every service works with its own identity (ADR-027)",
+      "status": "partial",
+      "owner": "infra",
+      "evidence": [
+        "packages/contracts/python/mmi_common/preflight.py:1",
+        "infra/bicep/modules/containerApp.bicep:1",
+        "scripts/setup-service-identities.sh:1",
+        "infra/tests/test_workload_identity_wiring.py:1"
+      ],
+      "reuse": false,
+      "notes": "Tests pass locally; not deployed: the owner creates the registrations and deploys (T032, T033)."
+    },
+    {
+      "id": "023-us3",
+      "title": "US3 Screens say when ERP data is missing, partial or old",
+      "status": "complete",
+      "owner": "web",
+      "evidence": [
+        "services/inventory-service/src/api/status.py:1",
+        "services/api-bff/src/routes/data_status.py:1",
+        "apps/web/src/app/DataStatusBanner.tsx:1",
+        "services/inventory-service/tests/test_data_status.py:1"
+      ],
+      "reuse": false,
+      "notes": ""
+    },
+    {
+      "id": "023-us4",
+      "title": "US4 A failure is noticed the same day",
+      "status": "partial",
+      "owner": "infra",
+      "evidence": [
+        "infra/bicep/modules/alerts.bicep:1",
+        "infra/tests/test_alert_rules.py:1"
+      ],
+      "reuse": false,
+      "notes": "The rules are deployed and tried by the owner (T033, T036)."
     }
   ]
 }

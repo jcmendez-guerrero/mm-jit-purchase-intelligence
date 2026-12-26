@@ -18,6 +18,7 @@ from dashboard.kpis import (
     Filters,
     ForecastMeans,
     coverage_by_variant,
+    read_means,
     valued_lots_dated,
     variant_scope,
 )
@@ -55,7 +56,7 @@ def drilldown(conn: Connection, kind: str, today: date, f: Filters, forecast: Fo
             total[vid] = total.get(vid, Decimal(0)) + value
         figures = [(v, x, _fmt(x)) for v, x in total.items()]
     elif kind == "coverage":
-        per, _without = coverage_by_variant(conn, today, f, scope, forecast)
+        per, _without = coverage_by_variant(conn, today, f, scope, read_means(forecast))
         figures = [(v, d, _fmt(d)) for v, (d, _b) in per.items()]
         descending = False                                                # fewest days of cover first
     elif kind in ("stockout_risk", "expiry_risk"):
