@@ -18,6 +18,7 @@ from api.scenarios import build_router as build_scenario_router
 from api.special_orders import build_router as build_special_orders_router
 from api.summary import build_router as build_summary_router
 from api.suppliers import build_router as build_suppliers_router
+from mmi_common.pgconnect import db_configured
 from mmi_common.service import create_service_app
 from mmi_common.servicetoken import service_token
 
@@ -35,7 +36,7 @@ if enabled_internal_export_costs():          # local export loader only (MMI_LOC
 
 
 def configure() -> None:
-    if not os.environ.get("MMI_DATABASE_URL"):
+    if not db_configured():
         return
     from mmi_common.blobs import blobs_from_env
     from proposals.inputs import HttpJsonSource, InputsProvider

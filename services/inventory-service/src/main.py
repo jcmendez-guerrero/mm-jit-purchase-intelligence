@@ -4,17 +4,18 @@ import os
 
 from api.routes import build_router
 from mmi_common.blobs import blobs_from_env
+from mmi_common.pgconnect import db_configured
 from mmi_common.service import create_service_app
 
 app = create_service_app("inventory-service")
 app.include_router(build_router(app))
-if os.environ.get("MMI_DATABASE_URL"):                  # rule changes announce themselves so the forecast is recomputed (T094)
+if db_configured():                  # rule changes announce themselves so the forecast is recomputed (T094)
     app.state.blob_writer = blobs_from_env(default_root="/tmp/mmi-inventory")  # noqa: S108 - local default only
 
 
 def _wire_forecast() -> None:
     url = os.environ.get("MMI_FORECAST_URL")
-    if not (os.environ.get("MMI_DATABASE_URL") and url):
+    if not (db_configured() and url):
         return
     from dashboard.forecast_source import HttpForecastMeans
     from mmi_common.servicetoken import service_token

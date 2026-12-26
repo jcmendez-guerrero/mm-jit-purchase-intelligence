@@ -16,9 +16,9 @@ from contacts.allowlist import CONFIRMED, ContactAllowlist, ContactPaths
 from contacts.client import ContactsClient
 from contacts.flow import ContactError, ContactsService
 from fastapi import Depends, HTTPException, Query
+from mmi_common.pgconnect import db_configured, db_engine
 from mmi_common.service import create_service_app
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine
 
 app = create_service_app("siweb-cost-writer")
 CALLER = "contacts-caller"
@@ -27,7 +27,7 @@ CALLER = "contacts-caller"
 def build_contacts(paths: ContactPaths = CONFIRMED, http: httpx.Client | None = None) -> ContactsService:
     from job import writer_token
 
-    engine = create_engine(os.environ["MMI_DATABASE_URL"]) if os.environ.get("MMI_DATABASE_URL") else None
+    engine = db_engine() if db_configured() else None
     if os.environ.get("MMI_CUSTOMERS_ENABLED") != "1" or engine is None:
         return ContactsService(None, engine)
     base = os.environ["MMI_SIWEB_BASE_URL"].rstrip("/")

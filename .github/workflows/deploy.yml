@@ -140,6 +140,7 @@ jobs:
           SIWEB_WRITER_SECRET_NAME: ${{ secrets.SIWEB_WRITER_SECRET_NAME }}
           DEPLOY_COST_WRITER: ${{ vars.DEPLOY_COST_WRITER || 'false' }}
           DEPLOY_ALERTS: ${{ vars.DEPLOY_ALERTS || 'false' }}
+          DB_IDENTITY_SERVICES: ${{ vars.DB_IDENTITY_SERVICES }}   # feature 023: service keys on identity sign-in, e.g. forecast
           TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           ENTRA_CLIENT_ID: ${{ secrets.ENTRA_CLIENT_ID }}
           INVENTORY_API_CLIENT_ID: ${{ secrets.INVENTORY_API_CLIENT_ID }}
@@ -166,6 +167,7 @@ jobs:
             echo "siwebWriterSecretName=$SIWEB_WRITER_SECRET_NAME"
             echo "deployCostWriter=$DEPLOY_COST_WRITER"
             echo "deployAlerts=$DEPLOY_ALERTS"
+            echo "dbIdentityServices=$DB_IDENTITY_SERVICES"
             echo "images=$IMAGES"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"

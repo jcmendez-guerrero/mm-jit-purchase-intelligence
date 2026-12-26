@@ -77,10 +77,11 @@ def url(role: str, port: int) -> str:
     return f"postgresql+psycopg://{role}:dev-only-local@127.0.0.1:{port}/mmi"
 
 
-def alembic(service: str, role: str, port: int, *args: str) -> None:
-    r = subprocess.run([str(Path(PY).parent / "alembic"), *args], cwd=ROOT / "services" / service, env={**os.environ, "MMI_DATABASE_URL": url(role, port)},
+def alembic(service: str, role: str, port: int, *args: str, extra: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess:  # type: ignore[type-arg]
+    r = subprocess.run([str(Path(PY).parent / "alembic"), *args], cwd=ROOT / "services" / service, env={**os.environ, "MMI_DATABASE_URL": url(role, port), **(extra or {})},
                        capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr[-1500:]
+    assert not check or r.returncode == 0, r.stderr[-1500:]
+    return r
 
 
 def declared(service: str) -> dict[str, dict[str, bool]]:
@@ -308,3 +309,26 @@ def test_feature_022_procurement_downgrade_drops_only_rates_taken_from_the_erp(p
             c.execute(sa.text("delete from procurement.product_refs where variant_id >= 9000001"))
         alembic("procurement-service", role, pg_port, "upgrade", "head")
         eng.dispose()
+
+
+def _login(port: int, name: str, grant: str) -> None:
+    """A synthetic login that stands for a service identity: a member of the service role, or only allowed to connect."""
+    sql(port, "mmi_admin", f"DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{name}') THEN CREATE ROLE {name} LOGIN PASSWORD 'dev-only-local'; END IF; END $$")  # noqa: S608 - fixed test names
+    sql(port, "mmi_admin", grant.format(name=name))
+
+
+def test_feature_023_migrations_run_by_a_member_login_keep_the_service_role_as_owner(pg_port):
+    _login(pg_port, "id_test_forecast", "GRANT forecasting_svc TO {name}")
+    alembic("forecast-service", "forecasting_svc", pg_port, "downgrade", "base")
+    alembic("forecast-service", "id_test_forecast", pg_port, "upgrade", "head", extra={"MMI_DB_MIGRATION_ROLE": "forecasting_svc"})
+    owners = {o for (o,) in sql(pg_port, "mmi_admin", "select tableowner from pg_tables where schemaname = 'forecasting'")}
+    assert owners == {"forecasting_svc"}
+
+
+def test_feature_023_a_login_that_may_not_take_the_role_changes_nothing(pg_port):
+    _login(pg_port, "id_test_outsider", "GRANT CONNECT ON DATABASE mmi TO {name}")
+    alembic("forecast-service", "forecasting_svc", pg_port, "downgrade", "base")
+    r = alembic("forecast-service", "id_test_outsider", pg_port, "upgrade", "head", extra={"MMI_DB_MIGRATION_ROLE": "forecasting_svc"}, check=False)
+    assert r.returncode != 0 and "permission denied to set role" in r.stderr
+    assert actual(pg_port, "forecasting", "forecasting_svc") == {}
+    alembic("forecast-service", "forecasting_svc", pg_port, "upgrade", "head")

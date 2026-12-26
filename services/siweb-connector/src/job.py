@@ -2,7 +2,7 @@
 
     python -m job [movements|warehouses|products|variants|all]
 
-Configuration comes from the environment (see infra/compose.yaml): MMI_SIWEB_BASE_URL, MMI_DATABASE_URL,
+Configuration comes from the environment (see infra/compose.yaml): MMI_SIWEB_BASE_URL, the database settings of mmi_common.pgconnect (MMI_DATABASE_URL locally),
 MMI_BLOB_ROOT (local) or MMI_BLOB_ACCOUNT_URL + MMI_BLOB_CONTAINER (Azure), MMI_SIWEB_REQUESTS_PER_HOUR,
 and the token via MMI_KEYVAULT_URL/MMI_SIWEB_SECRET_NAME or MMI_SIWEB_TOKEN for local runs.
 Exit code 0 = committed or partial (resumes next window), 1 = any kind failed (alerts fire from the run row).
@@ -31,10 +31,11 @@ from mmi_common.blobs import RAW_CONTAINER
 from mmi_common.busfactory import bus_from_env
 from mmi_common.logging import configure_logging
 from mmi_common.outbox import relay_once
+from mmi_common.pgconnect import db_engine
 from mmi_common.time import get_correlation_id, set_correlation_id
 from outbox.publisher import SUBSCRIPTIONS, publish_status
 from ratelimit.bucket import NightWindow, SlidingAllowance
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import func, select
 from storage.blob import AzureBlobStore, BlobStore, LocalBlobStore
 from storage.purge import purge_expired
 from sync.per_item import PerItemSync
@@ -102,7 +103,7 @@ def build_reader(base: str, engine, wait_for_budget: bool) -> tuple[ReaderClient
 
 def check(argv: list[str]) -> int:
     """``python -m job check`` (any hour, at most 44 requests) or ``python -m job check --accept <kind>``."""
-    engine = create_engine(os.environ["MMI_DATABASE_URL"])
+    engine = db_engine()
     if argv[:1] == ["--accept"] and len(argv) == 2:
         return accept(engine, argv[1])
     if argv:
@@ -119,7 +120,7 @@ def run(kinds: list[str], enforce_window: bool = True, bus=None, now: datetime |
     if window_applies and not NightWindow().is_open(now) and not os.environ.get("MMI_IGNORE_NIGHT_WINDOW"):
         log.info("outside the night window; nothing to do")
         return 0
-    engine, store = create_engine(os.environ["MMI_DATABASE_URL"]), build_store()
+    engine, store = db_engine(), build_store()
     reader, allowlist = build_reader(base, engine, wait_for_budget=True)
     try:
         assert_no_local_data(engine, base)            # MMI 004: locally loaded data and the real ERP are never mixed

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 from typing import Any, Literal
@@ -13,11 +12,12 @@ from db.tables import audit_events, forecast_explanations, forecast_runs, foreca
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path, Query
 from fastapi.responses import JSONResponse
 from mmi_common.errors import error_code
+from mmi_common.pgconnect import db_engine
 from parameters import ParameterConflict, ParameterError, listing, save_parameter
 from pydantic import BaseModel, model_validator
 from runs.accuracy import latest_accuracy
 from runs.runner import run_forecast
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.engine import Connection, Engine
 
 _engine: Engine | None = None
@@ -47,7 +47,7 @@ class BacktestBody(BaseModel):
 def get_engine() -> Engine:
     global _engine
     if _engine is None:
-        _engine = create_engine(os.environ["MMI_DATABASE_URL"], pool_pre_ping=True)
+        _engine = db_engine(pool_pre_ping=True)
     return _engine
 
 

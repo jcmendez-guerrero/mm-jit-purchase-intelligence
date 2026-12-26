@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -11,6 +10,7 @@ from db.tables import seed_datasets
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Response, UploadFile
 from i18n import t
 from mmi_common.errors import error_code
+from mmi_common.pgconnect import db_engine
 from mmi_common.service import reject_nul
 from pydantic import BaseModel
 from runs.runner import RunConfig
@@ -23,7 +23,7 @@ from seeds.jobs import list_jobs as job_list
 from seeds.lookup import lookups_from_series
 from seeds.storage import SeedFileError
 from seeds.store import make_seed_store
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.engine import Connection, Engine
 from upload_settings import load_limits
 
@@ -39,7 +39,7 @@ HTTP = {"import_file_too_large": 413, "import_decompression_limit": 413, "import
 def get_engine() -> Engine:
     global _engine
     if _engine is None:
-        _engine = create_engine(os.environ["MMI_DATABASE_URL"], pool_pre_ping=True)
+        _engine = db_engine(pool_pre_ping=True)
     return _engine
 
 

@@ -16,7 +16,7 @@ account + queues, one user-assigned identity per workload, apps, jobs, alerts, b
 |---|---|---|
 | Siweb read-only token (name = `siwebReaderSecretName`) | you, once (token-rotation runbook) | connector only |
 | Siweb writer token (name = `siwebWriterSecretName`) | you, only when the cost writer is enabled | cost writer only |
-| `mmi-db-url-<service>` (connector, inventory, forecast, procurement, bff, costwrite) | `infra/postgres/bootstrap.sh` | that service only |
+| `mmi-db-url-<service>` (connector, inventory, forecast, procurement, bff, costwrite) | `infra/postgres/bootstrap.sh` | that service only, and only until it signs in with its identity (section 3) |
 | `mmi-bff-session-secret` | `openssl rand -base64 48 \| az keyvault secret set --vault-name <kv> --name mmi-bff-session-secret --file /dev/stdin` | api-bff only |
 
 The Key Vault must use Azure RBAC authorization (the pipeline grants Secrets User per secret). Secrets referenced in
@@ -28,6 +28,39 @@ Run `infra/postgres/bootstrap.sh` once from a machine that can reach the server 
 It creates database `mmi`, one schema and role per service, and stores each connection string in Key Vault.
 Schema changes afterwards are applied by the migration jobs (`<job-prefix>-mig-<service>`), which the deploy workflow starts.
 
+A new environment still needs the script once for the database, schemas and roles. Since feature 023 a service signs in
+to the database with its own managed identity, so the password secrets the script stores are no longer read by a
+switched service.
+
+### Database sign-in with the service identity (feature 023)
+
+Each service and job gets its database settings from `main.bicep` in one of two forms:
+
+| Mode | Settings | Used by |
+|---|---|---|
+| identity | `MMI_DB_HOST`, `MMI_DB_NAME`, `MMI_DB_USER` (the identity's name), `AZURE_CLIENT_ID` (the identity's client id), `MMI_DB_SCHEMA`, and `MMI_DB_MIGRATION_ROLE` for the migration job | production, for every service listed in `DB_IDENTITY_SERVICES` |
+| password | `MMI_DATABASE_URL` | local development, Compose and tests; in production only for a service not switched yet |
+
+In identity mode every new connection asks for a current Entra token (it lasts about an hour and is never stored or
+logged), the connection is always encrypted, and identity mode wins if both forms are set. The migration job switches to
+the service's role first, so new tables keep the owner of the existing ones.
+
+Done by the server administrator, outside this repository: register a database login for each identity, make it a member
+of the service's role with the right to switch to it, and, once every service is confirmed, disable password sign-in
+and remove the `mmi-db-url-*` secrets. A redeploy stops managing a switched service's permission to read its secret but
+does not delete it: remove that role assignment on the secret together with the secret.
+
+Rollout, one service first:
+
+1. Set the repository variable `DB_IDENTITY_SERVICES` to `forecast` and run the deploy workflow.
+2. Check that the forecast migration job finished, the app is healthy and returns data, its blob and queue calls work,
+   and the server's connection log shows the identity and no longer the old role.
+3. Set the variable to `forecast,inventory,procurement,bff,connector,costwrite` and deploy again. Check the same for
+   every app and job, and that no database sign-in error appears after more than one hour.
+
+To go back, remove the service's key from the variable and redeploy: its password secret is still in Key Vault. Record
+the results in the internal wiki, not in this repository.
+
 ## 4. GitHub (repository settings, not committed)
 
 - Environment `production` with required reviewers.
@@ -37,7 +70,7 @@ Schema changes afterwards are applied by the migration jobs (`<job-prefix>-mig-<
   `SIWEB_BASE_URL`, `SIWEB_READER_SECRET_NAME`, `SIWEB_WRITER_SECRET_NAME`, `ENTRA_CLIENT_ID` (sign-in app
   registration), `INVENTORY_API_CLIENT_ID` and `FORECAST_API_CLIENT_ID` (section 6) and optional `PUBLIC_BASE_URL` (empty: the web app's own Container Apps URL).
 - Variables (non-identifying flags only): `MMI_ENVIRONMENT`, optional `DEPLOY_COST_WRITER` and `DEPLOY_ALERTS`
-  (default `false`).
+  (default `false`), and optional `DB_IDENTITY_SERVICES` (section 3; empty keeps the password secrets).
 - The deploy identity needs a federated credential for the subject GitHub presents. With immutable subjects (the
   default for new repositories) that is `repo:<owner>@<owner id>/<repo>@<repo id>:environment:production`; check it with
   `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`. A new credential can take several minutes to reach every

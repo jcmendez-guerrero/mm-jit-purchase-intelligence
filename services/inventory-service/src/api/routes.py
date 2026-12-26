@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -29,13 +28,14 @@ from demand.provenance import provenance
 from demand.rebuild import rebuild
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from mmi_common.errors import error_code
+from mmi_common.pgconnect import db_engine
 from projections.rules import rule_versions
 from pydantic import BaseModel, Field
 from quality.overlay import excluded_days
 from quality.review import ReviewError, decide, list_open
 from risk.daily import evaluate_risks
 from skus import SkuError, resolve_sku, skus_of
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import func, select
 from sqlalchemy.engine import Connection, Engine
 
 _engine: Engine | None = None
@@ -44,7 +44,7 @@ _engine: Engine | None = None
 def get_engine() -> Engine:
     global _engine
     if _engine is None:
-        _engine = create_engine(os.environ["MMI_DATABASE_URL"], pool_pre_ping=True)
+        _engine = db_engine(pool_pre_ping=True)
     return _engine
 
 
